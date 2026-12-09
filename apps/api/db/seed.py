@@ -1,0 +1,409 @@
+"""Demo data for local development and previews.
+
+    python -m db.seed                 load the demo data (does nothing if it is already there)
+    python -m db.seed --test          load it into TEST_DATABASE_URL (the Neon test branch)
+    python -m db.seed --production-ok allow running when APP_ENV=production
+
+Everything goes through the real tables, triggers and state machines, so the data also proves the
+rules hold: claims before invites, acceptance before chat, signatures before funding, approval
+before release. IDs are derived from fixed keys (uuid5), so rows keep the same id on every database.
+The whole load is one transaction: it either lands completely or not at all.
+
+Demo accounts have no password (password_hash is NULL). Add login after the auth module exists.
+"""
+import hashlib
+import os
+import sys
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import psycopg
+from psycopg import sql
+
+from .connection import database_url, describe, test_database_url
+
+NAMESPACE = uuid.UUID("6f1b6a52-3c1e-4d8e-9a57-0c011ab00e00")
+ORG_SLUG = "lumen-beverages"
+
+
+def sid(key: str) -> uuid.UUID:
+    """Stable id for a seed row."""
+    return uuid.uuid5(NAMESPACE, key)
+
+
+def insert(conn: psycopg.Connection, table: str, **cols) -> None:
+    query = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(sql.Identifier(c) for c in cols),
+        sql.SQL(", ").join(sql.Placeholder() for _ in cols),
+    )
+    conn.execute(query, list(cols.values()))
+
+
+def update(conn: psycopg.Connection, table: str, row_id: uuid.UUID, **cols) -> None:
+    query = sql.SQL("UPDATE {} SET {} WHERE id = %s").format(
+        sql.Identifier(table),
+        sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in cols),
+    )
+    cur = conn.execute(query, [*cols.values(), row_id])
+    if cur.rowcount != 1:
+        raise RuntimeError(f"update of {table} {row_id} touched {cur.rowcount} rows")
+
+
+def lookup(conn: psycopg.Connection, query: str, *params):
+    row = conn.execute(query, params).fetchone()
+    if row is None:
+        raise RuntimeError(f"seed lookup found nothing: {query} {params}")
+    return row[0]
+
+
+def already_seeded(conn: psycopg.Connection) -> bool:
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM organizations WHERE slug = %s)", (ORG_SLUG,)).fetchone()[0]
+
+
+def schema_ready(conn: psycopg.Connection) -> bool:
+    return conn.execute(
+        "SELECT to_regclass('public.schema_migrations') IS NOT NULL AND to_regclass('public.users') IS NOT NULL"
+    ).fetchone()[0]
+
+
+# ----------------------------------------------------------------------------
+# sections
+# ----------------------------------------------------------------------------
+def seed_users(conn, now):
+    people = [
+        # key, email, name, persona, mfa
+        ("olivia", "olivia@lumen.example", "Olivia Owner", "brand", True),
+        ("bela", "bela@lumen.example", "Bela Brandmanager", "brand", True),
+        ("riya", "riya@lumen.example", "Riya Mumbai", "brand", False),
+        ("aman", "aman@lumen.example", "Aman Delhi", "brand", False),
+        ("fiona", "fiona@lumen.example", "Fiona Finance", "brand", True),
+        ("cara", "cara@creators.example", "Cara Sharma", "creator", False),
+        ("dev", "dev@creators.example", "Dev Patel", "creator", False),
+        ("esha", "esha@creators.example", "Esha Rao", "creator", False),
+        ("farhan", "farhan@creators.example", "Farhan Ali", "creator", False),
+        ("max", "max@talent.example", "Max Manager", "creator", False),
+        ("staff", "panel@collabonet.example", "Priya Panel", None, True),
+    ]
+    for key, email, name, persona, mfa in people:
+        insert(
+            conn, "users",
+            id=sid(f"user:{key}"), email=email, email_verified_at=now, full_name=name,
+            timezone="Asia/Kolkata", locale="en", status="active", signup_persona=persona,
+            onboarding_completed_at=now, mfa_required=mfa,
+        )
+    insert(conn, "platform_staff", user_id=sid("user:staff"), staff_role="panel_reviewer")
+
+
+def seed_brand(conn, now):
+    org, owner = sid("org"), sid("user:olivia")
+    insert(
+        conn, "organizations",
+        id=org, name="Lumen Beverages", legal_name="Lumen Beverages Pvt Ltd", slug=ORG_SLUG,
+        base_currency="INR", verification_status="verified", hq_country="IN", created_by_user_id=owner,
+    )
+    insert(conn, "org_settings", org_id=org)
+    insert(conn, "verification_records", subject_type="organization", subject_id=org, kind="business",
+           status="verified", provider="demo", badge_label="Verified brand", verified_at=now)
+    for key, name, city in (("mum", "Mumbai", "Mumbai"), ("del", "Delhi", "New Delhi")):
+        insert(conn, "org_branches", id=sid(f"branch:{key}"), org_id=org, name=name, city=city,
+               country="IN", timezone="Asia/Kolkata")
+
+    members = [
+        # key, user, title, role, branch
+        ("olivia", "olivia", "Founder", "owner", None),
+        ("bela", "bela", "Head of Brand", "brand_manager", None),
+        ("riya", "riya", "Marketing Lead, Mumbai", "marketing", "mum"),
+        ("aman", "aman", "Marketing Lead, Delhi", "marketing", "del"),
+        ("fiona", "fiona", "Finance Controller", "finance", None),
+    ]
+    for key, user, title, _role, branch in members:
+        insert(conn, "org_members", id=sid(f"member:{key}"), org_id=org, user_id=sid(f"user:{user}"),
+               status="active", job_title=title, home_branch_id=sid(f"branch:{branch}") if branch else None,
+               joined_at=now, last_active_at=now)
+    for key, _user, _title, role, branch in members:
+        conn.execute(
+            "INSERT INTO org_member_roles(org_id, member_id, role_id, branch_id) "
+            "SELECT %s, %s, id, %s FROM org_roles WHERE system_key = %s",
+            (org, sid(f"member:{key}"), sid(f"branch:{branch}") if branch else None, role),
+        )
+    # key: signatory, funder, approval, signing, release, spend. NULL limit = unlimited.
+    authority = {
+        "olivia": (True, True, None, None, None, None),
+        "bela": (True, True, None, 200000, None, None),
+        "riya": (False, False, 50000, 0, 5000, 0),
+        "aman": (False, False, 50000, 0, 5000, 0),
+        "fiona": (False, True, 0, 0, None, 0),
+    }
+    for key, (sig, fund, appr, sign, rel, spend) in authority.items():
+        insert(conn, "org_member_authority", member_id=sid(f"member:{key}"), org_id=org,
+               is_authorized_signatory=sig, is_funder=fund, approval_limit=appr,
+               signing_limit=sign, release_limit=rel, spend_limit=spend)
+    for key in ("mum", "del"):
+        insert(conn, "branch_budgets", org_id=org, branch_id=sid(f"branch:{key}"),
+               period_start=now.date().replace(month=1, day=1), period_end=now.date().replace(month=12, day=31),
+               amount=500000, currency="INR", assigned_by_member_id=sid("member:olivia"))
+
+
+CREATORS = [
+    # key, display, handle, headline, city, verification, genres
+    ("cara", "Cara Sharma", "cara.creates", "Food and lifestyle reels", "Mumbai", "verified", ["food", "lifestyle"]),
+    ("dev", "Dev Patel", "devtravels", "Travel films from the road", "Bengaluru", "verified", ["travel", "entertainment"]),
+    ("esha", "Esha Rao", "eshaeats", "Street food explorer", "Hyderabad", "not_started", ["food"]),
+    ("farhan", "Farhan Ali", "farhanfit", "Strength training and nutrition", "New Delhi", "verified", ["fitness", "sports"]),
+]
+
+
+def seed_creators(conn, now):
+    for key, display, handle, headline, city, verification, genres in CREATORS:
+        cid = sid(f"creator:{key}")
+        insert(conn, "creators", id=cid, owner_user_id=sid(f"user:{key}"), display_name=display, handle=handle,
+               headline=headline, bio=f"{headline}. Demo profile.", city=city, country="IN",
+               languages=["en", "hi"], verification_status=verification)
+        for slug in genres:
+            conn.execute("INSERT INTO creator_genres(creator_id, genre_id) SELECT %s, id FROM genres WHERE slug = %s",
+                         (cid, slug))
+        if verification == "verified":
+            insert(conn, "verification_records", subject_type="creator", subject_id=cid, kind="identity",
+                   status="verified", provider="demo", badge_label="Verified creator", verified_at=now)
+        insert(conn, "creator_private_settings", creator_id=cid, min_rate_floor=3000, min_rate_currency="INR")
+
+    platforms = {
+        "cara": [("instagram", "cara.creates", 182000, 41000, 4.8), ("youtube", "CaraCreates", 64000, 12000, 3.1)],
+        "dev": [("youtube", "devtravels", 410000, 95000, 5.4)],
+        "esha": [("instagram", "eshaeats", 23000, 6000, 6.2)],
+        "farhan": [("instagram", "farhanfit", 98000, 22000, 4.1), ("youtube", "FarhanFit", 51000, 9000, 3.6)],
+    }
+    for key, rows in platforms.items():
+        for plat, handle, followers, views, eng in rows:
+            insert(conn, "creator_platforms", id=sid(f"platform:{key}:{plat}"), creator_id=sid(f"creator:{key}"),
+                   platform=plat, handle=handle, profile_url=f"https://{plat}.example/{handle}",
+                   follower_count=followers, avg_views=views, engagement_rate=eng,
+                   is_verified=key != "esha", last_synced_at=now)
+    for bucket, share in (("18-24", 38), ("25-34", 44), ("35-44", 18)):
+        insert(conn, "creator_audience_breakdown", platform_id=sid("platform:cara:instagram"),
+               dimension="age", bucket=bucket, share=share)
+    for bucket, share in (("IN", 82), ("AE", 7), ("US", 4)):
+        insert(conn, "creator_audience_breakdown", platform_id=sid("platform:cara:instagram"),
+               dimension="country", bucket=bucket, share=share)
+
+    rates = {
+        "cara": [("instagram", "reel", 8000), ("instagram", "story", 2500), ("youtube", "video", 20000)],
+        "dev": [("youtube", "video", 45000)],
+        "esha": [("instagram", "reel", 3500)],
+        "farhan": [("instagram", "reel", 6000)],
+    }
+    for key, rows in rates.items():
+        for plat, kind, amount in rows:
+            insert(conn, "creator_rates", creator_id=sid(f"creator:{key}"), platform=plat,
+                   deliverable_type=kind, amount=amount, currency="INR")
+    insert(conn, "creator_portfolio_items", creator_id=sid("creator:cara"), title="Monsoon chai reel",
+           platform="instagram", brand_name="Chai Co", external_url="https://instagram.example/p/demo1")
+
+    # Payout account is past its 48 hour cooling-off, so contracts can name it as payee.
+    created = now - timedelta(days=3)
+    insert(conn, "creator_payout_accounts", id=sid("payout:cara"), creator_id=sid("creator:cara"),
+           provider="demo_psp", provider_ref="acct_demo_cara", holder_name="Cara Sharma",
+           account_mask="****4242", country="IN", currency="INR", status="active", is_primary=True,
+           created_by_user_id=sid("user:cara"), created_at=created, usable_from=created + timedelta(hours=48))
+
+    # Manager with the Operator preset. The role row is the system preset from the design seed.
+    role = lookup(conn, "SELECT id FROM creator_roles WHERE system_key = 'operator'")
+    insert(conn, "creator_managers", id=sid("manager:cara:max"), creator_id=sid("creator:cara"),
+           manager_user_id=sid("user:max"), invited_email="max@talent.example", status="active", role_id=role,
+           preset="operator", agency_name="Talent Desk", invited_by_user_id=sid("user:cara"),
+           accepted_at=now, verified_at=now)
+
+
+def seed_engage(conn, now):
+    org = sid("org")
+    insert(conn, "briefs", id=sid("brief:summer"), org_id=org, branch_id=sid("branch:mum"),
+           owner_member_id=sid("member:riya"), title="Summer Cooler Reel Campaign",
+           description="Two short videos showing Lumen's new citrus cooler in a real summer routine.",
+           budget_amount=10000, budget_cap=20000, currency="INR", deadline=now + timedelta(days=45),
+           min_followers=20000, required_creator_count=1, status="open", published_at=now - timedelta(days=5))
+    insert(conn, "briefs", id=sid("brief:monsoon"), org_id=org, branch_id=sid("branch:del"),
+           owner_member_id=sid("member:aman"), title="Monsoon Launch (draft)",
+           description="Draft: creators for the monsoon flavour launch.",
+           budget_amount=50000, budget_cap=30000, currency="INR", status="draft")
+    for pos, title, plat in ((1, "Reel", "instagram"), (2, "Story set", "instagram")):
+        insert(conn, "brief_deliverables", brief_id=sid("brief:summer"), position=pos, title=title,
+               platform=plat, quantity=1, due_at=now + timedelta(days=30),
+               acceptance_criteria="Product visible in the first 5 seconds" if pos == 1 else "Three frames with link sticker")
+    insert(conn, "brief_platforms", brief_id=sid("brief:summer"), platform="instagram")
+    for slug in ("food", "lifestyle"):
+        conn.execute("INSERT INTO brief_genres(brief_id, genre_id) SELECT %s, id FROM genres WHERE slug = %s",
+                     (sid("brief:summer"), slug))
+
+    events = [
+        ("launch", "walk_in", "Lumen Launch Party", 50, "mum", "riya", 10),
+        ("dinner", "invite_only", "VIP Tasting Dinner", 5, "mum", "riya", 12),
+    ]
+    for key, mode, title, capacity, branch, owner, days in events:
+        start = now + timedelta(days=days)
+        insert(conn, "events", id=sid(f"event:{key}"), org_id=org, branch_id=sid(f"branch:{branch}"),
+               owner_member_id=sid(f"member:{owner}"), mode=mode, title=title,
+               description="Demo event.", venue_name="Lumen Taproom", city="Mumbai", country="IN",
+               starts_at=start, ends_at=start + timedelta(hours=3), capacity=capacity,
+               status="published", published_at=now - timedelta(days=2))
+        insert(conn, "event_deliverables", event_id=sid(f"event:{key}"), position=1, title="Event story",
+               platform="instagram")
+        insert(conn, "event_platforms", event_id=sid(f"event:{key}"), platform="instagram")
+    insert(conn, "event_genres", event_id=sid("event:launch"),
+           genre_id=lookup(conn, "SELECT id FROM genres WHERE slug = 'food'"))
+
+    # Walk-in registration by a verified creator, and an inbound application.
+    insert(conn, "event_registrations", id=sid("registration:farhan"), org_id=org, event_id=sid("event:launch"),
+           creator_id=sid("creator:farhan"), status="confirmed", joined_by_user_id=sid("user:farhan"),
+           confirmed_at=now)
+    insert(conn, "applications", id=sid("application:dev"), org_id=org, brief_id=sid("brief:summer"),
+           creator_id=sid("creator:dev"), submitted_by_user_id=sid("user:dev"),
+           pitch="I can shoot a 60 second road-trip reel with the cooler as the hero.",
+           proposed_rate=9000, currency="INR")
+
+    # Outreach: Riya claims Cara, invites her, Cara accepts. One brand, one voice.
+    granted = conn.execute(
+        "SELECT granted FROM fn_claim_creator(%s, %s, %s, %s, %s)",
+        (org, sid("creator:cara"), sid("member:riya"), sid("branch:mum"), sid("brief:summer")),
+    ).fetchone()[0]
+    if not granted:
+        raise RuntimeError("seed claim was refused")
+    claim = lookup(conn, "SELECT id FROM outreach_claims WHERE org_id = %s AND creator_id = %s AND released_at IS NULL",
+                   org, sid("creator:cara"))
+    insert(conn, "invitations", id=sid("invitation:cara"), org_id=org, creator_id=sid("creator:cara"),
+           target="brief", brief_id=sid("brief:summer"), claim_id=claim, sent_by_member_id=sid("member:riya"),
+           status="invited", message="Loved your chai reel. Would you shoot our summer cooler?",
+           sent_at=now - timedelta(days=3), expires_at=now + timedelta(days=4))
+    update(conn, "invitations", sid("invitation:cara"), status="accepted", responded_at=now - timedelta(days=2),
+           responded_by_user_id=sid("user:cara"))
+
+
+def seed_chat(conn, now):
+    org, cara = sid("org"), sid("creator:cara")
+    insert(conn, "chat_threads", id=sid("thread:cara"), thread_type="brand_creator", org_id=org, creator_id=cara)
+    insert(conn, "chat_thread_origins", thread_id=sid("thread:cara"), origin_type="invitation",
+           invitation_id=sid("invitation:cara"))
+    participants = [
+        ("riya", "riya", "brand", "Lumen Beverages, contact Riya", dict(org_member_id=sid("member:riya"),
+            branch_id=sid("branch:mum"), is_primary_contact=True, role_label="Marketing, Mumbai")),
+        ("cara", "cara", "creator", "Creator", {}),
+        ("max", "max", "creator", "Manager", dict(creator_manager_id=sid("manager:cara:max"))),
+    ]
+    for key, user, side, label, extra in participants:
+        insert(conn, "chat_participants", id=sid(f"participant:{key}"), thread_id=sid("thread:cara"),
+               user_id=sid(f"user:{user}"), side=side, label=label, **extra)
+    script = [
+        ("riya", "self", "Hi Cara, thanks for accepting. Shall we agree on two deliverables?", 90),
+        ("cara", "self", "Yes. One reel and a story set works for me.", 75),
+        ("max", "manager_on_behalf", "Confirming we can deliver both within three weeks.", 60),
+    ]
+    sender_capacity = {"riya": "brand_member"}
+    for i, (key, capacity, body, minutes_ago) in enumerate(script):
+        insert(conn, "chat_messages", id=sid(f"message:{i}"), thread_id=sid("thread:cara"),
+               sender_participant_id=sid(f"participant:{key}"), sender_user_id=sid(f"user:{key}"),
+               capacity=sender_capacity.get(key, capacity), body=body, created_at=now - timedelta(minutes=minutes_ago))
+
+
+def seed_deal(conn, now):
+    org, cara, deal, ver = sid("org"), sid("creator:cara"), sid("deal:summer"), sid("contract:summer:v1")
+    insert(conn, "deals", id=deal, org_id=org, branch_id=sid("branch:mum"), creator_id=cara,
+           thread_id=sid("thread:cara"), title="Summer Cooler Reel deal", source="brief",
+           source_brief_id=sid("brief:summer"), source_invitation_id=sid("invitation:cara"),
+           owner_member_id=sid("member:riya"), currency="INR", created_by_user_id=sid("user:riya"))
+    insert(conn, "contract_versions", id=ver, deal_id=deal, creator_id=cara, version_no=1,
+           authored_by_user_id=sid("user:riya"), authored_by_party="brand", total_amount=10000, currency="INR",
+           payee_payout_account_id=sid("payout:cara"), revision_rounds_included=1)
+    insert(conn, "contract_milestones", id=sid("cms:1"), version_id=ver, position=1, title="Reel delivered", amount=6000)
+    insert(conn, "contract_milestones", id=sid("cms:2"), version_id=ver, position=2, title="Story set delivered", amount=4000)
+    insert(conn, "contract_deliverables", version_id=ver, position=1, title="Reel",
+           acceptance_criteria="30s reel with product in the first 5s", milestone_id=sid("cms:1"))
+    insert(conn, "contract_deliverables", version_id=ver, position=2, title="Story set",
+           acceptance_criteria="3 frames with link sticker", milestone_id=sid("cms:2"))
+    update(conn, "contract_versions", ver, status="sent")
+    update(conn, "contract_versions", ver, status="accepted")
+    update(conn, "deals", deal, status="pending_signature")
+
+    # Signing needs a fresh, single-use step-up proof from each signer.
+    insert(conn, "auth_factors", id=sid("factor:cara"), user_id=sid("user:cara"), factor_type="webauthn_biometric",
+           credential_id="demo-credential-cara", public_key=b"\x01", label="Cara's phone")
+    insert(conn, "step_up_events", id=sid("stepup:cara"), user_id=sid("user:cara"), factor_id=sid("factor:cara"),
+           purpose="contract_signature", method="biometric", succeeded=True)
+    insert(conn, "step_up_events", id=sid("stepup:bela"), user_id=sid("user:bela"),
+           purpose="contract_signature", method="totp", succeeded=True)
+    content_hash = hashlib.sha256(b"summer-cooler-contract-v1").digest()
+    insert(conn, "contract_signatures", deal_id=deal, version_id=ver, signer_user_id=sid("user:cara"),
+           party="creator", capacity="creator", creator_id=cara, authority_snapshot="{}",
+           content_hash=content_hash, step_up_event_id=sid("stepup:cara"), auth_method="biometric")
+    insert(conn, "contract_signatures", deal_id=deal, version_id=ver, signer_user_id=sid("user:bela"),
+           party="brand", capacity="authorized_signatory", org_id=org, org_member_id=sid("member:bela"),
+           authority_snapshot="{}", content_hash=content_hash, step_up_event_id=sid("stepup:bela"), auth_method="totp")
+    update(conn, "contract_versions", ver, status="signed")
+    update(conn, "deals", deal, signed_version_id=ver, current_version_id=ver, status="pending_funding")
+
+    # Protected hold funded by Finance, then the deal goes live.
+    insert(conn, "payment_holds", id=sid("hold:summer"), deal_id=deal, amount=10000, currency="INR", status="held",
+           funder_member_id=sid("member:fiona"), authorized_at=now)
+    insert(conn, "payment_ledger", deal_id=deal, hold_id=sid("hold:summer"), entry_type="hold_authorized",
+           direction="in", amount=10000, currency="INR")
+    update(conn, "deals", deal, funding_status="pending_authorization")
+    update(conn, "deals", deal, funding_status="held")
+    update(conn, "deals", deal, status="active")
+
+    # First deliverable submitted by the manager, approved by Riya.
+    d1 = lookup(conn, "SELECT id FROM deliverables WHERE deal_id = %s AND position = 1", deal)
+    update(conn, "deliverables", d1, status="in_progress")
+    insert(conn, "deliverable_submissions", id=sid("submission:1"), deliverable_id=d1, submission_no=1,
+           submitted_by_user_id=sid("user:max"), submitted_via_manager_id=sid("manager:cara:max"),
+           link_url="https://instagram.example/reel/demo-summer")
+    update(conn, "deliverables", d1, status="submitted")
+    update(conn, "deliverables", d1, status="under_review")
+    update(conn, "deliverables", d1, status="approved", approved_by_member_id=sid("member:riya"))
+
+    # 6000 is above Riya's 5000 release limit, so the database requires a second approver.
+    milestone = lookup(conn, "SELECT milestone_id FROM deliverables WHERE id = %s", d1)
+    insert(conn, "payment_releases", id=sid("release:1"), deal_id=deal, hold_id=sid("hold:summer"),
+           milestone_id=milestone, deliverable_id=d1, amount=6000, currency="INR",
+           requested_by_member_id=sid("member:riya"), approved_deliverable_by_member_id=sid("member:riya"),
+           payee_payout_account_id=sid("payout:cara"))
+    update(conn, "payment_releases", sid("release:1"), status="approved", second_approver_member_id=sid("member:fiona"))
+
+
+def seed_audit(conn, now):
+    conn.execute(
+        "INSERT INTO audit_log(actor_user_id, actor_capacity, action, entity_type, entity_id) "
+        "VALUES (%s, 'brand_member', 'deal.created', 'deal', %s)",
+        (sid("user:riya"), sid("deal:summer")),
+    )
+
+
+def run(url: str, allow_production: bool = False) -> str:
+    """Load the demo data. Returns 'seeded' or 'skipped'."""
+    if os.getenv("APP_ENV", "").lower() == "production" and not allow_production:
+        raise SystemExit("APP_ENV=production: refusing to load demo data. Pass --production-ok to override.")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    with psycopg.connect(url, connect_timeout=15) as conn:
+        if not schema_ready(conn):
+            raise SystemExit("Schema not installed. Run `python -m db.migrate up` first.")
+        conn.execute("SELECT pg_advisory_xact_lock(7201842002)")
+        if already_seeded(conn):
+            return "skipped"
+        for step in (seed_users, seed_brand, seed_creators, seed_engage, seed_chat, seed_deal, seed_audit):
+            step(conn, now)
+    return "seeded"
+
+
+def main(argv: list[str]) -> int:
+    flags = set(argv)
+    if flags - {"--production-ok", "--test"}:
+        print(__doc__)
+        return 2
+    url = test_database_url() if "--test" in flags else database_url()
+    if url is None:
+        raise SystemExit("--test needs TEST_DATABASE_URL (your Neon test branch) in .env or the environment.")
+    print(f"database: {describe(url)}")
+    print(run(url, allow_production="--production-ok" in flags))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

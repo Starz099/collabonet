@@ -33,15 +33,35 @@ Fill `DATABASE_URL` in `.env` with your Neon **pooled** connection string first.
 | `GET /health/db` | Neon connection, Postgres version, whether the schema is installed (`public_tables`, `schema_installed`) |
 | `POST /internal/jobs/ping` | Cron handshake, needs header `X-Cron-Secret` |
 
-## Install the database schema on Neon
+## Database: migrate, seed, test
 
-Use the **direct** (non-pooler) connection string:
+Run from `apps/api`, with `DATABASE_URL_DIRECT` (Neon **direct** string) set in `.env`.
 
 ```bash
-cd docs/design/sql
-psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f install.sql
-psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f ../tests/rules_test.sql   # ends with ALL RULE TESTS PASSED
+cd apps/api
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m db.migrate status     # applied / pending
+.venv/bin/python -m db.migrate up         # all pending migrations in one transaction
+.venv/bin/python -m db.seed               # demo data; safe to re-run, skips if already loaded
 ```
+
+- Migration `0001` is the design schema (`docs/design/sql/install.sql`, files in order). `0002+` are `apps/api/db/migrations/NNNN_name.sql`. Applied migrations are checksummed; change the schema with a new file, never by editing an old one.
+- **First migration (`0001`).** On an empty database `up` installs the whole design schema: 111 tables, 11 views, 87 enum types, 66 triggers, plus the permission catalog, system roles and state machines. On a database where you already ran `psql -f install.sql` (production and the test branch were set up this way), `up` stops with "Tables already exist". Run `python -m db.migrate baseline` once to record `0001` as applied without re-running it, then `up` applies the rest. `baseline` does not check the schema, so confirm the table count first. Do not seed production.
+- The shell wins over `.env`: an already exported `DATABASE_URL_DIRECT` overrides the file. If the printed `database:` host is not the one you expect, run `env -u DATABASE_URL_DIRECT ...`.
+- Reference data (permissions, roles, state machines, genres) comes with the migrations. `db.seed` adds demo data: Lumen Beverages (2 branches, 5 members), 4 creators plus a manager, a brief, 2 events, an accepted invitation, chat, and a signed, funded deal with an approved release. It refuses to run when `APP_ENV=production` unless given `--production-ok`. Demo users have no password.
+
+**Test branch.** Create a branch of your Neon project (for example `test`), copy its connection string into `.env` as `TEST_DATABASE_URL`, then:
+
+```bash
+cd apps/api
+.venv/bin/python -m db.migrate --test up   # schema on the test branch
+.venv/bin/python -m db.seed --test         # demo data on the test branch
+.venv/bin/python -m pytest                 # 43 tests
+```
+
+The tests create and drop their own temporary databases on that branch, so the seeded data in its main database stays. Both the tests and `--test` refuse a `TEST_DATABASE_URL` on the same Neon endpoint as `DATABASE_URL`, so production is never touched. Without `TEST_DATABASE_URL` the database tests skip. A local Postgres also works: `docker run -d -e POSTGRES_PASSWORD=pw -p 55432:5432 postgres:18-alpine` and `TEST_DATABASE_URL=postgresql://postgres:pw@localhost:55432/postgres`.
+
+The suite also runs the design's 75 rule assertions (`docs/design/tests/rules_test.sql`).
 
 ## Deploy
 
@@ -53,4 +73,4 @@ psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f ../tests/rules_test.sql   # en
 
 ## Not included yet
 
-Auth, migrations tooling, the cron Worker, and any business logic. The cron endpoint `/internal/jobs/ping` is there so the Worker can be tested later.
+Auth, the cron Worker, and any business logic. The cron endpoint `/internal/jobs/ping` is there so the Worker can be tested later.
