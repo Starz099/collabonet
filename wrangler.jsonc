@@ -1,0 +1,10 @@
+{
+  // Same config as apps/web/wrangler.jsonc, for when Cloudflare runs `npx wrangler deploy` from the repo root.
+  // Build first: npm run build:web
+  "name": "collabonet",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./apps/web/dist",
+    "not_found_handling": "single-page-application"
+  }
+}
