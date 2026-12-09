@@ -31,7 +31,6 @@ Fill `DATABASE_URL` in `.env` with your Neon **pooled** connection string first.
 |---|---|
 | `GET /health` | Service is awake (no database) |
 | `GET /health/db` | Neon connection, Postgres version, whether the schema is installed (`public_tables`, `schema_installed`) |
-| `GET /health/storage` | R2 bucket reachable (skipped when R2 vars are empty) |
 | `POST /internal/jobs/ping` | Cron handshake, needs header `X-Cron-Secret` |
 
 ## Install the database schema on Neon
@@ -46,11 +45,11 @@ psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f ../tests/rules_test.sql   # en
 
 ## Deploy
 
-**Render (API).** New Blueprint from this repo (uses `render.yaml`), or a Web Service with root directory `apps/api`, build `pip install -r requirements.txt`, start `uvicorn main:app --host 0.0.0.0 --port $PORT`. Set env vars `DATABASE_URL`, `CORS_ORIGINS` (your Pages URL, no trailing slash), `CRON_SECRET`, and the R2 values.
+**Render (API).** New Blueprint from this repo (uses `render.yaml`), or a Web Service with root directory `apps/api`, build `pip install -r requirements.txt`, start `uvicorn main:app --host 0.0.0.0 --port $PORT`. Set env vars `DATABASE_URL`, `CORS_ORIGINS` (your Pages URL, no trailing slash) and `CRON_SECRET`.
 
 **Cloudflare Pages (web).** Connect the repo. Root directory `/`, build command `npm install && npm run build:web`, output directory `apps/web/dist`. Add variable `VITE_API_URL` = your Render URL. `VITE_*` values are public, so never put secrets there.
 
-**Then open the Pages URL.** The page runs the three checks in order. The first one can take about a minute while Render wakes, and the database check may add a few seconds while Neon wakes.
+**Then open the Pages URL.** The page runs the two checks in order. The first one can take about a minute while Render wakes, and the database check may add a few seconds while Neon wakes.
 
 ## Not included yet
 

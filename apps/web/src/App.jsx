@@ -4,7 +4,6 @@ const API = import.meta.env.VITE_API_URL;
 const checks = [
   { label: "API (Render)", path: "/health" },
   { label: "Database (Neon)", path: "/health/db" },
-  { label: "Storage (R2)", path: "/health/storage" },
 ];
 
 async function run(path) {

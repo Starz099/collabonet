@@ -54,27 +54,6 @@ def health_db():
     }
 
 
-@app.get("/health/storage")
-def health_storage():
-    keys = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"]
-    if not all(os.getenv(k) for k in keys):
-        return {"status": "skipped", "reason": "R2 variables not set"}
-    import boto3
-
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-        region_name="auto",
-    )
-    try:
-        s3.head_bucket(Bucket=os.environ["R2_BUCKET"])
-    except Exception as exc:
-        raise HTTPException(503, f"bucket unreachable: {type(exc).__name__}")
-    return {"status": "ok", "bucket": os.environ["R2_BUCKET"]}
-
-
 @app.post("/internal/jobs/ping")
 def cron_ping(x_cron_secret: str = Header(default="")):
     """Target for the Cloudflare cron Worker. Proves the secret handshake works."""
