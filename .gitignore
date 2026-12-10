@@ -27,5 +27,5 @@ venv/
 *.dump
 *.sql.gz
 .wrangler/
-docs/
+
 .neon
