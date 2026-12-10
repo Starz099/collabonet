@@ -174,6 +174,7 @@ export function authorize(state, session, a) {
       return { ok: true };
     }
     case "MESSAGE":
+    case "PIN_MESSAGE":
     case "NOTE": {
       const r = need("chat");
       if (r) return r;
@@ -252,6 +253,7 @@ function authorizeCreator(state, session, a, deny) {
     case "APPLICATION_WITHDRAW": return cap("apply");
     case "MESSAGE": return cap("chat");
     case "NOTE": return cap("chat");
+    case "PIN_MESSAGE": return cap("chat");
     case "CONTRACT_COUNTER": return cap("counter");
     case "CONTRACT_ACCEPT": return cap("sign", "Accepting a version is for the creator, or a manager with delegated signing.");
     case "SIGN_CREATOR": return cap("sign", "Signing is off for managers. The creator signs, or turns on delegated signing.");

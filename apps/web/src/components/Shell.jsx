@@ -38,6 +38,7 @@ export default function Shell() {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const nav = navFor(state, session);
+  const inbox = /\/inbox(\/|$)/.test(loc.pathname);
   const isBrand = session.persona === "brand";
   const p = session.person;
   const title = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)))?.label;
@@ -104,8 +105,8 @@ export default function Shell() {
             <span>Acting as <b>{creatorById(CREATOR_ME).name}</b>. You are {actor.name}, {actor.roleLabel}. Every action is labeled "by Manager, on behalf of Creator". Items outside your scope show as locked.</span>
           </div>
         )}
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-6xl px-6 py-8"><Outlet /></div>
+        <main className={cn("min-h-0 flex-1", inbox ? "overflow-hidden" : "overflow-y-auto")}>
+          {inbox ? <div className="h-full"><Outlet /></div> : <div className="mx-auto w-full max-w-6xl px-6 py-8"><Outlet /></div>}
         </main>
       </div>
       <Toast toast={state.toast} />

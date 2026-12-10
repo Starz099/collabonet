@@ -417,10 +417,21 @@ export function reduce(prev, a) {
     // ---------- chat ----------
     case "MESSAGE": {
       const t = find(s.threads, a.threadId);
-      if (!t || !a.text.trim()) return s;
+      if (!t || (!a.text?.trim() && !a.media)) return s;
       const label = actor.persona === "brand" ? `${actor.roleLabel}, ${actor.branch || "Org"}` : actor.isManager ? "Manager, on behalf of creator" : "Creator";
-      t.messages.push({ id: id("m"), from: actor.persona, by: actor.name, label, text: a.text.trim(), t: nowIso() });
+      t.messages.push({ id: id("m"), from: actor.persona, by: actor.name, label, text: (a.text || "").trim(), kind: a.kind || "text", media: a.media || null, pinned: false, t: nowIso() });
       if (actor.persona === "brand" && !t.participants.some((p) => p.name === actor.name)) t.participants.push({ name: actor.name, label: `${actor.roleLabel}, ${actor.branch || "Org"}` });
+      return s;
+    }
+    case "TOAST": toast(a.text, a.tone || "bad"); return s;
+    case "PIN_MESSAGE": {
+      const t = find(s.threads, a.threadId);
+      const m = t?.messages.find((x) => x.id === a.messageId);
+      if (!m || m.from === "system") return s;
+      if (!m.pinned && t.messages.filter((x) => x.pinned).length >= 3) return fail("You can pin up to 3 messages. Unpin one first.");
+      m.pinned = !m.pinned;
+      m.pinnedBy = m.pinned ? actor.name : null;
+      toast(m.pinned ? "Message pinned" : "Message unpinned", "ok");
       return s;
     }
     case "NOTE": {

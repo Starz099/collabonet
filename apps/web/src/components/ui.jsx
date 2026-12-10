@@ -199,7 +199,7 @@ export function Toast({ toast }) {
   return createPortal(
     <AnimatePresence>
       {toast && (
-        <motion.div key={toast.id} initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 12, opacity: 0 }} className={cn("fixed bottom-5 left-1/2 z-[60] max-w-md -translate-x-1/2 rounded-xl border bg-white px-4 py-3 text-sm shadow-lg", toast.tone === "bad" ? "border-red-200" : toast.tone === "warn" ? "border-amber-200" : "border-line")}>
+        <motion.div key={toast.id} initial={{ y: -12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -12, opacity: 0 }} className={cn("fixed top-16 left-1/2 z-[60] max-w-md -translate-x-1/2 rounded-xl border bg-white px-4 py-3 text-sm shadow-lg", toast.tone === "bad" ? "border-red-200" : toast.tone === "warn" ? "border-amber-200" : "border-line")}>
           <span className={cn("mr-2 inline-block size-2 rounded-full align-middle", toast.tone === "bad" ? "bg-bad" : toast.tone === "warn" ? "bg-warn" : "bg-ok")} />
           {toast.text}
         </motion.div>
