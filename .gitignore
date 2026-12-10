@@ -28,3 +28,4 @@ venv/
 *.sql.gz
 .wrangler/
 docs/
+.neon

@@ -1,10 +1,16 @@
 {
   "name": "collabonet",
   "private": true,
-  "workspaces": ["apps/web"],
+  "workspaces": [
+    "apps/web"
+  ],
   "scripts": {
     "dev:web": "npm run dev -w @collabonet/web",
     "build:web": "npm run build -w @collabonet/web",
     "dev:api": "cd apps/api && python -m uvicorn main:app --reload --port 8000"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.18",
+    "@neon/env": "^2.1.21"
   }
 }

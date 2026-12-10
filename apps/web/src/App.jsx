@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AuthPanel from "./AuthPanel.jsx";
 
 const API = import.meta.env.VITE_API_URL;
 const checks = [
@@ -37,6 +38,7 @@ export default function App() {
   return (
     <main style={{ fontFamily: "system-ui", maxWidth: 640, margin: "3rem auto", padding: "0 1rem" }}>
       <h1>CollaboNet</h1>
+      <AuthPanel />
       <p>Setup check. API: <code>{API || "VITE_API_URL is not set"}</code></p>
       <p style={{ color: "#666" }}>
         The first call can take about a minute while the free Render service wakes up.
