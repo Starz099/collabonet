@@ -1,0 +1,362 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, Check, Download, FileSignature, Lock, ShieldAlert } from "lucide-react";
+import { useApp } from "../../store.jsx";
+import { TODAY, creatorById, fmtDate, inr } from "../../lib/data.js";
+import { PRESET_INFO, authorize, canSeeDeal, creatorCan } from "../../lib/perms.js";
+import { STATUS_LABEL, brandSigned, dealTotal, disputeEligibility, fundingStatus, heldAmount, latest, milestones, nextAction, releaseFor, releasedAmount, allDeliverablesDone, allReleased } from "../../lib/deal.js";
+import { exportDealPack } from "../../lib/export.js";
+import { Biometric, Button, Card, CardHead, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Tabs, Textarea } from "../../components/ui.jsx";
+import { DealChip, Pipeline, StatusChip } from "../../components/bits.jsx";
+import { TermsForm } from "../../components/TermsForm.jsx";
+import { cn } from "../../lib/cn.js";
+
+const DELIV_TONE = { not_started: "muted", in_progress: "info", submitted: "warn", under_review: "warn", changes_requested: "bad", approved: "ok", rejected: "bad", disputed: "bad" };
+const FUND_TONE = { unfunded: "muted", held: "info", partially_released: "info", released: "ok", frozen: "bad", refunded: "muted", split: "accent" };
+
+function diffVersions(prev, cur) {
+  if (!prev) return [];
+  const out = [];
+  if (prev.total !== cur.total) out.push(["Total", inr(prev.total), inr(cur.total)]);
+  if (prev.rounds !== cur.rounds) out.push(["Revision rounds", prev.rounds, cur.rounds]);
+  cur.deliverables.forEach((d) => {
+    const o = prev.deliverables.find((x) => x.id === d.id);
+    if (!o) out.push([`Deliverable ${d.id}`, "none", d.title]);
+    else {
+      if (o.title !== d.title) out.push([`${d.id} title`, o.title, d.title]);
+      if (o.due !== d.due) out.push([`${d.id} due date`, o.due, d.due]);
+    }
+  });
+  prev.deliverables.forEach((o) => { if (!cur.deliverables.find((d) => d.id === o.id)) out.push([`Deliverable ${o.id}`, o.title, "removed"]); });
+  return out;
+}
+
+const LockedTab = ({ name, creatorOnly, onRequest }) => (
+  <Card className="p-8 text-center"><Lock className="mx-auto mb-3 text-faint" size={20} /><p className="font-medium">{name} is locked</p><p className="mx-auto mt-1 max-w-md text-sm text-muted">{creatorOnly ? "This is creator-only. A manager can prepare or draft but never decides." : "Your manager scope does not include this."}</p>{!creatorOnly && <Button className="mt-4" variant="secondary" onClick={onRequest}>Request access</Button>}</Card>
+);
+
+export default function DealWorkspace() {
+  const { id } = useParams();
+  const { state, session, act, actor } = useApp();
+  const deal = state.deals.find((d) => d.id === id);
+  const [tab, setTab] = useState("overview");
+  const [bio, setBio] = useState(null);
+  const [modal, setModal] = useState(null);
+  const [text, setText] = useState("");
+  const [link, setLink] = useState("");
+  const [rating, setRating] = useState(5);
+  const [editTerms, setEditTerms] = useState(false);
+  const [confirmDispute, setConfirmDispute] = useState(false);
+  const [evidence, setEvidence] = useState("");
+  const isBrand = session.persona === "brand";
+  const base = isBrand ? "/brand" : "/creator";
+  if (!deal || !canSeeDeal(session, deal)) return <Empty title="Deal not found" text="It may belong to another branch or owner. Cross-branch data is limited to a status chip." action={<Link to={`${base}/deals`} className="draw text-sm">Back to deals</Link>} />;
+
+  const cr = creatorById(deal.creatorId);
+  const v = latest(deal);
+  const prev = deal.contract.versions[deal.contract.versions.length - 2];
+  const thread = state.threads.find((t) => t.creatorId === deal.creatorId && !t.kind);
+  const na = nextAction(deal);
+  const fs = fundingStatus(deal);
+  const A = (type, extra = {}) => authorize(state, session, { type, dealId: deal.id, ...extra });
+  const okTo = (type, extra) => A(type, extra).ok;
+  const side = isBrand ? "brand" : "creator";
+  const seeTerms = isBrand ? true : creatorCan(state, session, "contract") === "y";
+  const seePay = isBrand ? true : creatorCan(state, session, "payStatus") === "y";
+  const seeAmounts = isBrand ? true : creatorCan(state, session, "payAmounts") === "y";
+  const money = (n) => (seeAmounts && seeTerms ? inr(n) : "Hidden");
+  const seeChat = isBrand ? true : creatorCan(state, session, "chat") === "y";
+  const request = (item) => act("ACCESS_REQUEST", { item });
+  const elig = disputeEligibility(deal);
+  const canRaise = elig.ok && okTo("DISPUTE_RAISE");
+  const done = ["completed", "closed"].includes(deal.status);
+  const dispute = deal.dispute;
+
+  const tabs = [
+    { key: "overview", label: "Overview" },
+    { key: "chat", label: "Chat", locked: !seeChat },
+    { key: "contract", label: "Contract", locked: !seeTerms },
+    { key: "deliverables", label: "Deliverables", locked: !seePay && !isBrand },
+    { key: "payments", label: "Payments", locked: !seePay && !isBrand },
+    { key: "activity", label: "Activity" },
+    ...(dispute ? [{ key: "dispute", label: "Dispute" }] : []),
+    { key: "reviews", label: "Feedback & reviews", disabled: !done },
+    { key: "people", label: "People & access" },
+  ];
+
+  const run = (label, detail, fn) => setBio({ label, detail, fn });
+  const submitText = (type, extra) => { if (act(type, { dealId: deal.id, ...extra })) { setModal(null); setText(""); setLink(""); } };
+
+  // ---------- tab bodies ----------
+  const overview = (
+    <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+      <div className="space-y-6">
+        <Card className="p-5">
+          <p className="mb-3 text-xs font-medium text-muted">Pipeline</p>
+          <Pipeline deal={deal} />
+          <div className={cn("mt-5 rounded-lg border px-4 py-3", na.who === side || na.who === "both" ? "border-accent/30 bg-accent-soft" : "border-line bg-soft")}>
+            <p className="text-xs text-muted">{na.who === side || na.who === "both" ? "Your next action" : `Waiting for the ${na.who}`}</p>
+            <p className="mt-0.5 text-sm font-medium">{na.text}</p>
+          </div>
+          {canRaise && <Button className="mt-4" variant="danger" size="sm" onClick={() => setConfirmDispute(true)}><ShieldAlert size={14} />Raise dispute</Button>}
+          {deal.status === "active" && !elig.ok && <p className="mt-3 text-xs text-faint">{elig.reason}</p>}
+          {deal.status === "active" && isBrand && allDeliverablesDone(deal) && allReleased(deal) && okTo("DEAL_COMPLETE") && <Button className="mt-4" onClick={() => act("DEAL_COMPLETE", { dealId: deal.id })}><Check size={14} />Mark complete</Button>}
+        </Card>
+        <Card>
+          <CardHead title="Source" />
+          <div className="px-5 py-3 text-sm">Opened from {deal.source.kind} <b>{deal.source.title}</b>. Brief, event and chat details prefill the contract so nothing is re-typed.</div>
+        </Card>
+      </div>
+      <Card className="divide-y divide-line px-5 py-2">
+        <Row label="Brand">Lumen Beverages, {deal.branch}</Row>
+        <Row label="Brand contact">{deal.ownerName}</Row>
+        <Row label="Creator">{cr.name}</Row>
+        <Row label="Value">{money(dealTotal(deal))}</Row>
+        <Row label="Funding"><Chip tone={FUND_TONE[fs]}>{fs.replace("_", " ")}</Chip></Row>
+        <Row label="Next due">{fmtDate(deal.deliverables.filter((d) => !["approved", "rejected"].includes(d.status)).map((d) => d.due).sort()[0] || v.deliverables[0]?.due)}</Row>
+      </Card>
+    </div>
+  );
+
+  const chat = !seeChat ? <LockedTab name="Chat" onRequest={() => request("Chat")} /> : (
+    <Card>
+      <CardHead title="Thread" sub="The same thread as the Inbox, reused as this deal's Chat tab." action={<Link className="draw text-xs text-muted" to={`${base}/inbox/${thread?.id}`}>Open in Inbox</Link>} />
+      <div className="max-h-96 space-y-2 overflow-y-auto p-5">
+        {thread?.messages.map((m) => <p key={m.id} className={cn("text-sm", m.from === "system" && "text-center text-xs text-faint")}>{m.from !== "system" && <b>{m.by}: </b>}{m.text}</p>)}
+      </div>
+      <form className="flex gap-2 border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); if (text.trim() && act("MESSAGE", { threadId: thread.id, text })) setText(""); }}>
+        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message" /><Button disabled={!text.trim()}>Send</Button>
+      </form>
+    </Card>
+  );
+
+  const sigRow = (label, sig, miss) => (
+    <div className="flex items-center justify-between rounded-lg border border-line px-4 py-3 text-sm">
+      <div><p className="font-medium">{label}</p><p className="text-xs text-muted">{sig ? `${sig.by} · ${sig.capacity} · ${fmtDate(sig.at)}` : miss}</p></div>
+      {sig ? <Chip tone="ok"><Check size={11} />Signed</Chip> : <Chip tone="warn">Pending</Chip>}
+    </div>
+  );
+  const c = deal.contract;
+  const contract = !seeTerms ? <LockedTab name="Contract" onRequest={() => request("Contract terms")} /> : (
+    <div className="space-y-6">
+      <Card>
+        <CardHead title={`Version ${v.v}`} sub={`By ${v.by === "brand" ? "the brand" : "the creator"} · ${fmtDate(v.at)}${c.locked ? " · signed snapshot locked" : ""}`} action={<Chip tone={c.locked ? "ok" : "info"}>{c.locked ? "Locked" : STATUS_LABEL[deal.status]}</Chip>} />
+        <div className="grid gap-6 p-5 md:grid-cols-2">
+          <div className="space-y-1 text-sm"><Row label="Total">{inr(v.total)}</Row><Row label="Included revision rounds">{v.rounds}</Row><Row label="Payee">{v.payee}</Row><Row label="Dispute clause">AI mediation, then human review</Row>{v.note && <p className="pt-2 text-xs text-muted">Note: {v.note}</p>}</div>
+          <div>
+            <p className="mb-1 text-xs font-medium text-muted">Deliverables and milestones</p>
+            <ul className="divide-y divide-line text-sm">{v.deliverables.map((d) => { const m = v.milestones.find((x) => x.deliverableId === d.id); return <li key={d.id} className="flex justify-between py-1.5"><span>{d.title}<span className="block text-xs text-muted">Due {fmtDate(d.due)}</span></span><span className="text-muted">{m ? inr(m.amount) : ""}</span></li>; })}</ul>
+          </div>
+        </div>
+        {prev && <div className="border-t border-line px-5 py-3"><p className="mb-1 text-xs font-medium text-muted">Changes from version {prev.v}</p>{diffVersions(prev, v).length ? <ul className="text-sm">{diffVersions(prev, v).map(([f, a, b]) => <li key={f}><span className="text-muted">{f}:</span> <s className="text-faint">{a}</s> → <b>{b}</b></li>)}</ul> : <p className="text-sm text-muted">No term changes.</p>}</div>}
+      </Card>
+
+      {deal.status === "draft" && (isBrand ? (
+        c.pendingApproval ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-warn">Waiting for internal approval. Total {inr(v.total)} is above the drafter's approval limit. Check Approvals.</p> :
+        okTo("CONTRACT_SEND") ? <Button onClick={() => setEditTerms(true)}>Edit and send to creator</Button> : <p className="text-sm text-muted">The deal owner finishes this draft.</p>
+      ) : <p className="text-sm text-muted">The brand is still preparing the first version.</p>)}
+
+      {deal.status === "negotiating" && (c.turn === side ? (
+        <Card className="flex flex-wrap items-center gap-3 p-4">
+          <p className="mr-auto text-sm font-medium">{isBrand ? "The creator countered." : "A version is waiting for you."}</p>
+          <Button onClick={() => act("CONTRACT_ACCEPT", { dealId: deal.id, label: "Accept contract version" })}>Accept version {v.v}</Button>
+          <Button variant="secondary" disabled={!okTo(isBrand ? "CONTRACT_SEND" : "CONTRACT_COUNTER")} onClick={() => setEditTerms(true)}>{isBrand ? "Edit and send a new version" : "Counter with changes"}</Button>
+        </Card>
+      ) : <p className="text-sm text-muted">Waiting for the {c.turn} to respond to version {v.v}.</p>)}
+
+      {["signing", "pending_funding", "active", "disputed", "completed", "closed"].includes(deal.status) && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-muted">Signatures</p>
+          {sigRow("Creator", c.signatures.creator, "Not signed yet")}
+          {c.signatures.brand.map((s, i) => <div key={i}>{sigRow(i ? "Brand, second signatory" : "Brand, authorized signatory", s, "")}</div>)}
+          {!brandSigned(deal) && sigRow(c.signatures.brand.length ? "Brand, second signatory" : "Brand, authorized signatory", null, c.signatures.brand.length ? `Total ${inr(v.total)} is above the first signer's limit. A second signatory is required.` : "Needs an Authorized Signatory within their signing limit")}
+          {deal.status === "signing" && (
+            <div className="flex gap-2 pt-1">
+              {!isBrand && !c.signatures.creator && <Button disabled={!okTo("SIGN_CREATOR")} title={okTo("SIGN_CREATOR") ? "" : A("SIGN_CREATOR").reason} onClick={() => run("Sign the contract", "Your signature binds you to version " + v.v + ".", () => act("SIGN_CREATOR", { dealId: deal.id, label: "Sign the contract" }))}><FileSignature size={14} />Sign as creator</Button>}
+              {isBrand && !brandSigned(deal) && <Button disabled={!okTo("SIGN_BRAND") || c.signatures.brand.some((s) => s.by === actor.name)} title={okTo("SIGN_BRAND") ? "" : A("SIGN_BRAND").reason} onClick={() => run("Sign for the brand", `You sign as authorized signatory with a limit of ${inr(actor.limits.signing)}. The capacity is recorded.`, () => act("SIGN_BRAND", { dealId: deal.id }))}><FileSignature size={14} />Sign for the brand</Button>}
+            </div>
+          )}
+        </div>
+      )}
+      {deal.contract.versions.length > 1 && (
+        <Card><CardHead title="Version history" /><ul className="divide-y divide-line text-sm">{[...deal.contract.versions].reverse().map((x) => <li key={x.v} className="flex justify-between px-5 py-2.5"><span>Version {x.v} by {x.by}</span><span className="text-muted">{inr(x.total)} · {fmtDate(x.at)}</span></li>)}</ul></Card>
+      )}
+    </div>
+  );
+
+  const deliverables = (!seePay && !isBrand) ? <LockedTab name="Deliverables" onRequest={() => request("Deliverables")} /> : (
+    <div className="space-y-4">
+      {deal.status === "pending_funding" || ["draft", "negotiating", "signing"].includes(deal.status) ? <p className="rounded-lg bg-soft px-4 py-3 text-sm text-muted">Deliverables switch on when the deal is Active: both signatures and a protected payment hold.</p> : null}
+      {deal.deliverables.map((d) => (
+        <Card key={d.id} className="p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><p className="font-medium">{d.title}</p><p className="text-xs text-muted">Due {fmtDate(d.due)}{d.due < TODAY && !["approved", "rejected"].includes(d.status) ? " · overdue" : ""} · revision round {d.revisionsUsed} of {v.rounds}</p><p className="mt-1 text-xs text-faint">Acceptance: {d.criteria}</p></div>
+            <Chip tone={DELIV_TONE[d.status]}>{d.status.replace("_", " ")}</Chip>
+          </div>
+          {d.submissions.map((s) => <p key={s.id} className="mt-3 rounded-lg bg-soft px-3 py-2 text-sm"><b>{s.by}</b> submitted <a className="draw text-accent" href={s.link} target="_blank" rel="noreferrer">{s.link}</a> {s.note && <span className="text-muted">· {s.note}</span>}</p>)}
+          {d.comments.map((cm) => <p key={cm.id} className="mt-2 text-sm text-warn">{cm.by}: {cm.text}</p>)}
+          {deal.status === "active" && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {!isBrand && d.status === "not_started" && <Button size="sm" variant="secondary" disabled={!okTo("SUBMIT_DELIVERABLE")} onClick={() => act("DELIVERABLE_START", { dealId: deal.id, deliverableId: d.id })}>Start</Button>}
+              {!isBrand && ["not_started", "in_progress", "changes_requested"].includes(d.status) && <Button size="sm" disabled={!okTo("SUBMIT_DELIVERABLE")} title={okTo("SUBMIT_DELIVERABLE") ? "" : A("SUBMIT_DELIVERABLE").reason} onClick={() => setModal({ kind: "submit", d })}>{d.status === "changes_requested" ? "Resubmit" : "Submit file or link"}</Button>}
+              {isBrand && d.status === "submitted" && okTo("REVIEW_DELIVERABLE") && <Button size="sm" variant="secondary" onClick={() => act("REVIEW_DELIVERABLE", { dealId: deal.id, deliverableId: d.id, decision: "open" })}>Open review</Button>}
+              {isBrand && ["submitted", "under_review"].includes(d.status) && okTo("REVIEW_DELIVERABLE") && <><Button size="sm" onClick={() => act("REVIEW_DELIVERABLE", { dealId: deal.id, deliverableId: d.id, decision: "approve" })}>Approve</Button><Button size="sm" variant="secondary" onClick={() => setModal({ kind: "changes", d })}>Request changes</Button></>}
+              {isBrand && d.status === "approved" && <span className="text-xs text-muted">Approved by {d.approvedBy}. Release is a separate step in Payments.</span>}
+            </div>
+          )}
+        </Card>
+      ))}
+      {canRaise && <Button variant="danger" size="sm" onClick={() => setConfirmDispute(true)}><ShieldAlert size={14} />Raise dispute</Button>}
+    </div>
+  );
+
+  const payments = (!seePay && !isBrand) ? <LockedTab name="Payments" onRequest={() => request("Payments")} /> : (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-4">
+        {[["Total", money(dealTotal(deal))], ["Held", money(heldAmount(deal))], ["Released", money(releasedAmount(deal))], ["Status", <Chip key="s" tone={FUND_TONE[fs]}>{fs.replace("_", " ")}</Chip>]].map(([l, x]) => <Card key={l} className="p-4"><p className="text-xs text-muted">{l}</p><p className="mt-1 text-lg font-semibold">{x}</p></Card>)}
+      </div>
+      <Card>
+        <CardHead title="Milestones" sub="Each approval releases its linked milestone. Funds go only to the payee named in the signed contract." />
+        <ul className="divide-y divide-line">
+          {milestones(deal).map((m) => {
+            const rel = releaseFor(deal, m.id);
+            const d = deal.deliverables.find((x) => x.id === m.deliverableId);
+            return (
+              <li key={m.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5 text-sm">
+                <div className="min-w-0 flex-1"><p className="font-medium">{m.label}</p><p className="text-xs text-muted">{money(m.amount)} · {d ? `deliverable ${d.status.replace("_", " ")}` : ""}</p></div>
+                <Chip tone={m.funded ? "info" : "muted"}>{m.funded ? "Held" : "Not funded"}</Chip>
+                {rel && <Chip tone={rel.status === "released" ? "ok" : rel.status === "awaiting_second" ? "warn" : "info"}>{rel.status === "released" ? "Released" : rel.status === "awaiting_second" ? "Needs second approver" : "Approved, ready to release"}</Chip>}
+                {isBrand && rel?.status === "ready" && <Button size="sm" disabled={!okTo("RELEASE") || deal.status !== "active"} title={okTo("RELEASE") ? "" : A("RELEASE").reason} onClick={() => run("Release funds", `Release ${inr(rel.amount)} to the creator's payout account. Above your release limit this goes to a second approver.`, () => act("RELEASE", { dealId: deal.id, milestoneId: m.id }))}>Release</Button>}
+                {isBrand && deal.status === "active" && !m.funded && deal.fundMode === "milestone" && okTo("FUND") && <Button size="sm" variant="secondary" onClick={() => run("Fund milestone", `Place a protected hold of ${inr(m.amount)}.`, () => act("FUND", { dealId: deal.id, mode: "milestone", milestoneId: m.id }))}>Fund</Button>}
+              </li>
+            );
+          })}
+        </ul>
+      </Card>
+      {isBrand && deal.status === "pending_funding" && (
+        <Card className="p-5">
+          <p className="font-medium">Place the protected payment hold</p>
+          <p className="mt-1 text-sm text-muted">The deal turns Active when the hold is in place. Only Finance or an authorized funder can do this.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button disabled={!okTo("FUND")} title={okTo("FUND") ? "" : A("FUND").reason} onClick={() => run("Place protected hold", `Hold the full ${inr(dealTotal(deal))}.`, () => act("FUND", { dealId: deal.id, mode: "full" }))}>Hold 100% ({inr(dealTotal(deal))})</Button>
+            <Button variant="secondary" disabled={!okTo("FUND")} onClick={() => run("Place protected hold", `Hold the first milestone, ${inr(milestones(deal)[0].amount)}. Fund the rest as work progresses.`, () => act("FUND", { dealId: deal.id, mode: "milestone" }))}>Hold per milestone</Button>
+          </div>
+          {!okTo("FUND") && <p className="mt-3 text-xs text-muted">{A("FUND").reason}</p>}
+        </Card>
+      )}
+      {!isBrand && deal.status === "pending_funding" && <p className="rounded-lg bg-soft px-4 py-3 text-sm text-muted">Waiting for the brand to place the protected payment hold. Work starts when it is in place.</p>}
+      <Card className="px-5 py-2"><Row label="Payee">{v.payee}</Row><Row label="Wording">Protected payment hold, released on approval</Row></Card>
+    </div>
+  );
+
+  const activity = (
+    <Card className="divide-y divide-line">
+      {state.audit.filter((a) => a.dealId === deal.id).map((a) => (
+        <div key={a.id} className="px-5 py-3 text-sm"><p><b>{a.actor}</b> <span className="text-muted">({a.role}{a.onBehalfOf ? `, on behalf of ${a.onBehalfOf}` : ""})</span> {a.text}</p><p className="text-xs text-faint">{new Date(a.t).toLocaleString("en-IN")} · Web</p></div>
+      ))}
+      {!state.audit.some((a) => a.dealId === deal.id) && <p className="p-5 text-sm text-muted">No activity yet.</p>}
+    </Card>
+  );
+
+  const disputeTab = dispute && (() => {
+    const ai = dispute.ai;
+    const myDecision = dispute.decisions[side];
+    return (
+      <div className="space-y-6">
+        <Card className="p-5">
+          <div className="flex items-start justify-between gap-3"><div><p className="font-medium">Dispute raised by the {dispute.side}</p><p className="mt-1 text-sm text-muted">{dispute.reason}</p></div><Chip tone={dispute.status === "resolved" ? "ok" : "bad"}>{dispute.status.replace("_", " ")}</Chip></div>
+          <p className="mt-3 text-xs text-muted">Funds are frozen: {money(heldAmount(deal) || ai?.amount || 0)} held.</p>
+          <div className="mt-4"><Button size="sm" variant="secondary" onClick={() => exportDealPack(state, deal)}><Download size={14} />Export contract, chat and timeline (PDF)</Button></div>
+        </Card>
+        {["evidence"].includes(dispute.status) && (
+          <Card className="p-5">
+            <p className="mb-3 font-medium">Evidence and statements</p>
+            {["brand", "creator"].map((s) => <div key={s} className="mb-3"><p className="text-xs font-medium text-muted">{s === "brand" ? "Brand" : "Creator"}</p>{dispute.evidence[s].length ? dispute.evidence[s].map((e) => <p key={e.id} className="text-sm">{e.text} <span className="text-xs text-faint">· {e.by}</span></p>) : <p className="text-sm text-faint">Nothing yet.</p>}</div>)}
+            <div className="flex gap-2"><Input value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Add a statement or evidence note" /><Button variant="secondary" disabled={!evidence.trim() || !okTo("DISPUTE_EVIDENCE")} onClick={() => { if (act("DISPUTE_EVIDENCE", { dealId: deal.id, side, text: evidence })) setEvidence(""); }}>Add</Button></div>
+            <Button className="mt-4" onClick={() => act("DISPUTE_AI", { dealId: deal.id })}>Close evidence window and run the AI mediator</Button>
+          </Card>
+        )}
+        {ai && (
+          <Card className="p-5">
+            <p className="font-medium">AI mediator</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">{[["Creator compliance", ai.scores.creator], ["Brand compliance", ai.scores.brand]].map(([l, sc]) => <div key={l}><div className="flex justify-between text-sm"><span>{l}</span><b>{sc}</b></div><div className="mt-1 h-1.5 rounded-full bg-soft"><div className="h-full rounded-full bg-accent" style={{ width: `${sc}%` }} /></div></div>)}</div>
+            <p className="mt-4 text-sm">{ai.summary}</p>
+            <p className="mt-1 text-sm text-muted">Recommended: {ai.creatorPct}% to the creator ({inr(Math.round(ai.amount * ai.creatorPct / 100))}), {100 - ai.creatorPct}% back to the brand. Confidence {ai.confidence}.</p>
+            {dispute.status === "recommended" && (
+              <div className="mt-4 space-y-2">
+                <p className="text-xs text-muted">Brand: {dispute.decisions.brand === null ? "waiting" : dispute.decisions.brand ? "accepted" : "rejected"} · Creator: {dispute.decisions.creator === null ? "waiting" : dispute.decisions.creator ? "accepted" : "rejected"}</p>
+                {myDecision === null ? (
+                  <div className="flex gap-2"><Button disabled={!okTo("DISPUTE_DECIDE")} title={okTo("DISPUTE_DECIDE") ? "" : A("DISPUTE_DECIDE").reason} onClick={() => run("Accept the AI outcome", "Accepting is binding when the other side accepts too.", () => act("DISPUTE_DECIDE", { dealId: deal.id, side, accept: true }))}>Accept</Button><Button variant="secondary" disabled={!okTo("DISPUTE_DECIDE")} onClick={() => act("DISPUTE_DECIDE", { dealId: deal.id, side, accept: false })}>Reject</Button></div>
+                ) : <p className="text-sm text-muted">You {myDecision ? "accepted" : "rejected"}. Waiting for the other side.</p>}
+                {!okTo("DISPUTE_DECIDE") && <p className="text-xs text-muted">{A("DISPUTE_DECIDE").reason}</p>}
+              </div>
+            )}
+          </Card>
+        )}
+        {dispute.status === "panel" && <Card className="p-5"><p className="font-medium">With the human review panel</p><p className="mt-1 text-sm text-muted">Confidence was low, the amount is high, or a side rejected the recommendation. The panel decision is final for both sides.</p><Button className="mt-4" variant="secondary" onClick={() => act("DISPUTE_PANEL", { dealId: deal.id })}>Simulate the panel decision (staff)</Button></Card>}
+        {dispute.status === "resolved" && <Card className="p-5"><p className="font-medium">Resolved</p><p className="mt-1 text-sm text-muted">{inr(dispute.outcome.toCreator)} to the creator, {inr(dispute.outcome.toBrand)} back to the brand. Both sides can now leave feedback.</p></Card>}
+      </div>
+    );
+  })();
+
+  const mine = deal.reviews[side];
+  const other = deal.reviews[side === "brand" ? "creator" : "brand"];
+  const reviews = !done ? <Empty title="Reviews unlock when the deal ends" /> : (
+    <div className="space-y-6">
+      {deal.reviews.brand && deal.reviews.creator ? (
+        <div className="grid gap-4 sm:grid-cols-2">{["brand", "creator"].map((s) => <Card key={s} className="p-5"><p className="text-xs text-muted">{s === "brand" ? "Brand review" : "Creator review"} · {deal.reviews[s].by}</p><p className="mt-1 font-medium">{"★".repeat(deal.reviews[s].rating)}</p><p className="mt-2 text-sm">{deal.reviews[s].text}</p></Card>)}</div>
+      ) : mine ? <Card className="p-5"><p className="font-medium">Your review is saved</p><p className="mt-1 text-sm text-muted">It is revealed together with the {side === "brand" ? "creator's" : "brand's"} review. {other ? "" : "Waiting for the other side."}</p></Card> : (
+        <Card className="p-5">
+          <p className="font-medium">{isBrand ? "Review the creator" : "Review the brand"}</p>
+          {isBrand && <p className="mt-1 text-xs text-muted">Reviews belong to the brand and branch. Employee names are never public.</p>}
+          <div className="mt-3 flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} onClick={() => setRating(n)} className={cn("text-xl", n <= rating ? "text-ink" : "text-line")}>★</button>)}</div>
+          <Textarea className="mt-3" value={text} onChange={(e) => setText(e.target.value)} placeholder="How was working together?" />
+          <Button className="mt-3" disabled={!text.trim() || !okTo("REVIEW_SUBMIT")} title={okTo("REVIEW_SUBMIT") ? "" : A("REVIEW_SUBMIT").reason} onClick={() => { if (act("REVIEW_SUBMIT", { dealId: deal.id, side, rating, text })) setText(""); }}>Submit review</Button>
+          {!okTo("REVIEW_SUBMIT") && <p className="mt-2 text-xs text-muted">{A("REVIEW_SUBMIT").reason}</p>}
+        </Card>
+      )}
+    </div>
+  );
+
+  const people = (
+    <div className="grid gap-6 md:grid-cols-2">
+      <Card><CardHead title="Brand side" /><div className="px-5 py-2"><Row label="Organization">Lumen Beverages, {deal.branch}</Row><Row label="Deal owner">{deal.ownerName}</Row><Row label="Named backup">{deal.backupName}</Row><Row label="Signatories">{c.signatures.brand.length ? c.signatures.brand.map((s) => s.by).join(", ") : "Not signed yet"}</Row></div></Card>
+      <Card><CardHead title="Creator side" /><div className="px-5 py-2"><Row label="Creator">{cr.name}</Row><Row label="Payee (read-only)">{v.payee}</Row>
+        {state.creatorSettings.managers.filter((m) => m.status === "active").map((m) => <Row key={m.key} label="Manager">{m.name} <Chip tone="accent">Authorized by creator</Chip>{!isBrand && <span className="block text-xs font-normal text-muted">{PRESET_INFO[m.preset].label}{m.toggles.delegatedSigning ? `, delegated signing to ${inr(m.toggles.signCap)}` : ""}{m.toggles.askFirst ? ", ask first" : ""}</span>}</Row>)}</div></Card>
+    </div>
+  );
+
+  const body = { overview, chat, contract, deliverables, payments, activity, dispute: disputeTab, reviews, people }[tab];
+  return (
+    <>
+      <PageHeader
+        back={<Link to={`${base}/deals`} className="mb-2 inline-flex items-center gap-1 text-xs text-muted hover:text-ink"><ArrowLeft size={12} />Deals</Link>}
+        title={deal.title} sub={`${deal.id} · ${isBrand ? cr.name : "Lumen Beverages"} · ${deal.branch}`} actions={<DealChip status={deal.status} />} />
+      <Tabs value={tab} onChange={setTab} tabs={tabs} />
+      {body}
+
+      <Modal open={editTerms} onClose={() => setEditTerms(false)} wide title={isBrand ? "Edit contract terms" : "Counter with changes"}>
+        <TermsForm initial={{ ...v }} submitLabel={isBrand ? "Send to the creator" : "Send counter"} onCancel={() => setEditTerms(false)} hint={isBrand ? `Above ${inr(actor.limits?.approval)} your version goes to internal approval first.` : "Change a term and send it back. The field-level diff is shown to the brand."}
+          onSubmit={(terms) => { if (act(isBrand ? "CONTRACT_SEND" : "CONTRACT_COUNTER", { dealId: deal.id, terms })) setEditTerms(false); }} />
+      </Modal>
+      <Modal open={modal?.kind === "submit"} onClose={() => setModal(null)} title={`Submit: ${modal?.d?.title}`} footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button disabled={!link.trim()} onClick={() => submitText("SUBMIT_DELIVERABLE", { deliverableId: modal.d.id, link, note: text, label: `Submit ${modal.d.title}` })}>Submit</Button></>}>
+        <div className="space-y-3"><Field label="File or link"><Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" /></Field><Field label="Note"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></div>
+      </Modal>
+      <Modal open={modal?.kind === "changes"} onClose={() => setModal(null)} title={`Request changes: ${modal?.d?.title}`} footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button onClick={() => submitText("REVIEW_DELIVERABLE", { deliverableId: modal.d.id, decision: "changes", comment: text })}>Send</Button></>}>
+        <Field label="What should change?" hint={`Round ${modal?.d?.revisionsUsed + 1} of ${v.rounds}.`}><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      </Modal>
+      <ConfirmRaise open={confirmDispute} onClose={() => setConfirmDispute(false)} reason={elig.reason} onSubmit={(reason) => act("DISPUTE_RAISE", { dealId: deal.id, reason }) && setTab("dispute")} />
+      <Biometric open={!!bio} onClose={() => setBio(null)} title={bio?.label} detail={bio?.detail} onConfirm={() => bio?.fn()} />
+    </>
+  );
+}
+
+function ConfirmRaise({ open, onClose, reason, onSubmit }) {
+  const [t, setT] = useState("");
+  return (
+    <Modal open={open} onClose={onClose} title="Raise a dispute" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={!t.trim()} onClick={() => { onSubmit(t); onClose(); setT(""); }}>Raise dispute</Button></>}>
+      <p className="mb-3 text-sm text-muted">Raising a dispute freezes the funds and opens an evidence window. Eligible because: {reason}.</p>
+      <Field label="What went wrong?"><Textarea value={t} onChange={(e) => setT(e.target.value)} /></Field>
+    </Modal>
+  );
+}

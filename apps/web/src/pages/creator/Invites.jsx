@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useApp } from "../../store.jsx";
+import { fmtDate, inr } from "../../lib/data.js";
+import { authorize } from "../../lib/perms.js";
+import { Button, Card, Chip, Confirm, Empty, PageHeader, Tabs } from "../../components/ui.jsx";
+import { StatusChip } from "../../components/bits.jsx";
+
+// Invites received and applications sent, in one place. Invite-only events appear only here.
+export default function Invites() {
+  const { state, session, act } = useApp();
+  const nav = useNavigate();
+  const me = session.creatorId;
+  const [tab, setTab] = useState("invites");
+  const [decline, setDecline] = useState(null);
+  const invites = state.invites.filter((i) => i.creatorId === me);
+  const apps = state.applications.filter((a) => a.creatorId === me);
+  const walkins = state.events.flatMap((e) => e.attendees.filter((a) => a.creatorId === me && a.via === "walkin").map((a) => ({ e, a })));
+  const can = (i) => authorize(state, session, { type: "INVITE_RESPOND", inviteId: i.id });
+  const src = (i) => (i.kind === "event" ? state.events.find((e) => e.id === i.refId) : state.briefs.find((b) => b.id === i.refId));
+  const thread = state.threads.find((t) => t.creatorId === me && !t.kind);
+  return (
+    <>
+      <PageHeader title="Invites & Applications" sub="Invites from brands (briefs, events) and the applications you sent. Each brand speaks to you with one named contact." />
+      <Tabs value={tab} onChange={setTab} tabs={[{ key: "invites", label: "Invites received", count: invites.filter((i) => i.status === "invited").length }, { key: "apps", label: "Applications sent", count: apps.length + walkins.length }]} />
+      {tab === "invites" ? (invites.length === 0 ? <Empty title="No invites yet" text="Invites from brands show up here." /> : (
+        <Card className="divide-y divide-line">
+          {invites.map((i) => {
+            const s = src(i);
+            const r = can(i);
+            return (
+              <div key={i.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 text-sm font-medium">{s?.title}<Chip>{i.kind === "event" ? "Event, invite-only" : "Brief"}</Chip><StatusChip status={i.status} /></p>
+                  <p className="mt-0.5 text-xs text-muted">Lumen Beverages, contact {i.fromName} ({i.branch}) · {s && i.kind === "event" ? `${fmtDate(s.date)}, ${s.venue}` : s ? `${inr(s.budget)} budget, due ${fmtDate(s.deadline)}` : ""} · reply by {fmtDate(i.expires)}</p>
+                  {i.message && <p className="mt-1 text-sm text-muted">"{i.message}"</p>}
+                </div>
+                {i.status === "invited" && <><Button size="sm" disabled={!r.ok} title={r.ok ? "" : r.reason} onClick={() => act("INVITE_RESPOND", { inviteId: i.id, accept: true, label: `Accept invite to ${s?.title}` })}>Accept</Button><Button size="sm" variant="secondary" disabled={!r.ok} onClick={() => setDecline(i)}>Decline</Button></>}
+                {i.status === "accepted" && thread && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${thread.id}`)}>Open chat</Button>}
+              </div>
+            );
+          })}
+        </Card>
+      )) : (apps.length + walkins.length === 0 ? <Empty title="No applications" text="Apply to briefs in Find Work." /> : (
+        <Card className="divide-y divide-line">
+          {apps.map((a) => {
+            const b = state.briefs.find((x) => x.id === a.briefId);
+            const r = authorize(state, session, { type: "APPLICATION_WITHDRAW" });
+            return (
+              <div key={a.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
+                <div className="min-w-0 flex-1"><p className="flex items-center gap-2 text-sm font-medium">{b?.title}<StatusChip status={a.status} /></p><p className="mt-0.5 line-clamp-1 text-xs text-muted">{a.pitch} · {inr(a.rate)}{a.by !== "creator" ? ` · sent by ${a.by}` : ""}</p></div>
+                {a.status === "applied" && <Button size="sm" variant="secondary" disabled={!r.ok} onClick={() => act("APPLICATION_WITHDRAW", { applicationId: a.id })}>Withdraw</Button>}
+                {a.status === "accepted" && thread && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${thread.id}`)}>Open chat</Button>}
+              </div>
+            );
+          })}
+          {walkins.map(({ e, a }) => <div key={e.id} className="flex items-center gap-4 px-5 py-4"><div className="flex-1"><p className="text-sm font-medium">{e.title}</p><p className="text-xs text-muted">Walk-in · {fmtDate(e.date)}</p></div><StatusChip status={a.status} /></div>)}
+        </Card>
+      ))}
+      <Confirm open={!!decline} onClose={() => setDecline(null)} danger title="Decline this invite?" text="The slot is released and the brand is told. The whole brand waits 30 days before inviting you to the same brief again. You can still apply on your own." cta="Decline" onConfirm={() => act("INVITE_RESPOND", { inviteId: decline.id, accept: false, label: "Decline an invite" })} />
+    </>
+  );
+}

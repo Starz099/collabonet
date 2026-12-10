@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Lock, Timer } from "lucide-react";
+import { useApp } from "../store.jsx";
+import { outreachChip, canSendOutreach } from "../lib/outreach.js";
+import { brandScope } from "../lib/scope.js";
+import { PEOPLE_LIST, creatorById } from "../lib/data.js";
+import { Button, Chip, Field, Modal, Select, Textarea } from "./ui.jsx";
+
+const toneOf = { ok: "ok", warn: "warn", info: "info", muted: "muted" };
+export const OutreachChip = ({ chip }) => <Chip tone={toneOf[chip.tone] || "muted"}>{chip.label}</Chip>;
+
+// What a blocked colleague can do: ask, request handoff, ask for delegation, get notified.
+export function BlockedActions({ creatorId, onDone }) {
+  const { state, session, act } = useApp();
+  const p = session.person;
+  const chip = outreachChip(state, creatorId, p);
+  const [mode, setMode] = useState("ask");
+  const [reason, setReason] = useState("");
+  const [briefId, setBriefId] = useState("");
+  const [to, setTo] = useState("");
+  const briefs = brandScope(state, session).briefs.filter((b) => b.status === "open");
+  const canForce = ["owner", "brand_manager", "branch_manager"].includes(p.role);
+
+  if (chip.kind === "cooldown") return <p className="text-sm text-muted">{chip.label}. {chip.note}</p>;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted">The owner is <b className="text-ink">{chip.claim.ownerName}</b>{chip.claim.branch ? `, ${chip.claim.branch}` : ""}. Only the owner sends outreach, so the creator hears one voice. The conflict stays internal.</p>
+      <Field label="What do you need?">
+        <Select value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="ask">Ask the owner</option>
+          <option value="handoff">Request a handoff</option>
+          <option value="delegation">Ask for delegation (one brief)</option>
+          <option value="notify">Notify me when free</option>
+        </Select>
+      </Field>
+      {mode === "delegation" && (
+        <Field label="Which brief?"><Select value={briefId} onChange={(e) => setBriefId(e.target.value)}><option value="">Choose a brief</option>{briefs.map((b) => <option key={b.id} value={b.id}>{b.title} ({b.branch})</option>)}</Select></Field>
+      )}
+      {mode !== "notify" && <Field label="Reason"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why you need this creator, in a sentence" /></Field>}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={(mode === "delegation" && !briefId) || (mode !== "notify" && !reason.trim())} onClick={() => { act("REQUEST_HANDOFF", { creatorId, mode, briefId, reason }); onDone?.(); }}>
+          {mode === "notify" ? "Notify me" : "Send"}
+        </Button>
+      </div>
+      {canForce && (
+        <div className="border-t border-line pt-3">
+          <p className="mb-1.5 text-xs font-medium text-muted">Manager override (logged)</p>
+          <div className="flex gap-2">
+            <Select value={to} onChange={(e) => setTo(e.target.value)} className="h-8 text-[13px]"><option value="">Reassign to...</option>{PEOPLE_LIST.filter((x) => ["marketing", "branch_manager", "brand_manager"].includes(x.role)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
+            <Button size="sm" variant="secondary" disabled={!to} onClick={() => { act("FORCE_REASSIGN", { creatorId, toPersonId: to }); onDone?.(); }}>Reassign</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Single invite: claim first (30 minute soft lock), then compose and send.
+export function InviteModal({ creatorId, onClose, presetKind, presetRef }) {
+  const { state, session, act } = useApp();
+  const p = session.person;
+  const open = !!creatorId;
+  const claimed = useRef(null);
+  useEffect(() => {
+    if (!open) { claimed.current = null; return; }
+    if (claimed.current !== creatorId) { claimed.current = creatorId; act("CLAIM", { creatorId }); }
+  }, [open, creatorId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const sc = brandScope(state, session);
+  const briefs = sc.briefs.filter((b) => b.status === "open");
+  const events = sc.events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (p.role !== "marketing" || e.ownerId === p.id));
+  const [target, setTarget] = useState("");
+  const [message, setMessage] = useState("");
+  useEffect(() => { setTarget(presetRef ? `${presetKind}:${presetRef}` : ""); setMessage(""); }, [creatorId, presetKind, presetRef]);
+
+  if (!open) return null;
+  const cr = creatorById(creatorId);
+  const chip = outreachChip(state, creatorId, p);
+  const holding = chip.mine || canSendOutreach(state, creatorId, p, target.split(":")[1]);
+  const [kind, refId] = target.split(":");
+
+  const close = () => { act("RELEASE_CLAIM", { creatorId }); onClose(); };
+  return (
+    <Modal open title={`Invite ${cr.name}`} onClose={close} wide={!holding}
+      footer={holding && <><Button variant="secondary" onClick={close}>Cancel</Button><Button disabled={!target} onClick={() => { if (act("SEND_INVITES", { creatorIds: [creatorId], kind, refId, message })) onClose(); }}>Send invite</Button></>}>
+      {holding ? (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent"><Timer size={13} /> You hold the claim for 30 minutes. It becomes an engagement when the invite is sent.</div>
+          <Field label="Invite to" hint="The creator gets one invite from Lumen with you as the named contact. Chat opens only if they accept.">
+            <Select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Choose a brief or event</option>
+              {briefs.length > 0 && <optgroup label="Open briefs">{briefs.map((b) => <option key={b.id} value={`brief:${b.id}`}>{b.title} ({b.branch})</option>)}</optgroup>}
+              {events.length > 0 && <optgroup label="Invite-only events">{events.map((e) => <option key={e.id} value={`event:${e.id}`}>{e.title} ({e.branch})</option>)}</optgroup>}
+            </Select>
+          </Field>
+          <Field label="Message (optional)"><Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="A line on why this creator fits" /></Field>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2"><Lock size={14} className="text-muted" /><OutreachChip chip={chip} /></div>
+          <BlockedActions creatorId={creatorId} onDone={onClose} />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// Bulk invites to an invite-only event: the check runs on every invitee, conflicts are listed, free ones go out.
+export function BulkInviteModal({ creatorIds, onClose, presetEventId = "" }) {
+  const { state, session, act } = useApp();
+  const p = session.person;
+  const [eventId, setEventId] = useState(presetEventId);
+  useEffect(() => { if (presetEventId) setEventId(presetEventId); }, [presetEventId]);
+  const [checked, setChecked] = useState(false);
+  const events = brandScope(state, session).events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (p.role !== "marketing" || e.ownerId === p.id));
+  useEffect(() => { setChecked(false); }, [creatorIds.join(",")]);
+  const check = state.lastCheck;
+  const free = useMemo(() => (checked && check ? check.claimed.filter((id) => creatorIds.includes(id)) : []), [checked, check, creatorIds]);
+  const conflicts = useMemo(() => (checked && check ? check.conflicts.filter((c) => creatorIds.includes(c.creatorId)) : []), [checked, check, creatorIds]);
+  return (
+    <Modal open={creatorIds.length > 0} onClose={onClose} wide title={`Invite ${creatorIds.length} creators to an event`}
+      footer={<><Button variant="secondary" onClick={onClose}>Close</Button>{checked ? <Button disabled={!eventId || !free.length} onClick={() => { act("SEND_INVITES", { creatorIds: free, kind: "event", refId: eventId }); onClose(); }}>Send to {free.length} free creator{free.length === 1 ? "" : "s"}</Button> : <Button onClick={() => { act("CLAIM_MANY", { creatorIds }); setChecked(true); }}>Run outreach check</Button>}</>}>
+      <div className="space-y-4">
+        <Field label="Invite-only event"><Select value={eventId} onChange={(e) => setEventId(e.target.value)}><option value="">Choose an event</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title} ({e.branch})</option>)}</Select></Field>
+        <ul className="divide-y divide-line rounded-lg border border-line">
+          {creatorIds.map((id) => {
+            const chip = outreachChip(state, id, p);
+            const conflict = conflicts.find((c) => c.creatorId === id);
+            return (
+              <li key={id} className="px-3 py-2.5 text-sm">
+                <div className="flex items-center justify-between gap-2"><span className="font-medium">{creatorById(id).name}</span>{checked ? (conflict ? <Chip tone="bad">Conflict: {conflict.reason}</Chip> : <Chip tone="ok">Free, claimed for you</Chip>) : <OutreachChip chip={chip} />}</div>
+                {conflict && <details className="mt-2"><summary className="cursor-pointer text-xs text-muted">Resolve</summary><div className="mt-2"><BlockedActions creatorId={id} /></div></details>}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="text-xs text-muted">Selecting many creators runs the check on each one. Conflicts must be resolved first. The free creators go out.</p>
+      </div>
+    </Modal>
+  );
+}
