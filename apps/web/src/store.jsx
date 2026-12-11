@@ -3,10 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { CREATORS, CREATOR_ME, MANAGER_PEOPLE, ORG, PEOPLE, PEOPLE_LIST, ROLE_LABEL, TODAY, day, inr, seedState, creatorById } from "./lib/data.js";
 import { authorize } from "./lib/perms.js";
-import { canSendOutreach, outreachChip } from "./lib/outreach.js";
+import { canSendOutreach, cooldownBlocks, outreachChip } from "./lib/outreach.js";
 import { aiMediate, allDeliverablesDone, allReleased, brandSigned, dealTotal, disputeEligibility, fundedAmount, heldAmount, latest, milestones, releaseFor } from "./lib/deal.js";
 
-const KEY = "collabonet-demo-v3";
+const KEY = "collabonet-demo-v4";
 const SESSION_KEY = "collabonet-session-v3";
 const nowIso = () => new Date().toISOString();
 const MARKETING_CAP = 150000;
@@ -83,6 +83,7 @@ export function reduce(prev, a) {
 
   switch (a.type) {
     case "CLEAR_TOAST": s.toast = null; return s;
+    case "AUDIT_NOTE": log(a.text); return s;
     case "RESET": return { ...seedState(), fail: false };
     case "QUEUE": {
       s.confirmations.unshift({ id: id("cf"), label: a.label, by: actor.name, at: nowIso(), status: "pending", action: a.pending });
@@ -113,7 +114,7 @@ export function reduce(prev, a) {
     // ---------- outreach ----------
     case "CLAIM": {
       const chip = outreachChip(s, a.creatorId, brandPerson);
-      if (chip.kind === "cooldown") return fail(chip.label + ".");
+      if (chip.kind === "cooldown" && (chip.scope === "brand" || (a.refId && chip.cooldownRef === a.refId))) return fail(chip.label + ".");
       if (chip.kind === "unassigned") return fail("This creator is in the reassignment queue.");
       if (["contacted", "engaged"].includes(chip.kind) && !chip.mine) return fail(`Refused: the owner is ${chip.ownerName}, ${chip.branch}. Ask them, or request a handoff.`);
       const c = s.claims[a.creatorId];
@@ -124,7 +125,7 @@ export function reduce(prev, a) {
     }
     case "RELEASE_CLAIM": {
       const c = s.claims[a.creatorId];
-      if (c && c.ownerId === actor.id && c.status === "claimed") s.claims[a.creatorId] = { ...c, status: "available", ownerId: null };
+      if (c && c.ownerId === actor.id && c.status === "claimed") s.claims[a.creatorId] = { ...c, status: c.cooldownUntil >= TODAY ? "cooldown" : "available", ownerId: null };
       return s;
     }
     case "CLAIM_MANY": {
@@ -132,7 +133,8 @@ export function reduce(prev, a) {
       for (const cid of a.creatorIds) {
         const chip = outreachChip(s, cid, brandPerson);
         const c = s.claims[cid];
-        if (chip.kind === "available" || chip.kind === "past" || (chip.mine && chip.kind !== "cooldown")) {
+        const coolBlock = chip.kind === "cooldown" && (chip.scope === "brand" || (a.refId && chip.cooldownRef === a.refId));
+        if (!coolBlock && (chip.kind === "available" || chip.kind === "past" || chip.kind === "cooldown" || chip.mine)) {
           if (!chip.mine) s.claims[cid] = { ...c, status: "claimed", ownerId: brandPerson.id, ownerName: brandPerson.name, branch: brandPerson.branch || "Org", until: Date.now() + ORG.claimMinutes * 60000 };
           s.lastCheck.claimed.push(cid);
         } else s.lastCheck.conflicts.push({ creatorId: cid, reason: chip.label });
@@ -151,7 +153,7 @@ export function reduce(prev, a) {
       const blocked = [];
       for (const cid of a.creatorIds) {
         const chip = outreachChip(s, cid, brandPerson);
-        if (!canSendOutreach(s, cid, brandPerson, a.refId) || chip.kind === "cooldown") { blocked.push(creatorById(cid).name); continue; }
+        if (!canSendOutreach(s, cid, brandPerson, a.refId) || cooldownBlocks(s.claims[cid], a.refId)) { blocked.push(creatorById(cid).name); continue; }
         if (s.invites.some((i) => i.creatorId === cid && i.refId === a.refId && i.status === "invited")) continue;
         s.invites.unshift({ id: id("I"), creatorId: cid, kind: a.kind, refId: a.refId, fromId: brandPerson.id, fromName: brandPerson.name, branch: brandPerson.branch || "Org", status: "invited", sentAt: nowIso(), expires: day(7), message: a.message || "" });
         const c = s.claims[cid];
@@ -160,7 +162,7 @@ export function reduce(prev, a) {
         log(`Sent an invite to ${creatorById(cid).name} for ${src.title}`);
       }
       if (blocked.length) {
-        toast(`${sent ? `Sent ${sent}. ` : ""}Not sent to ${blocked.join(", ")}: you do not hold the claim. Claim first or ask the owner.`, "bad");
+        toast(`${sent ? `Sent ${sent}. ` : ""}Not sent to ${blocked.join(", ")}: you do not hold the claim, or the creator declined this brief and is cooling down.`, "bad");
         s.fail = sent === 0;
         return s;
       }
@@ -185,7 +187,7 @@ export function reduce(prev, a) {
       if (!a.accept) {
         inv.status = "declined";
         // An existing engagement stays. Otherwise the whole brand cools down for 30 days.
-        if (c.status !== "engaged") s.claims[inv.creatorId] = { ...c, status: "cooldown", ownerId: null, cooldownUntil: day(ORG.cooldownDays), lastOwner: c.ownerName, lastBranch: c.branch };
+        if (c.status !== "engaged") s.claims[inv.creatorId] = { ...c, status: "cooldown", ownerId: null, cooldownUntil: day(ORG.cooldownDays), cooldownRef: inv.refId, cooldownScope: a.notInterested ? "brand" : "brief", lastOwner: c.ownerName, lastBranch: c.branch };
         toast("Declined. The slot is released and the brand is told.", "warn");
         log(`Declined the invite to ${inv.kind} ${inv.refId}`);
         return s;

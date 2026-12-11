@@ -90,7 +90,7 @@ export default function Shell() {
           <button className="rounded-md p-1.5 hover:bg-soft md:hidden" onClick={() => setOpen(true)}><Menu size={18} /></button>
           <span className="text-sm font-medium">{title}</span>
           <div className="ml-auto flex items-center gap-3">
-            {isBrand && p.scope === "org" && (
+            {isBrand && p.scope === "org" && !loc.pathname.startsWith("/brand/discover") && (
               <Select value={branchView} onChange={(e) => setBranchView(e.target.value)} className="h-8 w-40 text-[13px]">
                 <option>All branches</option>
                 {ORG.branches.map((b) => <option key={b}>{b}</option>)}

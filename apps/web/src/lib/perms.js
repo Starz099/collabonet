@@ -142,7 +142,7 @@ export function authorize(state, session, a) {
   const deny = (reason) => ({ ok: false, reason });
   if (session.persona === "creator") return authorizeCreator(state, session, a, deny);
   const p = session.person;
-  if (p.role === "viewer") return deny("Viewers have read-only access.");
+  if (p.role === "viewer" && a.type !== "AUDIT_NOTE") return deny("Viewers have read-only access.");
   const need = (action, msg) => (brandMay(p, action) ? null : deny(msg || `Your role (${ROLE_LABEL[p.role]}) cannot do this.`));
   const deal = a.dealId ? state.deals.find((d) => d.id === a.dealId) : null;
   const thread = a.threadId ? state.threads.find((t) => t.id === a.threadId) : null;

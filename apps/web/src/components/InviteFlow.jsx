@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Lock, Timer } from "lucide-react";
 import { useApp } from "../store.jsx";
-import { outreachChip, canSendOutreach } from "../lib/outreach.js";
+import { outreachChip, canSendOutreach, cooldownBlocks, fmtLong } from "../lib/outreach.js";
 import { brandScope } from "../lib/scope.js";
-import { PEOPLE_LIST, creatorById } from "../lib/data.js";
+import { PEOPLE_LIST, TODAY, creatorById } from "../lib/data.js";
 import { Button, Chip, Field, Modal, Select, Textarea } from "./ui.jsx";
 
 const toneOf = { ok: "ok", warn: "warn", info: "info", muted: "muted" };
-export const OutreachChip = ({ chip }) => <Chip tone={toneOf[chip.tone] || "muted"}>{chip.label}</Chip>;
+// Long labels (for example a cooldown with a brief title) wrap inside the card instead of running out of it.
+export const OutreachChip = ({ chip }) => <Chip tone={toneOf[chip.tone] || "muted"} className="max-w-full whitespace-normal rounded-xl text-left leading-snug">{chip.label}</Chip>;
 
 // What a blocked colleague can do: ask, request handoff, ask for delegation, get notified.
-export function BlockedActions({ creatorId, onDone }) {
+export function BlockedActions({ creatorId, onDone, initialMode = "ask" }) {
   const { state, session, act } = useApp();
   const p = session.person;
   const chip = outreachChip(state, creatorId, p);
-  const [mode, setMode] = useState("ask");
+  const [mode, setMode] = useState(initialMode);
   const [reason, setReason] = useState("");
   const [briefId, setBriefId] = useState("");
   const [to, setTo] = useState("");
@@ -63,7 +64,7 @@ export function InviteModal({ creatorId, onClose, presetKind, presetRef }) {
   const claimed = useRef(null);
   useEffect(() => {
     if (!open) { claimed.current = null; return; }
-    if (claimed.current !== creatorId) { claimed.current = creatorId; act("CLAIM", { creatorId }); }
+    if (claimed.current !== creatorId) { claimed.current = creatorId; act("CLAIM", { creatorId, refId: presetRef || undefined }); }
   }, [open, creatorId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sc = brandScope(state, session);
@@ -80,9 +81,13 @@ export function InviteModal({ creatorId, onClose, presetKind, presetRef }) {
   const [kind, refId] = target.split(":");
 
   const close = () => { act("RELEASE_CLAIM", { creatorId }); onClose(); };
+  // A decline cools down one brief or event, not the whole brand (unless the creator chose that).
+  const cd = chip.claim?.cooldownUntil >= TODAY ? chip.claim : null;
+  const cdBlocks = !!cd && !!refId && cooldownBlocks(cd, refId);
+  const cdTitle = cd && [...state.briefs, ...state.events].find((x) => x.id === cd.cooldownRef)?.title;
   return (
     <Modal open title={`Invite ${cr.name}`} onClose={close} wide={!holding}
-      footer={holding && <><Button variant="secondary" onClick={close}>Cancel</Button><Button disabled={!target} onClick={() => { if (act("SEND_INVITES", { creatorIds: [creatorId], kind, refId, message })) onClose(); }}>Send invite</Button></>}>
+      footer={holding && <><Button variant="secondary" onClick={close}>Cancel</Button><Button disabled={!target || cdBlocks} onClick={() => { if (act("SEND_INVITES", { creatorIds: [creatorId], kind, refId, message })) onClose(); }}>Send invite</Button></>}>
       {holding ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent"><Timer size={13} /> You hold the claim for 30 minutes. It becomes an engagement when the invite is sent.</div>
@@ -93,6 +98,11 @@ export function InviteModal({ creatorId, onClose, presetKind, presetRef }) {
               {events.length > 0 && <optgroup label="Invite-only events">{events.map((e) => <option key={e.id} value={`event:${e.id}`}>{e.title} ({e.branch})</option>)}</optgroup>}
             </Select>
           </Field>
+          {cd && refId && (
+            <p className={`rounded-lg border px-3 py-2 text-xs ${cdBlocks ? "border-red-200 bg-red-50 text-bad" : "border-amber-200 bg-amber-50 text-warn"}`}>
+              {cdBlocks ? `${cr.name} declined ${cdTitle || "this"} and is cooling down until ${fmtLong(cd.cooldownUntil)}. Pick another brief or event.` : `${cr.name} declined ${cdTitle || "another brief"} and is cooling down until ${fmtLong(cd.cooldownUntil)}. A different brief is allowed, but expect a cautious reply.`}
+            </p>
+          )}
           <Field label="Message (optional)"><Textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="A line on why this creator fits" /></Field>
         </div>
       ) : (

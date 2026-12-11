@@ -73,7 +73,7 @@ export function seedState() {
     c1: { status: "engaged", ownerId: "p-riya", ownerName: "Riya Patel", branch: "Mumbai", delegations: [], watchers: [] },
     c2: { status: "engaged", ownerId: "p-riya", ownerName: "Riya Patel", branch: "Mumbai", delegations: [], watchers: [] },
     c3: { status: "invited", ownerId: "p-aman", ownerName: "Aman Verma", branch: "Delhi", delegations: [], watchers: [] },
-    c4: { status: "cooldown", ownerId: null, ownerName: "Riya Patel", branch: "Mumbai", cooldownUntil: day(26), delegations: [], watchers: [] },
+    c4: { status: "cooldown", ownerId: null, ownerName: "Riya Patel", branch: "Mumbai", cooldownUntil: day(26), cooldownScope: "brief", cooldownRef: "B-1", delegations: [], watchers: [] },
     c5: { status: "available", ownerId: null, lastOwner: "Riya Patel", lastBranch: "Mumbai", delegations: [], watchers: [] },
     c6: { status: "available", ownerId: null, delegations: [], watchers: [] },
     c7: { status: "engaged", ownerId: "p-aman", ownerName: "Aman Verma", branch: "Delhi", delegations: [], watchers: [] },

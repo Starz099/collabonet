@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useApp } from "../../store.jsx";
 import { fmtDate, inr } from "../../lib/data.js";
 import { authorize } from "../../lib/perms.js";
-import { Button, Card, Chip, Confirm, Empty, PageHeader, Tabs } from "../../components/ui.jsx";
+import { Button, Card, Chip, Empty, Modal, PageHeader, Tabs } from "../../components/ui.jsx";
 import { StatusChip } from "../../components/bits.jsx";
 
 // Invites received and applications sent, in one place. Invite-only events appear only here.
@@ -13,6 +13,7 @@ export default function Invites() {
   const me = session.creatorId;
   const [tab, setTab] = useState("invites");
   const [decline, setDecline] = useState(null);
+  const [notInterested, setNotInterested] = useState(false);
   const invites = state.invites.filter((i) => i.creatorId === me);
   const apps = state.applications.filter((a) => a.creatorId === me);
   const walkins = state.events.flatMap((e) => e.attendees.filter((a) => a.creatorId === me && a.via === "walkin").map((a) => ({ e, a })));
@@ -57,7 +58,11 @@ export default function Invites() {
           {walkins.map(({ e, a }) => <div key={e.id} className="flex items-center gap-4 px-5 py-4"><div className="flex-1"><p className="text-sm font-medium">{e.title}</p><p className="text-xs text-muted">Walk-in · {fmtDate(e.date)}</p></div><StatusChip status={a.status} /></div>)}
         </Card>
       ))}
-      <Confirm open={!!decline} onClose={() => setDecline(null)} danger title="Decline this invite?" text="The slot is released and the brand is told. The whole brand waits 30 days before inviting you to the same brief again. You can still apply on your own." cta="Decline" onConfirm={() => act("INVITE_RESPOND", { inviteId: decline.id, accept: false, label: "Decline an invite" })} />
+      <Modal open={!!decline} onClose={() => setDecline(null)} title="Decline this invite?"
+        footer={<><Button variant="secondary" onClick={() => setDecline(null)}>Cancel</Button><Button variant="danger" onClick={() => { act("INVITE_RESPOND", { inviteId: decline.id, accept: false, notInterested, label: "Decline an invite" }); setDecline(null); setNotInterested(false); }}>Decline</Button></>}>
+        <p className="text-sm text-muted">The slot is released and the brand is told. The brand waits 30 days before inviting you to the same {decline?.kind === "event" ? "event" : "brief"} again. You can still apply on your own.</p>
+        <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={notInterested} onChange={(e) => setNotInterested(e.target.checked)} className="mt-0.5 size-4 accent-[#0f6b5c]" /><span><b>Not interested in this brand.</b> <span className="text-muted">The 30 days then apply to every brief and event from this brand.</span></span></label>
+      </Modal>
     </>
   );
 }
