@@ -320,6 +320,20 @@ export function reduce(prev, a) {
       toast("Event saved as a draft.");
       return s;
     }
+    case "TASK_ADD": {
+      const t = a.task || {};
+      if (!t.title?.trim()) return fail("Give the task a title.");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date || "")) return fail("Pick a date for the task.");
+      s.tasks = s.tasks || [];
+      s.tasks.unshift({ id: id("TK"), title: t.title.trim(), date: t.date, time: t.time || "", note: (t.note || "").trim(), ownerId: actor.persona === "brand" ? actor.id : actor.creatorId, persona: actor.persona, byName: actor.name });
+      toast("Task scheduled on your calendar.");
+      return s;
+    }
+    case "TASK_DELETE": {
+      s.tasks = (s.tasks || []).filter((x) => x.id !== a.taskId);
+      toast("Task removed.");
+      return s;
+    }
     case "EVENT_PUBLISH": {
       const e = find(s.events, a.eventId);
       if (brandPerson.role === "marketing") {
