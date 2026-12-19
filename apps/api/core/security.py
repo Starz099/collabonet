@@ -13,7 +13,7 @@ def verify_token(token: str) -> str:
     audience = os.getenv("NEON_AUTH_AUDIENCE")
     url = os.getenv("NEON_AUTH_JWKS_URL")
     if not all((issuer, audience, url)) or not url.startswith("https://"):
-        raise HTTPException(503, "Messaging authentication is not configured")
+        raise HTTPException(503, "API authentication is not configured: set NEON_AUTH_ISSUER, NEON_AUTH_AUDIENCE and NEON_AUTH_JWKS_URL on the backend.")
     try:
         key = jwks(url).get_signing_key_from_jwt(token)
         claims = jwt.decode(token, key.key, algorithms=["RS256", "ES256", "EdDSA"],
@@ -22,6 +22,8 @@ def verify_token(token: str) -> str:
         if not isinstance(claims["sub"], str) or not claims["sub"]:
             raise ValueError("invalid subject")
         return claims["sub"]
+    except jwt.PyJWKClientConnectionError:
+        raise HTTPException(503, "Authentication provider is temporarily unavailable") from None
     except (jwt.PyJWTError, ValueError, TypeError):
         raise HTTPException(401, "Invalid or expired session") from None
 

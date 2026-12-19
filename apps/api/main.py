@@ -65,3 +65,6 @@ def cron_ping(x_cron_secret: str = Header(default="")):
 
 from modules.messaging.router import router as messaging_router
 app.include_router(messaging_router)
+
+from modules.accounts.router import router as account_router
+app.include_router(account_router)
