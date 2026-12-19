@@ -8,9 +8,9 @@ tid="30ca501d-05d6-5021-a215-3569ea7cad9f"
 errors=[]
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get("COLLABONET_TEST_CHROMIUM"),headless=True,args=["--no-sandbox","--no-zygote","--disable-dev-shm-usage","--no-proxy-server"])
-    def page(who,signed=False,broken=False,fail=False,viewport=None):
+    def page(who,signed=False,broken=False,fail=False,viewport=None,token_mode=None):
         c=browser.new_context(viewport=viewport or {"width":1440,"height":900})
-        state={"signed":signed}
+        state={"signed":signed,"tokens":0,"signins":0,"session_error":False,"verifier":False,"token_mode":token_mode}
         def intercept(route):
             url=route.request.url
             headers={"access-control-allow-origin":base,"access-control-allow-credentials":"true","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"*"}
@@ -19,22 +19,32 @@ with sync_playwright() as p:
             if "/sign-in/email" in url and fail:
                 route.fulfill(status=401,json={"message":"Invalid email or password"},headers=headers)
                 return
-            if "/sign-in/email" in url or "/sign-up/email" in url:state["signed"]=True;data={"user":user,"session":session,"token":tokens[who]}
+            if "/sign-in/email" in url or "/sign-up/email" in url:state["signed"]=True;state["signins"]+=1;data={"user":user,"session":session,"token":tokens[who]}
             elif "/sign-in/social" in url:
-                state["signed"]=True
+                state["signed"]=True;state["signins"]+=1
                 body=route.request.post_data_json
                 assert body["provider"]=="google"
                 assert body["callbackURL"]==base+"/start?next=%2Fbrand%2Finbox%2F"+tid
-                data={"url":body["callbackURL"],"redirect":True}
+                data={"url":body["callbackURL"]+"&neon_auth_session_verifier=test-only-verifier","redirect":True}
             elif "/sign-out" in url:state["signed"]=False;data={"success":True}
-            elif "/get-session" in url:data={"user":user,"session":session} if state["signed"] else None
-            elif "/token" in url:data={"token":tokens[who]} if state["signed"] else {}
+            elif "/get-session" in url:
+                if "neon_auth_session_verifier=test-only-verifier" in url:state["verifier"]=True
+                if state["session_error"]:
+                    route.fulfill(status=503,json={"message":"Provider unavailable"},headers=headers)
+                    return
+                # Return an opaque provider session credential; only /token is JWT.
+                data={"user":user,"session":{**session,"token":"opaque-session-cookie"}} if state["signed"] else None
+            elif "/token" in url:
+                state["tokens"]+=1
+                key="bad_audience" if state["token_mode"]=="invalid" else "expired" if state["token_mode"]=="renew" and state["tokens"]==1 else who
+                data={"token":tokens[key]} if state["signed"] else {}
             else:data={}
             route.fulfill(status=200,body=json.dumps(data),content_type="application/json",headers=headers)
         c.route("https://auth.invalid/**",intercept)
         if broken:
             c.route("http://127.0.0.1:8000/api/v1/account",lambda r:r.fulfill(status=503,json={"detail":"API authentication is not configured"},headers={"access-control-allow-origin":base,"access-control-allow-headers":"*","access-control-allow-methods":"*"}))
         pg=c.new_page();pg.on("pageerror",lambda e:errors.append(str(e)))
+        pg.fixture=state
         return pg
     brand=page("riya")
     brand.goto(base+"/brand/inbox/"+tid)
@@ -69,10 +79,15 @@ with sync_playwright() as p:
     oauth.get_by_test_id("google-signin").click()
     expect(oauth.get_by_test_id("inbox")).to_be_visible(timeout=20000)
     assert oauth.url.endswith("/brand/inbox/"+tid),oauth.url
-    print("PASS simulated Google OAuth callback returns to requested inbox")
+    assert oauth.fixture["verifier"]
+    assert "neon_auth_session_verifier" not in oauth.url
+    print("PASS simulated Google OAuth verifier callback returns to requested inbox")
     already=page("cara",True);already.goto(base+"/creator/inbox/"+tid)
     expect(already.get_by_test_id("inbox")).to_be_visible(timeout=20000)
-    print("PASS existing session opens inbox directly")
+    already.reload()
+    expect(already.get_by_test_id("inbox")).to_be_visible(timeout=20000)
+    assert already.fixture["signins"]==0
+    print("PASS existing session opens inbox directly and survives reload")
     finance=page("fiona",True);finance.goto(base+"/brand/inbox")
     expect(finance.get_by_text("Inbox access denied")).to_be_visible(timeout=20000)
     finance.goto(base+"/brand/team");expect(finance.get_by_text("Access denied",exact=True)).to_be_visible(timeout=20000)
@@ -104,5 +119,40 @@ with sync_playwright() as p:
     expect(failed.get_by_test_id("inbox")).to_have_count(0)
     expect(failed.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
     print("PASS mobile Auth1 layout and failed sign-in remain on form")
+    renewed=page("riya",True,token_mode="renew")
+    renewed.goto(base+"/brand/inbox/"+tid)
+    expect(renewed.get_by_test_id("inbox")).to_be_visible(timeout=20000)
+    assert renewed.fixture["tokens"]==2,renewed.fixture
+    print("PASS expired JWT renews once; real API accepts replacement")
+    rejected=page("riya",True,token_mode="invalid")
+    rejected.goto(base+"/brand/inbox/"+tid)
+    expect(rejected.get_by_text("Signed in, but the API rejected your token")).to_be_visible(timeout=20000)
+    expect(rejected.get_by_text("Diagnostic: token_audience_mismatch")).to_be_visible()
+    expect(rejected.get_by_test_id("auth-01")).to_have_count(0)
+    assert rejected.fixture["tokens"]==2,rejected.fixture
+    rejected.evaluate("window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange'))")
+    rejected.wait_for_timeout(300)
+    assert rejected.fixture["tokens"]==2 and rejected.fixture["signins"]==0
+    rejected.fixture["token_mode"]=None
+    rejected.get_by_role("button",name="Retry account access").click()
+    expect(rejected.get_by_test_id("inbox")).to_be_visible(timeout=20000)
+    assert rejected.fixture["signins"]==0
+    print("PASS persistent JWT audience error retains session; explicit retry recovers without OAuth")
+    expired=page("riya",True,token_mode="invalid")
+    expired.goto(base+"/brand/inbox")
+    expect(expired.get_by_text("Signed in, but the API rejected your token")).to_be_visible(timeout=20000)
+    expired.fixture["signed"]=False
+    expired.get_by_role("button",name="Retry account access").click()
+    expect(expired.get_by_test_id("auth-01")).to_be_visible(timeout=20000)
+    print("PASS confirmed missing provider session shows login")
+    outage=page("riya",True)
+    outage.fixture["session_error"]=True
+    outage.goto(base+"/brand/inbox")
+    expect(outage.get_by_text("Unable to verify your Neon session")).to_be_visible(timeout=20000)
+    expect(outage.get_by_test_id("auth-01")).to_have_count(0)
+    outage.fixture["session_error"]=False
+    outage.get_by_role("button",name="Retry account access").click()
+    expect(outage.get_by_test_id("inbox")).to_be_visible(timeout=20000)
+    print("PASS provider outage does not present false login; retry restores account")
     assert not errors,errors
     browser.close()

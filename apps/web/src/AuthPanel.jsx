@@ -21,16 +21,17 @@ export default function AuthPanel({returnTo="/workspace"}){
   const attempt=async fn=>{
     if(pending.current)return;
     pending.current=true;setBusy(true);setError("");
-    try{const result=await fn();if(result?.error)throw Error(result.error.message||"Authentication failed.");await auth.refresh();}
+    try{const result=await fn();if(result?.error)throw Error(result.error.message||"Authentication failed.");await auth.refresh({restart:true});}
     catch(e){setError(e.message||"Authentication failed.");}finally{pending.current=false;setBusy(false);}
   };
   if(!authClient)return null;
   if(auth.status==="loading")return <p role="status" className="py-8 text-center text-muted">Checking sign-in…</p>;
-  if(auth.identity&&auth.status!=="expired")return <div className="my-4 rounded-xl border border-line bg-white p-4">
-    <p><strong>Signed in</strong> as {auth.identity.name||auth.identity.email}</p>
-    <button className="mt-2 text-accent" onClick={()=>attempt(auth.signOut)} disabled={busy}>Sign out</button>
+  if(auth.identity)return <div className="my-4 rounded-xl border border-line bg-white p-4">
+    <p><strong>{auth.status==="session_unavailable"?"Last known account":"Signed in"}</strong> as {auth.identity.name||auth.identity.email}</p>
+    <button className="mt-2 text-accent" onClick={()=>{if(pending.current)return;pending.current=true;setBusy(true);setError("");auth.signOut().catch(e=>setError(e.message)).finally(()=>{pending.current=false;setBusy(false);});}} disabled={busy}>Sign out</button>
     {error&&<p role="alert">{error}</p>}
   </div>;
+  if(auth.status!=="signedout")return null;
   const signup=mode==="signup";
   return <Auth1
     key={mode}

@@ -1,50 +1,82 @@
 import {createContext,useContext,useCallback,useEffect,useRef,useState} from "react";
 import {authClient} from "../../auth.js";
-import {api} from "../messaging/api.js";
+import {api,invalidateTokens,onApiAuthFailure} from "../messaging/api.js";
+import {initialState,resolveAccount,accountFailure} from "./session-state.js";
 
 const Context=createContext(null);
 export const useAuth=()=>useContext(Context);
 export const DEMO_ENABLED=import.meta.env.VITE_ENABLE_DEMO==="true" || (import.meta.env.DEV && !authClient);
 
 export function AuthProvider({children}){
-  const [state,setState]=useState({status:authClient?"loading":"unconfigured",identity:null,account:null,error:""});
-  const epoch=useRef(0);
-  const refresh=useCallback(async()=>{
+  const [state,setState]=useState(()=>initialState(authClient?"loading":"unconfigured"));
+  const current=useRef(state), epoch=useRef(0), inFlight=useRef(null), signingOut=useRef(false), lastCheck=useRef(0);
+  const publish=useCallback(next=>{current.current=next;setState(next);},[]);
+  const refresh=useCallback(({restart=false}={})=>{
+    if(!authClient||signingOut.current)return Promise.resolve();
+    if(inFlight.current&&!restart)return inFlight.current;
+    if(restart)invalidateTokens({block:true});
     const n=++epoch.current;
-    if(!authClient)return;
-    let identity=null;
-    try{
-      const {data,error}=await authClient.getSession();
-      if(n!==epoch.current)return;
-      if(error)throw Error(error.message||"Could not verify session.");
-      identity=data?.user||null;
-      if(!identity){setState({status:"signedout",identity:null,account:null,error:""});return;}
-      const result=await api("/account");
-      if(n!==epoch.current)return;
-      if(result.subject!==identity.id)throw Error("Account identity changed. Sign out and sign in again.");
-      setState({status:result.state==="onboarding"?"onboarding":"ready",identity,account:result.user,error:""});
-    }catch(e){
-      if(n!==epoch.current)return;
-      setState({status:e.status===401?"expired":e.status===403?"denied":e.status===503?"configuration":"unavailable",identity,account:null,error:e.message||"Unable to verify account."});
-    }
-  },[]);
+    const previous=current.current;
+    lastCheck.current=Date.now();
+    const work=resolveAccount({
+      // The pinned Neon SDK consumes X-Force-Fetch internally, bypassing
+      // its in-memory session cache while retaining its OAuth verifier hooks.
+      getSession:()=>authClient.getSession({query:{disableCookieCache:true},fetchOptions:{headers:{"X-Force-Fetch":"true"}}}),
+      previousIdentity:previous.identity,
+      onIdentity:identity=>{
+        if(n!==epoch.current)throw Error("Account check superseded");
+        if(restart||!identity||identity.id!==previous.identity?.id||!["ready","onboarding"].includes(previous.status)){
+          invalidateTokens({block:!identity});
+          // Don't expose the previous user's workspace during an identity change.
+          if(identity?.id!==previous.identity?.id)publish({...initialState("loading"),identity});
+        }
+      },
+      getAccount:()=>api("/account"),
+    }).then(next=>{
+      if(n===epoch.current){
+        if(!["ready","onboarding"].includes(next.status))invalidateTokens({block:true});
+        publish(next);
+      }
+    }).catch(()=>{
+      // Superseded checks must not resurrect an old account.
+      if(n===epoch.current)publish(initialState("session_unavailable"));
+    }).finally(()=>{if(inFlight.current===work)inFlight.current=null;});
+    inFlight.current=work;
+    return work;
+  },[publish]);
   useEffect(()=>{
     refresh();
-    const check=()=>{if(!document.hidden)refresh();};
-    const timer=setInterval(check,30000);
+    const check=()=>{
+      // Recheck healthy sessions and cross-tab sign-ins, but stop automatic
+      // requests on terminal API/provider failures until explicit retry.
+      if(!document.hidden&&["ready","onboarding","signedout"].includes(current.current.status)&&Date.now()-lastCheck.current>=30000)refresh();
+    };
+    const timer=setInterval(check,60000);
     window.addEventListener("focus",check);
     document.addEventListener("visibilitychange",check);
-    return()=>{epoch.current++;clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
-  },[refresh]);
+    const off=onApiAuthFailure(error=>{
+      const s=current.current;
+      if(!inFlight.current&&["ready","onboarding"].includes(s.status)){
+        invalidateTokens({block:true});
+        publish(accountFailure(error,s.identity));
+      }
+    });
+    return()=>{epoch.current++;inFlight.current=null;invalidateTokens({block:true});off();clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
+  },[refresh,publish]);
   const signOut=async()=>{
-    ++epoch.current;
-    setState({status:"loading",identity:null,account:null,error:""});
+    if(signingOut.current)return;
+    signingOut.current=true;
+    ++epoch.current;inFlight.current=null;
+    invalidateTokens({block:true});
+    publish(initialState("loading"));
     try{
       const r=await authClient.signOut();
-      if(r?.error)throw Error(r.error.message||"Sign out failed");
-      ++epoch.current;
-      setState({status:"signedout",identity:null,account:null,error:""});
-    }catch(e){await refresh();throw e;}
+      if(r?.error)throw Error("Sign out failed. Retry account access.");
+      publish(initialState("signedout"));
+    }catch(e){
+      signingOut.current=false;
+      await refresh();throw e;
+    }finally{signingOut.current=false;}
   };
   return <Context.Provider value={{...state,refresh,signOut}}>{children}</Context.Provider>;
 }
