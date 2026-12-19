@@ -18,7 +18,7 @@ origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.stri
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -61,3 +61,7 @@ def cron_ping(x_cron_secret: str = Header(default="")):
     if not expected or not hmac.compare_digest(x_cron_secret, expected):
         raise HTTPException(401, "bad cron secret")
     return {"status": "ok", "ran_at": time.time()}
+
+
+from modules.messaging.router import router as messaging_router
+app.include_router(messaging_router)
