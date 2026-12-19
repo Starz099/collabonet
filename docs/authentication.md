@@ -104,3 +104,59 @@ only after enabling the corresponding providers in the same Neon Auth environmen
 An empty value hides social sign-in. GitHub and Microsoft require real staging
 provider verification before being enabled for users. Forgot-password is not
 displayed until a real password reset flow is available.
+
+## Production redirect-loop recovery
+
+Neon's official [Managed Better Auth verification guide](https://neon.com/docs/compute/functions/authentication)
+derives the issuer from the **origin** of the Auth base URL (no `/neondb/auth`
+suffix). The [Better Auth JWT guide](https://better-auth.com/docs/plugins/jwt)
+explains the audience default and how it can be customized. Verify the actual
+audience of a signed staging token; never turn off issuer, audience, expiry or
+signature checks and never learn trust settings from an incoming token.
+
+For the currently reported CollaboNet Neon branch, the public
+`/neondb/auth/.well-known/jwks.json` endpoint returned HTTP 200 with an EdDSA
+Ed25519 key; the generic `/neondb/auth/jwks` endpoint returned 404.
+The expected issuer per Neon documentation is:
+`https://ep-lively-fire-bifj79ov.neonauth.c-5.ap-southeast-1.aws.neon.tech`.
+The audience must still be confirmed against a real token. Configure Render
+with the trusted `NEON_AUTH_ISSUER`, `NEON_AUTH_AUDIENCE`, and
+`NEON_AUTH_JWKS_URL` (the public endpoint above), or set the optional full
+`NEON_AUTH_BASE_URL` and audience to derive issuer and JWKS defaults. Explicit
+issuer/JWKS settings take precedence; remove an incorrect explicit override.
+All configuration stays on the server. Rebuild the frontend if its
+`VITE_NEON_AUTH_URL` differs from that Auth branch.
+
+The exact production audience, authenticated subject mapping, and real
+OAuth flow cannot be verified from public JWKS keys alone. In a trusted browser
+session inspect the JWT payload locally, returning only `iss` and `aud` to
+the operator (not the token or other claims). Confirm the values against
+provider configuration before changing Render. Keep the backend and database
+on the same branch as Neon Auth.
+
+The frontend uses Neon Auth's provider-managed cookie and pinned SDK 0.9.0.
+It bypasses the SDK's local session cache via its version-specific
+`X-Force-Fetch` option and asks Better Auth to bypass its cookie cache for
+account checks. The SDK itself consumes OAuth verifiers and manages cookies.
+An API 401 is not a provider sign-out. Read requests renew their JWT once;
+write requests are not automatically replayed. Tokens are cached only in
+memory for at most 30 seconds and invalidated on identity change or logout.
+A rejected account has no application privileges and automatic checks stop
+until Retry account access (or explicit logout). Healthy sessions are checked
+on focus and periodically, with coalescing and throttling. A provider outage
+does not become a false login prompt. A confirmed absent provider session
+does. Already issued JWTs remain valid until expiry unless separately revoked
+by the provider; signing out clears local credentials, not every issued JWT.
+
+API responses include stable diagnostic codes (for example
+`token_issuer_mismatch`, `token_audience_mismatch`, `token_expired`,
+`token_signature_invalid`). Logs contain codes only, not tokens or claims.
+These codes support configuration troubleshooting without automatic fallback
+to weaker verification. Tests use isolated Ed25519 keys and disposable
+PostgreSQL, not production credentials.
+
+Additional regression commands: `node --test apps/web/tests/*.test.mjs`
+and `python -m pytest tests/test_security.py` from apps/api. The browser
+harness also covers JWT renewal, persistent rejection, callback verifier,
+reload, provider outage and confirmed session absence; its provider stub
+does not prove actual browser third-party cookie compatibility.

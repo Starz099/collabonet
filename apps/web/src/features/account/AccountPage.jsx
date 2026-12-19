@@ -20,7 +20,7 @@ export default function AccountPage({workspace=false}){
   const a=auth.account;
   return <section className="mx-auto max-w-3xl p-6 sm:p-10">
     <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
-    {(auth.identity&&auth.status!=="expired"||auth.status==="unconfigured")&&<h1 className="mt-5 text-2xl font-semibold">{auth.status==="ready"?"Your workspaces":auth.status==="onboarding"?"Set up your workspace":"Your account"}</h1>}
+    {(auth.identity||auth.status==="unconfigured")&&<h1 className="mt-5 text-2xl font-semibold">{auth.status==="ready"?"Your workspaces":auth.status==="onboarding"?"Set up your workspace":"Your account"}</h1>}
     <AuthPanel returnTo={next}/>
     {auth.status==="onboarding"&&<form onSubmit={onboard} className="mt-5 grid gap-3 rounded-xl border border-line bg-white p-5">
       <p>Choose a new workspace. To join an existing brand or manage a creator, ask their administrator to assign your account.</p>
@@ -29,9 +29,11 @@ export default function AccountPage({workspace=false}){
       <button disabled={busy} className="rounded-lg bg-ink p-2 text-white">{busy?"Creating…":"Create workspace"}</button>
     </form>}
     {error&&<p role="alert" className="text-red-700">{error}</p>}
-    {["configuration","unavailable","denied","expired","unconfigured"].includes(auth.status)&&<div role="alert" className="mt-4 rounded-lg border border-line p-4">
-      <h2 className="font-semibold">{auth.status==="configuration"?"Signed in, but the API needs configuration":auth.status==="denied"?"Account access denied":auth.status==="expired"?"Session expired":auth.status==="unconfigured"?"Authentication is not configured":"Unable to connect to your account"}</h2>
+    {["configuration","unavailable","denied","api_rejected","session_unavailable","unconfigured"].includes(auth.status)&&<div role="alert" className="mt-4 rounded-lg border border-line p-4">
+      <h2 className="font-semibold">{auth.status==="configuration"?"Signed in, but the API needs configuration":auth.status==="denied"?"Account access denied":auth.status==="api_rejected"?"Signed in, but the API rejected your token":auth.status==="session_unavailable"?"Unable to verify your Neon session":auth.status==="unconfigured"?"Authentication is not configured":"Unable to connect to your account"}</h2>
       <p className="mt-2 text-sm text-muted">{auth.error||"Check the authentication configuration."}</p>
+      {auth.code&&<p className="mt-1 text-xs text-muted">Diagnostic: {auth.code}</p>}
+      {auth.status==="api_rejected"&&<p className="mt-2 text-sm text-muted">Your provider session is still present. Retry account access without signing in again.</p>}
       <button onClick={auth.refresh} className="mt-3 rounded bg-ink px-3 py-2 text-white">Retry account access</button>
     </div>}
     {DEMO_ENABLED&&!auth.identity&&["unconfigured","signedout"].includes(auth.status)&&<Link to="/demo" className="mt-6 inline-block text-accent">Open sample workspace (demo)</Link>}

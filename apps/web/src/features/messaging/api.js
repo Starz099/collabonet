@@ -1,20 +1,44 @@
 import { authClient } from "../../auth.js";
+import {authError,createTokenManager} from "../account/token-manager.js";
 const base = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
-let tokenPromise;
-export async function token() {
-  if (!authClient) throw new Error("Messaging authentication is not configured.");
-  if (!tokenPromise) tokenPromise = authClient.token().then(({data,error}) => {
-    if (error || typeof data?.token !== "string" || data.token.split(".").length !== 3) {const e=new Error("Sign in required or session expired.");e.status=401;throw e;}
-    return data.token;
-  }).finally(() => { tokenPromise = null; });
-  return tokenPromise;
-}
+const tokens=createTokenManager(()=>{
+  if(!authClient)throw authError("Authentication is not configured.",503,"configuration");
+  // Neon 0.9.0 token() uses the JWT endpoint, not session.token (which
+  // can contain the opaque cookie credential). No manual cookie handling.
+  return authClient.token();
+});
+export const invalidateTokens=options=>tokens.invalidate(options);
+const listeners=new Set();
+export function onApiAuthFailure(listener){listeners.add(listener);return ()=>listeners.delete(listener);}
+export async function token(){return (await tokens.get()).value;}
 export async function api(path, method="GET", body, signal) {
-  const res = await fetch(base + "/api/v1" + path, {
-    method, signal, cache: "no-store", headers: { Authorization: "Bearer " + await token(), ...(body ? {"Content-Type":"application/json"} : {}) },
-    ...(body ? {body:JSON.stringify(body)} : {}),
-  });
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(typeof result.detail === "string" ? result.detail : "Request failed (" + res.status + ")"); e.status=res.status; throw e; }
-  return result;
+  const generation=tokens.generation();
+  const send=async credential=>{
+    tokens.assertCurrent(generation);
+    return fetch(base + "/api/v1" + path, {
+      method, signal, cache: "no-store", headers: { Authorization: "Bearer " + credential.value, ...(body!==undefined ? {"Content-Type":"application/json"} : {}) },
+      ...(body!==undefined ? {body:JSON.stringify(body)} : {}),
+    });
+  };
+  try{
+    const credential=await tokens.get();
+    let res=await send(credential);
+    // Retry reads once. Writes are never automatically replayed.
+    if(res.status===401&&method==="GET"){
+      await res.body?.cancel();
+      res=await send(await tokens.get(credential));
+    }
+    const result=await res.json().catch(()=>({}));
+    tokens.assertCurrent(generation);
+    if(!res.ok){
+      const detail=result.detail;
+      throw authError(typeof detail==="string"?detail:detail?.message||"Request failed ("+res.status+")",res.status,detail?.code||"api_rejected");
+    }
+    return result;
+  }catch(e){
+    if(generation===tokens.generation()&&e.status===401&&e.code!=="session_changed"){
+      for(const listener of listeners)listener(e);
+    }
+    throw e;
+  }
 }
