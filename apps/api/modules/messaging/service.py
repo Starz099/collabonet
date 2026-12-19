@@ -142,6 +142,6 @@ def open_conversation(conn, uid, data):
         conn.execute("INSERT INTO chat_participants(thread_id,user_id,side,label) VALUES (%s,%s,'creator',%s)",(tid,creator["owner_user_id"],creator["display_name"]))
         conn.execute("""INSERT INTO chat_participants(thread_id,user_id,side,label,org_member_id,branch_id,is_primary_contact)
              VALUES (%s,%s,%s,%s,%s,%s,%s)""",(tid,contact["user_id"],"brand" if org else "creator",contact["name"],origin.get("member_id"),origin.get("branch_id"),bool(org)))
-    require(conn,tid,uid)
+    require(conn,tid,uid,True)
     event(conn,tid,"conversation.updated")
     return row

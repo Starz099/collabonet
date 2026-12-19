@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useNavigate, useParams, useLocation } from "react-router-dom";
 import {
   Archive, ArrowLeft, BellOff, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Download, FileText, Image as ImageIcon, Link2, Mic, MoreVertical, Paperclip, Pin, PinOff,
   Play, Search, Send, Smile, Star, X,
@@ -14,7 +14,8 @@ import { PulsatingButton } from "../../components/magicui/pulsating-button.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 import { cn } from "../../lib/cn.js";
 
-const AuthPanel = lazy(() => import("../../AuthPanel.jsx"));
+import {useAuth} from "../../features/account/AuthContext.jsx";
+import {inboxSides} from "../../features/account/access.js";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s || "");
@@ -49,17 +50,24 @@ const DarkAvatar = ({ name, size = 40 }) => (
 const kindOf = mediaKind;
 
 // ---------- main ----------
-export default function Inbox({side:requestedSide}) {
+export default function Inbox({side}){
+  const auth=useAuth(),loc=useLocation();
+  if(auth.status==="loading")return <p className="p-8 text-center">Checking account…</p>;
+  if(auth.status!=="ready")return <Navigate replace to={"/start?next="+encodeURIComponent(loc.pathname)}/>;
+  const sides=inboxSides(auth.account);
+  if(!sides.length||(side&&!sides.includes(side)))return <div className="p-8"><h1 className="text-xl font-semibold">Inbox access denied</h1><p className="mt-2">Your assigned roles do not allow this inbox.</p><Link to="/workspace" className="text-accent">Back to your workspaces</Link>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="ml-3 text-accent">Open {s} inbox</Link>)}</div>;
+  return <ConnectedInbox key={auth.account.id} side={side}/>;
+}
+function ConnectedInbox({side:requestedSide}) {
   const inbox=useInbox();
   const {threadId}=useParams(), nav=useNavigate();
   const {data,error,loading,online,refresh}=inbox;
-  if (!import.meta.env.VITE_NEON_AUTH_URL) return <div className="m-6 rounded-2xl border border-line bg-white p-10 text-center"><h1 className="font-medium">Messaging is not configured</h1><p className="mt-2 text-sm text-muted">Configure Neon Auth and the messaging API to open the inbox.</p><Link to="/start" className="text-accent">Back to start</Link></div>;
-  if (loading) return <p className="p-8 text-center text-sm text-muted">Connecting to messaging…</p>;
-  if (!data) return <div className="mx-auto max-w-lg p-8"><Link to="/start" className="text-sm text-accent">← Back to start</Link><h1 className="mt-6 text-xl font-semibold">Sign in to your inbox</h1><p role="alert" className="my-3 text-sm text-muted">{error}. Your real account must be provisioned for messaging.</p><Suspense fallback={<p>Loading account…</p>}><AuthPanel /></Suspense><button onClick={refresh} className="mt-3 rounded-lg bg-ink px-4 py-2 text-sm text-white">Open inbox</button></div>;
-  const sides=data.user.sides||[];
+  if(loading)return <p className="p-8 text-center text-sm text-muted">Connecting to messaging…</p>;
+  if(!data)return <div className="mx-auto max-w-lg p-8"><h1 className="text-xl font-semibold">Unable to load inbox</h1><p role="alert" className="my-3 text-sm text-muted">{error}</p><button onClick={refresh} className="rounded-lg bg-ink px-4 py-2 text-white">Retry inbox</button><Link to="/workspace" className="ml-4 text-accent">Back to workspaces</Link></div>;
+  const sides=data.user.inbox_sides||[];
   const selectedSide=threadId&&data.conversations.find(t=>t.id===threadId)?.side;
   const side=requestedSide||selectedSide||sides[0];
-  if (!side || !sides.includes(side)) return <div className="p-8"><p role="alert">This account does not have access to the requested inbox.</p>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="mr-4 text-accent underline">Open {s} inbox</Link>)}<Link to="/start" className="text-accent underline">Back to start</Link></div>;
+  if (!side || !sides.includes(side)) return <div className="p-8"><p role="alert">This account does not have access to the requested inbox.</p>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="mr-4 text-accent underline">Open {s} inbox</Link>)}<Link to="/workspace" className="text-accent underline">Back to workspaces</Link></div>;
   if (!requestedSide) return <Navigate replace to={"/"+side+"/inbox"+(threadId?"/"+threadId:"")}/>;
   return <MessagingShell account={data.user} side={side} online={online}><InboxView key={data.user.id+":"+side} inbox={inbox} side={side}/></MessagingShell>;
 }

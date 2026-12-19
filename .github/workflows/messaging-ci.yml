@@ -22,6 +22,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: node --test apps/web/tests/account.test.mjs
       - run: npm run build:web
       - uses: actions/setup-python@v5
         with:

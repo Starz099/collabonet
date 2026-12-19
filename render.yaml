@@ -17,3 +17,10 @@ services:
         sync: false
       - key: CRON_SECRET
         sync: false
+      # Set these to the trusted Neon Auth branch's actual token claims/JWKS.
+      - key: NEON_AUTH_ISSUER
+        sync: false
+      - key: NEON_AUTH_AUDIENCE
+        sync: false
+      - key: NEON_AUTH_JWKS_URL
+        sync: false
