@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useApp } from "./store.jsx";
 import Shell from "./components/Shell.jsx";
@@ -24,6 +25,8 @@ import Profile from "./pages/creator/Profile.jsx";
 import CreatorTeam from "./pages/creator/Team.jsx";
 import Activity from "./pages/creator/Activity.jsx";
 
+const LiveInbox = lazy(() => import("./features/messaging/LiveInbox.jsx"));
+
 const ROLES_ALL = ["owner", "brand_manager", "branch_manager", "marketing", "viewer"];
 
 function RequirePersona({ persona }) {
@@ -42,6 +45,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/start" element={<Start />} />
+      {import.meta.env.VITE_NEON_AUTH_URL && <Route path="/messages/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><LiveInbox /></Suspense>} />}
 
       <Route path="/brand" element={<RequirePersona persona="brand" />}>
         <Route index element={<BrandHome />} />

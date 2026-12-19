@@ -74,3 +74,7 @@ The suite also runs the design's 75 rule assertions (`docs/design/tests/rules_te
 ## Not included yet
 
 Auth, the cron Worker, and any business logic. The cron endpoint `/internal/jobs/ping` is there so the Worker can be tested later.
+
+## Live messaging (messages branch)
+
+See [Messaging setup and API](docs/messaging.md). The original demo still works; a separate authenticated /messages route connects to PostgreSQL through FastAPI.
