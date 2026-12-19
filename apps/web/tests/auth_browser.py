@@ -8,15 +8,18 @@ tid="30ca501d-05d6-5021-a215-3569ea7cad9f"
 errors=[]
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get("COLLABONET_TEST_CHROMIUM"),headless=True,args=["--no-sandbox","--no-zygote","--disable-dev-shm-usage","--no-proxy-server"])
-    def page(who,signed=False,broken=False):
-        c=browser.new_context(viewport={"width":1440,"height":900})
+    def page(who,signed=False,broken=False,fail=False,viewport=None):
+        c=browser.new_context(viewport=viewport or {"width":1440,"height":900})
         state={"signed":signed}
         def intercept(route):
             url=route.request.url
             headers={"access-control-allow-origin":base,"access-control-allow-credentials":"true","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"*"}
             user={"id":who,"name":who,"email":who+"@example.test","emailVerified":True}
             session={"id":"test","userId":who,"token":tokens[who],"expiresAt":"2099-12-31T00:00:00Z"}
-            if "/sign-in/email" in url:state["signed"]=True;data={"user":user,"session":session,"token":tokens[who]}
+            if "/sign-in/email" in url and fail:
+                route.fulfill(status=401,json={"message":"Invalid email or password"},headers=headers)
+                return
+            if "/sign-in/email" in url or "/sign-up/email" in url:state["signed"]=True;data={"user":user,"session":session,"token":tokens[who]}
             elif "/sign-in/social" in url:
                 state["signed"]=True
                 body=route.request.post_data_json
@@ -36,7 +39,22 @@ with sync_playwright() as p:
     brand=page("riya")
     brand.goto(base+"/brand/inbox/"+tid)
     expect(brand.get_by_role("button",name="Sign in",exact=True)).to_be_visible(timeout=20000)
-    brand.get_by_placeholder("Email").fill("riya@example.test");brand.get_by_placeholder("Password").fill("password123");brand.get_by_role("button",name="Sign in",exact=True).click()
+    expect(brand.get_by_test_id("auth-01")).to_be_visible()
+    expect(brand.get_by_role("button",name="Continue with Google")).to_be_visible()
+    expect(brand.get_by_test_id("github-signin")).to_have_count(0)
+    expect(brand.get_by_test_id("microsoft-signin")).to_have_count(0)
+    brand.get_by_role("button",name="Create an account").click()
+    expect(brand.get_by_placeholder("Name")).to_be_visible()
+    brand.get_by_role("button",name="Sign in",exact=True).click()
+    expect(brand.get_by_placeholder("Name")).to_have_count(0)
+    brand.get_by_placeholder("Email").fill("riya@example.test")
+    password=brand.get_by_placeholder("Password")
+    password.fill("password123")
+    brand.get_by_role("button",name="Show password").click()
+    expect(password).to_have_attribute("type","text")
+    brand.get_by_role("button",name="Hide password").click()
+    expect(password).to_have_attribute("type","password")
+    brand.get_by_role("button",name="Sign in",exact=True).click()
     expect(brand.get_by_test_id("inbox")).to_be_visible(timeout=20000)
     assert brand.url.endswith("/brand/inbox/"+tid),brand.url
     brand.get_by_role("link",name="Back to workspaces").click()
@@ -59,15 +77,32 @@ with sync_playwright() as p:
     expect(finance.get_by_text("Inbox access denied")).to_be_visible(timeout=20000)
     finance.goto(base+"/brand/team");expect(finance.get_by_text("Access denied",exact=True)).to_be_visible(timeout=20000)
     print("PASS finance inbox and team access denied")
-    first=page("new",True);first.goto(base+"/creator/inbox")
+    first=page("new");first.goto(base+"/creator/inbox")
+    expect(first.get_by_role("button",name="Create an account")).to_be_visible(timeout=20000)
+    first.get_by_role("button",name="Create an account").click()
+    first.get_by_placeholder("Name").fill("New User")
+    first.get_by_placeholder("Email").fill("new@example.test")
+    first.get_by_placeholder("Password").fill("password123")
+    first.get_by_role("button",name="Create account",exact=True).click()
     expect(first.get_by_text("Set up your workspace")).to_be_visible(timeout=20000)
     first.get_by_role("textbox",name="Workspace name").fill("New creator")
     first.get_by_role("button",name="Create workspace").click()
     expect(first.get_by_test_id("inbox")).to_be_visible(timeout=20000)
-    print("PASS unprovisioned OAuth identity -> new creator workspace -> inbox")
+    print("PASS sign-up with new identity -> new creator workspace -> inbox")
     broken=page("riya",True,True);broken.goto(base+"/brand/inbox")
     expect(broken.get_by_text("Signed in, but the API needs configuration")).to_be_visible(timeout=20000)
     expect(broken.get_by_text("Signed in",exact=True)).to_be_visible()
     print("PASS signed-in configuration failure explained, not a login loop")
+    failed=page("riya",fail=True,viewport={"width":375,"height":812})
+    failed.goto(base+"/brand/inbox")
+    expect(failed.get_by_test_id("auth-01")).to_be_visible(timeout=20000)
+    assert failed.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    failed.get_by_placeholder("Email").fill("riya@example.test")
+    failed.get_by_placeholder("Password").fill("wrongpassword")
+    failed.get_by_role("button",name="Sign in",exact=True).click()
+    expect(failed.get_by_role("alert").filter(has_text="Invalid email or password")).to_be_visible(timeout=20000)
+    expect(failed.get_by_test_id("inbox")).to_have_count(0)
+    expect(failed.get_by_role("button",name="Sign in",exact=True)).to_be_enabled()
+    print("PASS mobile Auth1 layout and failed sign-in remain on form")
     assert not errors,errors
     browser.close()

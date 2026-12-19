@@ -89,3 +89,18 @@ No real provider credentials, deployment or production data were used for local
 tests. MFA/step-up, role assignment UI, live non-messaging APIs, rate limits for
 onboarding, and full cross-tenant integration are follow-up work. Don't disable
 JWT verification to resolve an environment error.
+
+## Watermelon Auth1 frontend
+
+The shared sign-in and sign-up card is adapted from the Watermelon UI
+`auth-01` registry item (https://registry.watermelon.sh/r/auth-01.json).
+It uses existing Vite React JSX, CollaboNet's Tailwind tokens and UI primitives
+rather than replacing the global styling with a new shadcn configuration.
+It delegates credentials and social sign-in to the existing Neon Auth client;
+no credentials are logged, and role resolution and deep-link return are unchanged.
+
+Google is visible by default. Set `VITE_AUTH_SOCIAL_PROVIDERS=google,github,microsoft`
+only after enabling the corresponding providers in the same Neon Auth environment.
+An empty value hides social sign-in. GitHub and Microsoft require real staging
+provider verification before being enabled for users. Forgot-password is not
+displayed until a real password reset flow is available.

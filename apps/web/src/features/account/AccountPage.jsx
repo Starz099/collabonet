@@ -20,7 +20,7 @@ export default function AccountPage({workspace=false}){
   const a=auth.account;
   return <section className="mx-auto max-w-3xl p-6 sm:p-10">
     <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
-    <h1 className="mt-5 text-2xl font-semibold">{auth.status==="ready"?"Your workspaces":auth.status==="onboarding"?"Set up your workspace":"Your account"}</h1>
+    {(auth.identity&&auth.status!=="expired"||auth.status==="unconfigured")&&<h1 className="mt-5 text-2xl font-semibold">{auth.status==="ready"?"Your workspaces":auth.status==="onboarding"?"Set up your workspace":"Your account"}</h1>}
     <AuthPanel returnTo={next}/>
     {auth.status==="onboarding"&&<form onSubmit={onboard} className="mt-5 grid gap-3 rounded-xl border border-line bg-white p-5">
       <p>Choose a new workspace. To join an existing brand or manage a creator, ask their administrator to assign your account.</p>
