@@ -46,10 +46,13 @@ def complete(conn,fid,uid):
     conn.execute("UPDATE chat_uploads SET completed_at=now() WHERE file_id=%s",(fid,))
     return {"status":"pending"}
 
-def download(conn,fid,uid):
-    f=conn.execute("""SELECT f.storage_key,a.message_id,m.thread_id FROM files f JOIN chat_message_attachments a ON a.file_id=f.id
+def download(conn,fid,uid,inline=False):
+    f=conn.execute("""SELECT f.storage_key,f.mime_type,a.message_id,m.thread_id FROM files f JOIN chat_message_attachments a ON a.file_id=f.id
         JOIN chat_messages m ON m.id=a.message_id WHERE f.id=%s AND f.scan_status='clean' AND m.deleted_at IS NULL""",(fid,)).fetchone()
     if not f: raise HTTPException(404,"File unavailable")
     require(conn,f["thread_id"],uid)
     s3,bucket=storage()
-    return {"url":s3.generate_presigned_url("get_object",Params={"Bucket":bucket,"Key":f["storage_key"],"ResponseContentDisposition":"attachment"},ExpiresIn=60)}
+    # Only allow inline rendering of the explicitly accepted passive media types.
+    render_inline=inline and f["mime_type"] in LIMITS and f["mime_type"].startswith(("image/","audio/","video/"))
+    return {"url":s3.generate_presigned_url("get_object",Params={"Bucket":bucket,"Key":f["storage_key"],
+       "ResponseContentType":f["mime_type"],"ResponseContentDisposition":"inline" if render_inline else "attachment"},ExpiresIn=60)}

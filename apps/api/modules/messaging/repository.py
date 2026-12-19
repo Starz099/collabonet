@@ -19,6 +19,18 @@ def user(conn, subject):
         raise HTTPException(403, "Account not provisioned for messaging")
     return row
 
+def account(conn, row):
+    row["sides"] = []
+    if conn.execute("""SELECT 1 FROM org_members m JOIN organizations o ON o.id=m.org_id
+       WHERE m.user_id=%s AND m.status='active' AND o.status='active' LIMIT 1""",(row["id"],)).fetchone():
+        row["sides"].append("brand")
+    if conn.execute("""SELECT 1 FROM creators c WHERE c.status='active' AND
+       (c.owner_user_id=%s OR EXISTS(SELECT 1 FROM creator_managers cm
+         WHERE cm.creator_id=c.id AND cm.manager_user_id=%s AND cm.status='active')) LIMIT 1""",
+       (row["id"],row["id"])).fetchone():
+        row["sides"].append("creator")
+    return row
+
 def event(conn, thread_id, kind):
     conn.execute("INSERT INTO chat_outbox(thread_id,event_type) VALUES (%s,%s)", (thread_id,kind))
 

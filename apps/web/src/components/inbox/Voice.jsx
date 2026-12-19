@@ -13,12 +13,13 @@ const bars = (seed, n = 34) => {
   return Array.from({ length: n }, () => { h = (h * 1664525 + 1013904223) >>> 0; return 18 + (h % 82); });
 };
 
-export function VoicePlayer({ id, src, duration, mine }) {
+export function VoicePlayer({ id, src, duration, mine, onError }) {
   const ref = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
   const [rate, setRate] = useState(1);
-  const total = duration || 1;
+  const [actualDuration,setActualDuration]=useState(0);
+  const total = duration || actualDuration || 1;
   const pct = Math.min(1, t / total);
   const heights = useRef(bars(id)).current;
 
@@ -39,7 +40,7 @@ export function VoicePlayer({ id, src, duration, mine }) {
   return (
     <div className="flex w-64 items-center gap-3" data-testid="voice-player">
       <audio ref={ref} data-voice src={src} preload="metadata"
-        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+        onLoadedMetadata={e=>{if(Number.isFinite(e.currentTarget.duration))setActualDuration(e.currentTarget.duration);}} onError={onError} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
         onEnded={() => { setPlaying(false); setT(0); }} />
       <button onClick={toggle} aria-label={playing ? "Pause voice message" : "Play voice message"} className={cn("grid size-9 shrink-0 place-items-center rounded-full", mine ? "bg-black/10" : "bg-black/10")}>
