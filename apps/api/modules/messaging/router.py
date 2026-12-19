@@ -1,12 +1,9 @@
-import asyncio
-import os
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
-from starlette.concurrency import run_in_threadpool
-from core.security import subject, verify_token
+from fastapi import APIRouter, Depends, HTTPException, Query
+from core.security import subject
 from . import schemas as s, service, attachments
 from .permissions import allowed, require
-from .repository import connection, user, event, throttle
+from .repository import connection, user, account, event, throttle
 
 router=APIRouter(prefix="/api/v1",tags=["messaging"])
 
@@ -14,7 +11,7 @@ router=APIRouter(prefix="/api/v1",tags=["messaging"])
 def list_conversations(sub=Depends(subject)):
     with connection() as c:
         u=user(c,sub)
-        return {"user":u,"conversations":service.conversations(c,u["id"])}
+        return {"user":account(c,u),"conversations":service.conversations(c,u["id"])}
 
 @router.post("/conversations",status_code=201)
 def open_thread(data:s.OpenConversation,sub=Depends(subject)):
@@ -22,23 +19,43 @@ def open_thread(data:s.OpenConversation,sub=Depends(subject)):
         return service.open_conversation(c,user(c,sub)["id"],data)
 
 @router.get("/conversations/{tid}/messages")
-def messages(tid:UUID,before:UUID|None=None,limit:int=Query(50,ge=1,le=100),q:str|None=Query(None,max_length=200),sub=Depends(subject)):
+def messages(tid:UUID,before:UUID|None=None,limit:int=Query(50,ge=1,le=100),q:str|None=Query(None,max_length=200),pinned:bool=False,sub=Depends(subject)):
     with connection() as c:
-        return service.message_rows(c,tid,user(c,sub)["id"],before,limit,q)
+        return service.message_rows(c,tid,user(c,sub)["id"],before,limit,q,pinned)
 
 @router.post("/conversations/{tid}/messages",status_code=201)
 def send(tid:UUID,data:s.MessageIn,sub=Depends(subject)):
     with connection() as c:
         return service.send(c,tid,user(c,sub)["id"],data)
 
+def participant_rows(c, tid, uid):
+    require(c,tid,uid)
+    rows=c.execute("""SELECT p.user_id,p.label,p.role_label,u.full_name,r.last_read_message_id,r.delivered_message_id
+        FROM chat_participants p JOIN users u ON u.id=p.user_id LEFT JOIN chat_read_state r ON r.user_id=p.user_id AND r.thread_id=p.thread_id
+        WHERE p.thread_id=%s AND p.removed_at IS NULL""",(tid,)).fetchall()
+    return [r for r in rows if allowed(c,tid,r["user_id"])]
+
+
 @router.get("/conversations/{tid}/participants")
 def participants(tid:UUID,sub=Depends(subject)):
     with connection() as c:
-        uid=user(c,sub)["id"]; require(c,tid,uid)
-        rows=c.execute("""SELECT p.user_id,p.label,p.role_label,r.last_read_message_id,r.delivered_message_id
-        FROM chat_participants p LEFT JOIN chat_read_state r ON r.user_id=p.user_id AND r.thread_id=p.thread_id
-        WHERE p.thread_id=%s AND p.removed_at IS NULL""",(tid,)).fetchall()
-        return [r for r in rows if allowed(c,tid,r["user_id"])]
+        return participant_rows(c,tid,user(c,sub)["id"])
+
+
+@router.get("/conversations/{tid}/sync")
+def sync(tid:UUID,after:int|None=Query(None,ge=0,le=9223372036854775807),sub=Depends(subject)):
+    """One short HTTP request. Never return cached data without reauthorizing."""
+    with connection() as c:
+        uid=user(c,sub)["id"]
+        require(c,tid,uid)
+        revision=c.execute("SELECT COALESCE(max(id),0) n FROM chat_outbox WHERE thread_id=%s",(tid,)).fetchone()["n"]
+        changed=after!=revision
+        return {"revision":str(revision),
+                "history":service.message_rows(c,tid,uid,limit=100) if changed else None,
+                "pinned":service.message_rows(c,tid,uid,pinned=True)["messages"] if changed else None,
+                "participants":participant_rows(c,tid,uid),
+                "typing":typing_rows(c,tid,uid)}
+
 
 @router.patch("/conversations/{tid}/preferences")
 def preferences(tid:UUID,data:s.Preferences,sub=Depends(subject)):
@@ -133,12 +150,17 @@ def typing(tid:UUID,data:s.Typing,sub=Depends(subject)):
         else: c.execute("DELETE FROM chat_typing WHERE thread_id=%s AND user_id=%s",(tid,uid))
         return {"ok":True}
 
+def typing_rows(c,tid,uid):
+    rows=c.execute("""SELECT user_id FROM chat_typing WHERE thread_id=%s AND user_id<>%s AND expires_at>now()""",(tid,uid)).fetchall()
+    return any(allowed(c,tid,r["user_id"],True) for r in rows)
+
+
 @router.get("/conversations/{tid}/typing")
 def typing_state(tid:UUID,sub=Depends(subject)):
     with connection() as c:
         uid=user(c,sub)["id"]; require(c,tid,uid)
-        rows=c.execute("""SELECT user_id FROM chat_typing WHERE thread_id=%s AND user_id<>%s AND expires_at>now()""",(tid,uid)).fetchall()
-        return {"typing":any(allowed(c,tid,r["user_id"],True) for r in rows)}
+        return {"typing":typing_rows(c,tid,uid)}
+
 
 @router.post("/conversations/{tid}/attachments/upload-url")
 def upload(tid:UUID,data:s.UploadIn,sub=Depends(subject)):
@@ -149,41 +171,8 @@ def complete(fid:UUID,sub=Depends(subject)):
     with connection() as c: return attachments.complete(c,fid,user(c,sub)["id"])
 
 @router.get("/attachments/{fid}/download-url")
-def download(fid:UUID,sub=Depends(subject)):
-    with connection() as c: return attachments.download(c,fid,user(c,sub)["id"])
-
-def socket_state(token):
-    sub=verify_token(token)
-    with connection() as c:
-        uid=user(c,sub)["id"]
-        tids=[r["id"] for r in service.conversations(c,uid)]
-        # Only invalidation, never private content. All REST reads reauthorize.
-        return c.execute("SELECT COALESCE(max(id),0) n FROM chat_outbox WHERE thread_id=ANY(%s::uuid[])",(tids,)).fetchone()["n"],tuple(sorted(str(x) for x in tids))
-
-@router.websocket("/ws/messaging")
-async def websocket(ws:WebSocket):
-    origins=[o.strip() for o in os.getenv("CORS_ORIGINS","").split(",") if o.strip()]
-    if ws.headers.get("origin") not in origins:
-        await ws.close(code=1008); return
-    await ws.accept()
-    try:
-        data=await asyncio.wait_for(ws.receive_json(),timeout=5)
-        if not isinstance(data,dict): raise ValueError()
-        token=data.get("token","")
-        if not isinstance(token,str) or len(token)>16000: raise ValueError()
-        previous=None
-        while True:
-            current=await run_in_threadpool(socket_state,token)
-            if previous!=current:
-                await ws.send_json({"type":"sync"})
-                previous=current
-            try:
-                msg=await asyncio.wait_for(ws.receive_json(),timeout=2)
-                if isinstance(msg,dict) and msg.get("type")=="ping": await ws.send_json({"type":"pong"})
-            except asyncio.TimeoutError: pass
-    except HTTPException: await ws.close(code=1008)
-    except (ValueError, asyncio.TimeoutError): await ws.close(code=1008)
-    except WebSocketDisconnect: pass
+def download(fid:UUID,inline:bool=False,sub=Depends(subject)):
+    with connection() as c: return attachments.download(c,fid,user(c,sub)["id"],inline)
 
 @router.get("/attachments/{fid}/status")
 def upload_status(fid:UUID,sub=Depends(subject)):

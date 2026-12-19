@@ -62,7 +62,7 @@ export default function Start() {
           <details className="mt-10 rounded-xl border border-line bg-white px-5 py-3">
             <summary className="cursor-pointer text-sm font-medium">Use a real account instead</summary>
             <Suspense fallback={<p className="p-3 text-sm text-muted">Loading...</p>}><AuthPanel /></Suspense>
-            <Link to="/messages" className="mt-4 inline-block rounded-lg bg-ink px-4 py-2 text-sm text-white">Open real inbox</Link>
+            <Link to="/messages" className="mt-4 inline-block rounded-lg bg-ink px-4 py-2 text-sm text-white">Open inbox</Link>
           </details>
         )}
       </div>
