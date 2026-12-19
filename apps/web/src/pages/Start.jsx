@@ -1,4 +1,3 @@
-import { Suspense, lazy } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { MANAGER_PEOPLE, PEOPLE_LIST, ROLE_LABEL } from "../lib/data.js";
 import { PRESET_INFO } from "../lib/perms.js";
@@ -6,7 +5,6 @@ import { BlurFade } from "../components/magicui/blur-fade.jsx";
 import { Card } from "../components/ui.jsx";
 import { useApp } from "../store.jsx";
 
-const AuthPanel = lazy(() => import("../AuthPanel.jsx"));
 
 const BLURB = {
   owner: "Billing, verification, appoints Brand Managers. Holds every flag.",
@@ -58,13 +56,7 @@ export default function Start() {
           ))}
         </div>
 
-        {import.meta.env.VITE_NEON_AUTH_URL && (
-          <details className="mt-10 rounded-xl border border-line bg-white px-5 py-3">
-            <summary className="cursor-pointer text-sm font-medium">Use a real account instead</summary>
-            <Suspense fallback={<p className="p-3 text-sm text-muted">Loading...</p>}><AuthPanel /></Suspense>
-            <Link to="/messages" className="mt-4 inline-block rounded-lg bg-ink px-4 py-2 text-sm text-white">Open inbox</Link>
-          </details>
-        )}
+        <Link to="/start" className="mt-6 inline-block text-accent">Use a real account</Link>
       </div>
     </div>
   );
