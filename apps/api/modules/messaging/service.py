@@ -12,6 +12,8 @@ def conversations(conn, uid):
           AND (lr.id IS NULL OR (m.created_at,m.id)>(lr.created_at,lr.id))) AS unread,
         (SELECT CASE WHEN m.deleted_at IS NOT NULL THEN 'Deleted message' ELSE COALESCE(m.body,'Attachment') END
           FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1) AS preview
+        ,(SELECT m.sender_user_id FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1) last_sender,
+        (SELECT origin_type FROM chat_thread_origins WHERE thread_id=t.id ORDER BY id LIMIT 1) origin_type
         FROM chat_threads t JOIN chat_participants p ON p.thread_id=t.id AND p.user_id=%s AND p.removed_at IS NULL
         JOIN creators c ON c.id=t.creator_id LEFT JOIN creators oc ON oc.id=t.other_creator_id
         LEFT JOIN organizations o ON o.id=t.org_id LEFT JOIN chat_read_state r ON r.thread_id=t.id AND r.user_id=%s
@@ -22,29 +24,33 @@ def conversations(conn, uid):
         if not p: continue
         row["name"] = (row["creator_name"] if p["side"]=="brand" else row["brand_name"]) if row["thread_type"]=="brand_creator" else (
             row["other_name"] if row["creator_owner"]==uid else row["creator_name"])
+        row["preview_mine"]=row.pop("last_sender")==uid
         row["can_write"]=bool(allowed(conn,row["id"],uid,True))
         row["side"]=p["side"]
         for k in ("creator_owner","brand_name","creator_name","other_name"): row.pop(k,None)
         result.append(row)
     return result
 
-def message_rows(conn, thread_id, uid, before=None, limit=50, q=None):
+def message_rows(conn, thread_id, uid, before=None, limit=50, q=None, pinned=False):
     require(conn,thread_id,uid)
     if before and not conn.execute("SELECT 1 FROM chat_messages WHERE id=%s AND thread_id=%s",(before,thread_id)).fetchone():
         raise HTTPException(400,"Invalid cursor")
     rows=conn.execute("""SELECT m.id,m.thread_id,m.sender_user_id,m.kind,
       CASE WHEN m.deleted_at IS NULL THEN m.body END AS body,m.created_at,m.edited_at,m.deleted_at,
-      m.reply_to_message_id,m.pinned_at,m.client_id,COALESCE(p.label,'System') AS sender_label,
+      m.reply_to_message_id,m.pinned_at,m.client_id,COALESCE(p.label,'System') AS sender_label,p.role_label,u.full_name AS sender_name,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'name',f.original_name,'mime_type',f.mime_type,'size_bytes',f.size_bytes))
           FROM chat_message_attachments a JOIN files f ON f.id=a.file_id
           WHERE a.message_id=m.id AND f.scan_status='clean' AND m.deleted_at IS NULL),'[]') attachments,
       COALESCE((SELECT jsonb_agg(jsonb_build_object('emoji',x.emoji,'count',x.n,'mine',x.mine))
          FROM (SELECT emoji,count(*) n,bool_or(user_id=%s) mine FROM chat_reactions WHERE message_id=m.id GROUP BY emoji) x
          WHERE m.deleted_at IS NULL),'[]') reactions
-      FROM chat_messages m LEFT JOIN chat_participants p ON p.id=m.sender_participant_id
+      FROM chat_messages m LEFT JOIN chat_participants p ON p.id=m.sender_participant_id LEFT JOIN users u ON u.id=m.sender_user_id
       WHERE m.thread_id=%s AND (%s::uuid IS NULL OR (m.created_at,m.id) < (SELECT created_at,id FROM chat_messages WHERE id=%s))
-      AND (%s::text IS NULL OR (m.deleted_at IS NULL AND strpos(lower(m.body),lower(%s))>0))
-      ORDER BY m.created_at DESC,m.id DESC LIMIT %s""",(uid,thread_id,before,before,q,q,limit+1)).fetchall()
+      AND (NOT %s OR m.pinned_at IS NOT NULL)
+      AND (%s::text IS NULL OR (m.deleted_at IS NULL AND (strpos(lower(COALESCE(m.body,'')),lower(%s))>0
+        OR EXISTS(SELECT 1 FROM chat_message_attachments ma JOIN files f ON f.id=ma.file_id
+          WHERE ma.message_id=m.id AND f.scan_status='clean' AND strpos(lower(f.original_name),lower(%s))>0))))
+      ORDER BY m.created_at DESC,m.id DESC LIMIT %s""",(uid,thread_id,before,before,pinned,q,q,q,limit+1)).fetchall()
     more=len(rows)>limit
     rows=rows[:limit]
     for m in rows:
@@ -82,6 +88,7 @@ def send(conn, thread_id, uid, data):
         if allowed(conn,thread_id,rid) and not conn.execute("SELECT 1 FROM chat_read_state WHERE thread_id=%s AND user_id=%s AND muted",(thread_id,rid)).fetchone():
             conn.execute("""INSERT INTO notifications(recipient_user_id,type,title,thread_id,entity_type,entity_id,deep_link)
                            VALUES (%s,'message.created','New message',%s,'chat_message',%s,%s)""",(rid,thread_id,row["id"],f"/messages/{thread_id}"))
+    conn.execute("DELETE FROM chat_typing WHERE thread_id=%s AND user_id=%s",(thread_id,uid))
     event(conn,thread_id,"message.created")
     return row
 

@@ -5,7 +5,6 @@ import Shell from "./components/Shell.jsx";
 import Landing from "./pages/Landing.jsx";
 import Start from "./pages/Start.jsx";
 import { Gate } from "./pages/shared/Gate.jsx";
-import Inbox from "./pages/shared/Inbox.jsx";
 import Deals from "./pages/shared/Deals.jsx";
 import DealWorkspace from "./pages/shared/DealWorkspace.jsx";
 import Calendar from "./pages/shared/Calendar.jsx";
@@ -25,7 +24,9 @@ import Profile from "./pages/creator/Profile.jsx";
 import CreatorTeam from "./pages/creator/Team.jsx";
 import Activity from "./pages/creator/Activity.jsx";
 
-const LiveInbox = lazy(() => import("./features/messaging/LiveInbox.jsx"));
+
+
+const Inbox = lazy(() => import("./pages/shared/Inbox.jsx"));
 
 const ROLES_ALL = ["owner", "brand_manager", "branch_manager", "marketing", "viewer"];
 
@@ -45,7 +46,9 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/start" element={<Start />} />
-      {import.meta.env.VITE_NEON_AUTH_URL && <Route path="/messages/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><LiveInbox /></Suspense>} />}
+      <Route path="/messages/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox /></Suspense>} />
+      <Route path="/brand/inbox/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="brand" /></Suspense>} />
+      <Route path="/creator/inbox/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="creator" /></Suspense>} />
 
       <Route path="/brand" element={<RequirePersona persona="brand" />}>
         <Route index element={<BrandHome />} />
@@ -55,8 +58,6 @@ export default function App() {
         <Route path="events" element={<B roles={ROLES_ALL} name="Events"><EventList /></B>} />
         <Route path="events/:id" element={<B roles={ROLES_ALL} name="Events"><EventDetail /></B>} />
         <Route path="roster" element={<B roles={ROLES_ALL} name="Roster"><Roster /></B>} />
-        <Route path="inbox" element={<B roles={ROLES_ALL} name="Inbox"><Inbox /></B>} />
-        <Route path="inbox/:threadId" element={<B roles={ROLES_ALL} name="Inbox"><Inbox /></B>} />
         <Route path="deals" element={<Deals />} />
         <Route path="deals/:id" element={<DealWorkspace />} />
         <Route path="calendar" element={<Calendar />} />
@@ -70,8 +71,6 @@ export default function App() {
         <Route path="find-work" element={<C min={2} name="Find Work"><FindWork /></C>} />
         <Route path="invites" element={<C min={1} name="Invites & Applications"><Invites /></C>} />
         <Route path="network" element={<C min={3} name="Network"><Network /></C>} />
-        <Route path="inbox" element={<C min={2} name="Inbox"><Inbox /></C>} />
-        <Route path="inbox/:threadId" element={<C min={2} name="Inbox"><Inbox /></C>} />
         <Route path="deals" element={<Deals />} />
         <Route path="deals/:id" element={<DealWorkspace />} />
         <Route path="calendar" element={<Calendar />} />
