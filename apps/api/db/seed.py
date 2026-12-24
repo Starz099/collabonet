@@ -9,7 +9,8 @@ rules hold: claims before invites, acceptance before chat, signatures before fun
 before release. IDs are derived from fixed keys (uuid5), so rows keep the same id on every database.
 The whole load is one transaction: it either lands completely or not at all.
 
-Demo accounts have no password (password_hash is NULL). Add login after the auth module exists.
+Seed users are fixture identities only; they have no Neon Auth subject or password and cannot sign in.
+Never link an Auth identity to these rows by email.
 """
 import hashlib
 import os
@@ -61,6 +62,13 @@ def already_seeded(conn: psycopg.Connection) -> bool:
     return conn.execute("SELECT EXISTS (SELECT 1 FROM organizations WHERE slug = %s)", (ORG_SLUG,)).fetchone()[0]
 
 
+def network_seeded(conn) -> bool:
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM creator_connections WHERE id = %s)",
+        (sid("connection:nia-kabir"),),
+    ).fetchone()[0]
+
+
 def schema_ready(conn: psycopg.Connection) -> bool:
     return conn.execute(
         "SELECT to_regclass('public.schema_migrations') IS NOT NULL AND to_regclass('public.users') IS NOT NULL"
@@ -84,6 +92,9 @@ def seed_users(conn, now):
         ("farhan", "farhan@creators.example", "Farhan Ali", "creator", False),
         ("max", "max@talent.example", "Max Manager", "creator", False),
         ("staff", "panel@collabonet.example", "Priya Panel", None, True),
+        ("maya", "maya@creators.example", "Maya Iyer", "creator", False),
+        ("arjun", "arjun@creators.example", "Arjun Bose", "creator", False),
+        ("nisha", "nisha@creators.example", "Nisha Kapoor", "creator", False),
     ]
     for key, email, name, persona, mfa in people:
         insert(
@@ -151,6 +162,9 @@ CREATORS = [
     ("dev", "Dev Patel", "devtravels", "Travel films from the road", "Bengaluru", "verified", ["travel", "entertainment"]),
     ("esha", "Esha Rao", "eshaeats", "Street food explorer", "Hyderabad", "not_started", ["food"]),
     ("farhan", "Farhan Ali", "farhanfit", "Strength training and nutrition", "New Delhi", "verified", ["fitness", "sports"]),
+    ("maya", "Maya Iyer", "mayamakes", "Slow living and plant-based food", "Pune", "verified", ["food", "lifestyle"]),
+    ("arjun", "Arjun Bose", "arjunframes", "Travel photographer and filmmaker", "Kolkata", "not_started", ["travel", "entertainment"]),
+    ("nisha", "Nisha Kapoor", "nishastyles", "Everyday style and beauty", "Jaipur", "verified", ["lifestyle", "entertainment"]),
 ]
 
 
@@ -173,13 +187,17 @@ def seed_creators(conn, now):
         "dev": [("youtube", "devtravels", 410000, 95000, 5.4)],
         "esha": [("instagram", "eshaeats", 23000, 6000, 6.2)],
         "farhan": [("instagram", "farhanfit", 98000, 22000, 4.1), ("youtube", "FarhanFit", 51000, 9000, 3.6)],
+        "maya": [("instagram", "mayamakes", 74000, 18500, 5.2), ("youtube", "MayaMakes", 29000, 8300, 4.1)],
+        "arjun": [("youtube", "arjunframes", 127000, 36000, 6.4)],
+        "nisha": [("instagram", "nishastyles", 52000, 11000, 5.8), ("youtube", "NishaStyles", 18000, 4200, 4.9)],
     }
+    verified_creators = {creator[0] for creator in CREATORS if creator[5] == "verified"}
     for key, rows in platforms.items():
         for plat, handle, followers, views, eng in rows:
             insert(conn, "creator_platforms", id=sid(f"platform:{key}:{plat}"), creator_id=sid(f"creator:{key}"),
                    platform=plat, handle=handle, profile_url=f"https://{plat}.example/{handle}",
                    follower_count=followers, avg_views=views, engagement_rate=eng,
-                   is_verified=key != "esha", last_synced_at=now)
+                   is_verified=key in verified_creators, last_synced_at=now)
     for bucket, share in (("18-24", 38), ("25-34", 44), ("35-44", 18)):
         insert(conn, "creator_audience_breakdown", platform_id=sid("platform:cara:instagram"),
                dimension="age", bucket=bucket, share=share)
@@ -192,6 +210,9 @@ def seed_creators(conn, now):
         "dev": [("youtube", "video", 45000)],
         "esha": [("instagram", "reel", 3500)],
         "farhan": [("instagram", "reel", 6000)],
+        "maya": [("instagram", "reel", 9500), ("youtube", "video", 18000)],
+        "arjun": [("youtube", "video", 32000)],
+        "nisha": [("instagram", "reel", 7500), ("instagram", "story", 2200)],
     }
     for key, rows in rates.items():
         for plat, kind, amount in rows:
@@ -304,6 +325,118 @@ def seed_chat(conn, now):
                capacity=sender_capacity.get(key, capacity), body=body, created_at=now - timedelta(minutes=minutes_ago))
 
 
+def seed_creator_network(conn, now):
+    people = [
+        ("nia", "nia@creators.example", "Nia Banerjee"),
+        ("kabir", "kabir@creators.example", "Kabir Mehta"),
+    ]
+    for key, email, name in people:
+        conn.execute(
+            """INSERT INTO users(id,email,email_verified_at,full_name,timezone,locale,status,
+                                 signup_persona,onboarding_completed_at,mfa_required)
+               VALUES (%s,%s,%s,%s,'Asia/Kolkata','en','active','creator',%s,false)
+               ON CONFLICT (id) DO NOTHING""",
+            (sid(f"user:{key}"), email, now, name, now),
+        )
+
+    creators = [
+        ("nia", "Nia Banerjee", "niaplantbased", "Plant-forward food and sustainable living", "Pune",
+         ["food", "lifestyle"], ("instagram", "niaplantbased", 18500, 5400, 5.7)),
+        ("kabir", "Kabir Mehta", "kabirframes", "Travel filmmaking and outdoor storytelling", "Jaipur",
+         ["travel", "entertainment"], ("youtube", "kabirframes", 212000, 38000, 4.9)),
+    ]
+    for key, display, handle, headline, city, genres, platform in creators:
+        creator_id = sid(f"creator:{key}")
+        conn.execute(
+            """INSERT INTO creators(id,owner_user_id,display_name,handle,headline,bio,city,country,languages,
+                                    verification_status)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,'IN',%s,'not_started')
+               ON CONFLICT (id) DO NOTHING""",
+            (creator_id, sid(f"user:{key}"), display, handle, headline, f"{headline}. Demo profile.",
+             city, ["en", "hi"]),
+        )
+        for genre in genres:
+            genre_id = lookup(conn, "SELECT id FROM genres WHERE slug = %s", genre)
+            conn.execute(
+                "INSERT INTO creator_genres(creator_id,genre_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                (creator_id, genre_id),
+            )
+        conn.execute(
+            "INSERT INTO creator_private_settings(creator_id,min_rate_floor,min_rate_currency) "
+            "VALUES (%s,3000,'INR') ON CONFLICT (creator_id) DO NOTHING",
+            (creator_id,),
+        )
+        platform_name, platform_handle, followers, views, engagement = platform
+        conn.execute(
+            """INSERT INTO creator_platforms(id,creator_id,platform,handle,profile_url,follower_count,
+                                             avg_views,engagement_rate,last_synced_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+               ON CONFLICT (id) DO NOTHING""",
+            (sid(f"platform:{key}:{platform_name}"), creator_id, platform_name, platform_handle,
+             f"https://{platform_name}.example/{platform_handle}", followers, views, engagement, now),
+        )
+        conn.execute(
+            """INSERT INTO creator_rates(id,creator_id,platform,deliverable_type,amount,currency)
+               VALUES (%s,%s,%s,'reel',6000,'INR')
+               ON CONFLICT (id) DO NOTHING""",
+            (sid(f"rate:{key}:{platform_name}:reel"), creator_id, platform_name),
+        )
+
+    pairs = [
+        ("nia-kabir", "nia", "kabir", [
+            ("nia", "I loved your trail film. Want to plan a food-and-travel series together?", 180),
+            ("kabir", "Absolutely! We could start with a weekend guide and local plant-based spots.", 125),
+            ("nia", "Perfect. I will draft a route and share a few locations.", 55),
+        ]),
+        ("kabir-maya", "kabir", "maya", [
+            ("maya", "Your Jaipur market video was lovely. I would love to collaborate on a local-food guide.", 240),
+            ("kabir", "Thanks, Maya! A plant-based tasting route would be a great follow-up.", 165),
+            ("maya", "Let's do it. I can send an outline this week.", 80),
+        ]),
+    ]
+    for pair_key, left, right, messages in pairs:
+        left_creator, right_creator = sid(f"creator:{left}"), sid(f"creator:{right}")
+        left_user, right_user = sid(f"user:{left}"), sid(f"user:{right}")
+        request_id = sid(f"collab-request:{pair_key}")
+        thread_id = sid(f"thread:network:{pair_key}")
+        requested_at = now - timedelta(days=2)
+        responded_at = now - timedelta(days=1)
+        insert(
+            conn, "creator_connections", id=sid(f"connection:{pair_key}"),
+            requester_creator_id=left_creator, addressee_creator_id=right_creator,
+            status="accepted", requested_by_user_id=left_user, responded_at=responded_at,
+            created_at=requested_at,
+        )
+        insert(
+            conn, "collab_requests", id=request_id, from_creator_id=left_creator,
+            to_creator_id=right_creator, title="Creator friend collaboration",
+            message="Let's plan a sample project together.", status="accepted",
+            sent_by_user_id=left_user, responded_by_user_id=right_user,
+            responded_at=responded_at, created_at=requested_at,
+        )
+        insert(
+            conn, "chat_threads", id=thread_id, thread_type="creator_creator",
+            creator_id=left_creator, other_creator_id=right_creator,
+        )
+        insert(
+            conn, "chat_thread_origins", thread_id=thread_id, origin_type="collab_request",
+            collab_request_id=request_id,
+        )
+        for key in (left, right):
+            insert(
+                conn, "chat_participants", id=sid(f"participant:network:{pair_key}:{key}"),
+                thread_id=thread_id, user_id=sid(f"user:{key}"), side="creator", label="Creator",
+            )
+        for index, (sender, body, minutes_ago) in enumerate(messages):
+            insert(
+                conn, "chat_messages", id=sid(f"message:network:{pair_key}:{index}"),
+                thread_id=thread_id,
+                sender_participant_id=sid(f"participant:network:{pair_key}:{sender}"),
+                sender_user_id=sid(f"user:{sender}"), capacity="self", body=body,
+                created_at=now - timedelta(minutes=minutes_ago),
+            )
+
+
 def seed_deal(conn, now):
     org, cara, deal, ver = sid("org"), sid("creator:cara"), sid("deal:summer"), sid("contract:summer:v1")
     insert(conn, "deals", id=deal, org_id=org, branch_id=sid("branch:mum"), creator_id=cara,
@@ -385,11 +518,15 @@ def run(url: str, allow_production: bool = False) -> str:
         if not schema_ready(conn):
             raise SystemExit("Schema not installed. Run `python -m db.migrate up` first.")
         conn.execute("SELECT pg_advisory_xact_lock(7201842002)")
-        if already_seeded(conn):
-            return "skipped"
-        for step in (seed_users, seed_brand, seed_creators, seed_engage, seed_chat, seed_deal, seed_audit):
-            step(conn, now)
-    return "seeded"
+        seeded = False
+        if not already_seeded(conn):
+            for step in (seed_users, seed_brand, seed_creators, seed_engage, seed_chat, seed_deal, seed_audit):
+                step(conn, now)
+            seeded = True
+        if not network_seeded(conn):
+            seed_creator_network(conn, now)
+            seeded = True
+    return "seeded" if seeded else "skipped"
 
 
 def main(argv: list[str]) -> int:

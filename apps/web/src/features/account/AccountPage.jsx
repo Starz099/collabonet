@@ -1,7 +1,8 @@
 import {useState,useEffect} from "react";
 import {Link,useNavigate,useSearchParams} from "react-router-dom";
 import AuthPanel from "../../AuthPanel.jsx";
-import {useAuth,DEMO_ENABLED} from "./AuthContext.jsx";
+import {authClient} from "../../auth.js";
+import {useAuth} from "./AuthContext.jsx";
 import {safeReturn} from "./access.js";
 import {api} from "../messaging/api.js";
 
@@ -31,12 +32,11 @@ export default function AccountPage({workspace=false}){
     {error&&<p role="alert" className="text-red-700">{error}</p>}
     {["configuration","unavailable","denied","api_rejected","session_unavailable","unconfigured"].includes(auth.status)&&<div role="alert" className="mt-4 rounded-lg border border-line p-4">
       <h2 className="font-semibold">{auth.status==="configuration"?"Signed in, but the API needs configuration":auth.status==="denied"?"Account access denied":auth.status==="api_rejected"?"Signed in, but the API rejected your token":auth.status==="session_unavailable"?"Unable to verify your Neon session":auth.status==="unconfigured"?"Authentication is not configured":"Unable to connect to your account"}</h2>
-      <p className="mt-2 text-sm text-muted">{auth.error||"Check the authentication configuration."}</p>
+      <p className="mt-2 text-sm text-muted">{auth.error||(auth.status==="unconfigured"&&!authClient?"Set VITE_NEON_AUTH_URL for the web app, then rebuild it.":"Check the authentication configuration.")}</p>
       {auth.code&&<p className="mt-1 text-xs text-muted">Diagnostic: {auth.code}</p>}
       {auth.status==="api_rejected"&&<p className="mt-2 text-sm text-muted">Your provider session is still present. Retry account access without signing in again.</p>}
-      <button onClick={auth.refresh} className="mt-3 rounded bg-ink px-3 py-2 text-white">Retry account access</button>
+      {auth.status!=="unconfigured"&&<button onClick={auth.refresh} className="mt-3 rounded bg-ink px-3 py-2 text-white">Retry account access</button>}
     </div>}
-    {DEMO_ENABLED&&!auth.identity&&["unconfigured","signedout"].includes(auth.status)&&<Link to="/demo" className="mt-6 inline-block text-accent">Open sample workspace (demo)</Link>}
     {auth.status==="ready"&&<div className="mt-6 grid gap-3">
       {!a.workspaces?.length&&<p>No active role assignments. Ask an administrator for access.</p>}
       {a.workspaces?.map((w,i)=><article key={w.id+":"+i} className="rounded-xl border border-line bg-white p-4">

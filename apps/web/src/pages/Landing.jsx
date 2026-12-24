@@ -5,7 +5,6 @@ import { BorderBeam } from "../components/magicui/border-beam.jsx";
 import { NumberTicker } from "../components/magicui/number-ticker.jsx";
 import { ShimmerButton } from "../components/magicui/shimmer-button.jsx";
 import { STAGES } from "../lib/deal.js";
-import { useApp } from "../store.jsx";
 
 const STEPS = [
   ["Engage", "Invite or apply. Chat opens only after the other side says yes."],
@@ -18,15 +17,14 @@ const STEPS = [
 
 export default function Landing() {
   const nav = useNavigate();
-  const { session } = useApp();
-  const enter = () => nav(session ? (session.persona === "brand" ? "/brand" : "/creator") : "/start");
+  const enter = () => nav("/start");
   return (
     <div className="min-h-full bg-bg">
       <header className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
         <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           <span className="grid size-7 place-items-center rounded-lg bg-ink text-[13px] text-white">C</span>CollaboNet
         </span>
-        <button onClick={enter} className="draw text-sm text-muted hover:text-ink">Open the demo</button>
+        <button onClick={enter} className="draw text-sm text-muted hover:text-ink">Sign in</button>
       </header>
 
       <section className="relative mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl items-center gap-12 px-6 pb-16 lg:grid-cols-[1.05fr_1fr]">
@@ -41,8 +39,8 @@ export default function Landing() {
           </BlurFade>
           <BlurFade delay={0.28}>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <ShimmerButton onClick={enter}>Open the demo <ArrowRight size={16} /></ShimmerButton>
-              <Link to="/start" className="draw text-sm font-medium">Choose a role</Link>
+              <ShimmerButton onClick={enter}>Sign in <ArrowRight size={16} /></ShimmerButton>
+              <Link to="/start" className="draw text-sm font-medium">Create an account</Link>
             </div>
           </BlurFade>
           <BlurFade delay={0.36}>

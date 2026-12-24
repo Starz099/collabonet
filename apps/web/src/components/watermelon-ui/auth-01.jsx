@@ -22,6 +22,9 @@ export function Auth1({
   bottomPromptText="First time here?",
   bottomPromptLinkText="Create an account",
   onBottomPromptClick,
+  onForgotPasswordClick,
+  onVerifyEmailClick,
+  notice="",
   onSubmit,
   mode="signin",
   busy=false,
@@ -79,6 +82,11 @@ export function Auth1({
                 </Button>
                 {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-bad">{error}</p>}
               </form>
+              {notice&&<p role="status" className="text-center text-sm text-muted">{notice}</p>}
+              {!signup&&(onForgotPasswordClick||onVerifyEmailClick)&&<div className="flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm">
+                {onForgotPasswordClick&&<button type="button" disabled={busy} onClick={()=>onForgotPasswordClick(email)} className="text-accent underline-offset-4 hover:underline">Forgot password?</button>}
+                {onVerifyEmailClick&&<button type="button" disabled={busy} onClick={()=>onVerifyEmailClick(email)} className="text-accent underline-offset-4 hover:underline">Verify email with a code</button>}
+              </div>}
               {socialProviders.length>0&&<>
                 <div className="flex items-center gap-3">
                   <Separator/><span className="shrink-0 text-xs text-muted">{dividerText}</span><Separator/>

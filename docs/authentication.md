@@ -1,5 +1,13 @@
 # Authentication and role access
 
+## Client configuration
+
+The frontend always uses Neon Managed Better Auth when
+`VITE_NEON_AUTH_URL` is configured. There is no demo-auth bypass. Without that
+URL, sign-in is unavailable and the account page reports the missing setting.
+All `/api/v1` routes require a verified Neon JWT; workspace permissions are
+derived from the server-side account and role tables.
+
 ## Why a signed-in user could not reach the inbox
 
 The Neon SDK session and the application session were independent. The Google
@@ -11,19 +19,22 @@ an application identity.
 
 ## Setup on a staging branch first
 
-1. Enable Managed Better Auth and Google social sign-in in Neon. Allow the actual
-   frontend origin as a trusted domain; configure Google's OAuth client in Neon
-   and use the callback URL shown by Neon. The app's callback is
+1. Enable email/password sign-in and email verification by one-time code in
+   Neon. Add the exact frontend origin as a trusted domain. Social sign-in is
+   optional; production must use your own OAuth client credentials, never
+   Neon's shared development Google keys. The app's OAuth callback is
    `<frontend-origin>/start?next=<encoded-internal-path>`. The SDK handles the
    provider flow and session; do not put OAuth secrets in VITE variables.
 2. Set frontend build variables VITE_NEON_AUTH_URL (the trusted branch's Auth URL)
    and VITE_API_URL (the matching API origin). Rebuild the frontend.
 3. On the API set DATABASE_URL (same branch/database as Auth), CORS_ORIGINS
-   (frontend origin), NEON_AUTH_ISSUER, NEON_AUTH_AUDIENCE and NEON_AUTH_JWKS_URL.
-   Obtain issuer, audience and HTTPS JWKS URL from the trusted provider configuration;
-   do not accept these values from the request or paste access tokens into chat.
-   The Render blueprint now declares the three missing settings, but deploying
-   a source change does not fill them automatically.
+   (frontend origin), and NEON_AUTH_BASE_URL (the matching branch's Auth URL).
+   Managed Neon Auth uses the Auth URL origin for both issuer and audience; the
+   API derives those and the HTTPS JWKS URL from the base URL. Explicit
+   NEON_AUTH_ISSUER, NEON_AUTH_AUDIENCE and NEON_AUTH_JWKS_URL values can
+   override these defaults. The Render blueprint pins the current production
+   branch's public Auth settings; sync/deploy the Blueprint to apply them.
+   Never accept trust settings from the request or paste access tokens into chat.
 4. Use the privileged, trusted administrator workflow to associate existing
    CollaboNet users with their immutable Neon subject. Verify the identity
    independently; never automatically link by email. Existing staff need an
@@ -31,7 +42,8 @@ an application identity.
    identities can create their own isolated brand or creator workspace on first
    login. Onboarding reads the trusted `neon_auth.user` row from the same database,
    not from the client; it cannot claim an existing organization or user.
-5. Enable email verification in Neon. Confirm that the limited API database
+5. Configure a production SMTP provider in Neon for reliable verification and
+   password-reset email delivery. Confirm that the limited API database
    role can read the provider's identity fields needed for onboarding, and that
    it can access the application tables. Never grant browser clients direct
    database permissions for these tables.
@@ -56,10 +68,9 @@ and https://better-auth.com/docs/concepts/database
   use the same grant catalog; unsupported conditional/override grants are
   conservatively denied by messaging.
 - Non-messaging routes use role-based gates and fail closed for real accounts:
-  campaigns, events, deals, finance, team management, etc. are still demo
-  reducers, not production APIs. No real user is impersonated as a sample role.
-  Explicit VITE_ENABLE_DEMO=true enables sample mode only for a signed-out
-  session. Dev without provider configuration also permits explicit demo mode.
+  campaigns, events, deals, finance, team management, etc. have no authenticated
+  APIs yet and are unavailable to signed-in users. Email/password signup
+  requires the email-verification-code flow before onboarding.
 - Brand onboarding creates a new owner role in a new org only. It does not
   grant signatory/funder flags; step-up-sensitive operations remain unavailable.
   Team/manager invitations and assignment management still need a trusted
@@ -99,40 +110,33 @@ rather than replacing the global styling with a new shadcn configuration.
 It delegates credentials and social sign-in to the existing Neon Auth client;
 no credentials are logged, and role resolution and deep-link return are unchanged.
 
-Google is visible by default. Set `VITE_AUTH_SOCIAL_PROVIDERS=google,github,microsoft`
-only after enabling the corresponding providers in the same Neon Auth environment.
-An empty value hides social sign-in. GitHub and Microsoft require real staging
-provider verification before being enabled for users. Forgot-password is not
-displayed until a real password reset flow is available.
+Social sign-in is hidden by default. Set
+`VITE_AUTH_SOCIAL_PROVIDERS=google,github,microsoft` only after enabling those
+providers with your own OAuth credentials in the matching Neon Auth environment.
+Email verification and password reset use Managed Better Auth email OTP methods.
 
 ## Production redirect-loop recovery
 
 Neon's official [Managed Better Auth verification guide](https://neon.com/docs/compute/functions/authentication)
 derives the issuer from the **origin** of the Auth base URL (no `/neondb/auth`
-suffix). The [Better Auth JWT guide](https://better-auth.com/docs/plugins/jwt)
-explains the audience default and how it can be customized. Verify the actual
-audience of a signed staging token; never turn off issuer, audience, expiry or
-signature checks and never learn trust settings from an incoming token.
+suffix). The [Neon JWT guide](https://neon.com/docs/auth/guides/plugins/jwt)
+specifies that Managed Auth sets both issuer and audience to that origin. Never
+turn off issuer, audience, expiry or signature checks or learn trust settings
+from an incoming token.
 
 For the currently reported CollaboNet Neon branch, the public
 `/neondb/auth/.well-known/jwks.json` endpoint returned HTTP 200 with an EdDSA
 Ed25519 key; the generic `/neondb/auth/jwks` endpoint returned 404.
-The expected issuer per Neon documentation is:
+Managed Neon Auth sets both issuer and audience to the Auth URL's origin:
 `https://ep-lively-fire-bifj79ov.neonauth.c-5.ap-southeast-1.aws.neon.tech`.
-The audience must still be confirmed against a real token. Configure Render
-with the trusted `NEON_AUTH_ISSUER`, `NEON_AUTH_AUDIENCE`, and
-`NEON_AUTH_JWKS_URL` (the public endpoint above), or set the optional full
-`NEON_AUTH_BASE_URL` and audience to derive issuer and JWKS defaults. Explicit
-issuer/JWKS settings take precedence; remove an incorrect explicit override.
-All configuration stays on the server. Rebuild the frontend if its
-`VITE_NEON_AUTH_URL` differs from that Auth branch.
+The Render Blueprint now contains the matching base URL, origin and public
+JWKS endpoint. Sync/deploy it to the API service; remove any stale manual
+overrides that disagree. All configuration stays on the server. Rebuild the
+frontend if its `VITE_NEON_AUTH_URL` differs from that Auth branch.
 
-The exact production audience, authenticated subject mapping, and real
-OAuth flow cannot be verified from public JWKS keys alone. In a trusted browser
-session inspect the JWT payload locally, returning only `iss` and `aud` to
-the operator (not the token or other claims). Confirm the values against
-provider configuration before changing Render. Keep the backend and database
-on the same branch as Neon Auth.
+Keep the backend, database and frontend on the same branch as Neon Auth. The
+exact authenticated subject mapping and real OAuth flow still require an
+end-to-end sign-in test; never share the token itself.
 
 The frontend uses Neon Auth's provider-managed cookie and pinned SDK 0.9.0.
 It bypasses the SDK's local session cache via its version-specific
