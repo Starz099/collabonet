@@ -5,7 +5,6 @@ import {initialState,resolveAccount,accountFailure} from "./session-state.js";
 
 const Context=createContext(null);
 export const useAuth=()=>useContext(Context);
-export const DEMO_ENABLED=import.meta.env.VITE_ENABLE_DEMO==="true" || (import.meta.env.DEV && !authClient);
 
 export function AuthProvider({children}){
   const [state,setState]=useState(()=>initialState(authClient?"loading":"unconfigured"));

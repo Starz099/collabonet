@@ -13,7 +13,7 @@ def client(db_url,monkeypatch):
     seed.run(db_url)
     monkeypatch.setenv("DATABASE_URL",db_url)
     with psycopg.connect(db_url) as c:
-        for key in ("riya","cara","max","aman"):
+        for key in ("riya","cara","max","aman","nia","kabir","maya"):
             c.execute("UPDATE users SET neon_auth_subject=%s WHERE id=%s",(key,sid("user:"+key)))
     who={"sub":"riya"}
     app.dependency_overrides[subject]=lambda:who["sub"]
@@ -35,6 +35,21 @@ def test_real_send_retry_and_two_accounts(client):
     assert sum(m["body"]=="Hello from brand" for m in history)==1
     assert history[-1]["mine"] is False
     assert http.post(f"/api/v1/conversations/{TID}/read",json={"message_id":r.json()["id"]}).status_code==200
+
+def test_creator_friend_chat_is_visible_only_to_its_participants(client):
+    http,who,_=client
+    tid=sid("thread:network:nia-kabir")
+    who["sub"]="nia"
+    nia=http.get(f"/api/v1/conversations/{tid}/messages")
+    assert nia.status_code==200
+    assert any("trail film" in message["body"] for message in nia.json()["messages"])
+    assert any(message["mine"] for message in nia.json()["messages"])
+    who["sub"]="kabir"
+    kabir=http.get(f"/api/v1/conversations/{tid}/messages")
+    assert kabir.status_code==200
+    assert any(message["mine"] for message in kabir.json()["messages"])
+    who["sub"]="maya"
+    assert http.get(f"/api/v1/conversations/{tid}/messages").status_code==404
 
 def test_note_isolation_and_permission_revocation(client):
     http,who,url=client

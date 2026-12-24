@@ -12,10 +12,9 @@ ORIGIN = "https://test.neonauth.example"
 
 @pytest.fixture
 def signed(monkeypatch):
-    for name in ("NEON_AUTH_ISSUER","NEON_AUTH_JWKS_URL"):
+    for name in ("NEON_AUTH_ISSUER","NEON_AUTH_AUDIENCE","NEON_AUTH_JWKS_URL"):
         monkeypatch.delenv(name,raising=False)
     monkeypatch.setenv("NEON_AUTH_BASE_URL",BASE)
-    monkeypatch.setenv("NEON_AUTH_AUDIENCE",ORIGIN)
     key=Ed25519PrivateKey.generate()
     monkeypatch.setattr(security,"jwks",lambda url: SimpleNamespace(get_signing_key_from_jwt=lambda _:SimpleNamespace(key=key.public_key())))
     def mint(signing_key=key,**overrides):
@@ -44,8 +43,10 @@ def test_signature_is_still_required(signed):
         security.verify_token(signed(signing_key=Ed25519PrivateKey.generate()))
     assert e.value.detail["code"]=="token_signature_invalid"
 
-def test_missing_audience_fails_closed(signed,monkeypatch):
-    monkeypatch.delenv("NEON_AUTH_AUDIENCE")
+def test_missing_base_and_audience_fails_closed(signed,monkeypatch):
+    monkeypatch.delenv("NEON_AUTH_BASE_URL")
+    monkeypatch.setenv("NEON_AUTH_ISSUER",ORIGIN)
+    monkeypatch.setenv("NEON_AUTH_JWKS_URL",BASE+"/.well-known/jwks.json")
     with pytest.raises(HTTPException) as e:
         security.verify_token(signed())
     assert e.value.status_code==503

@@ -24,8 +24,8 @@ def auth_failure(status, code, message):
 
 
 def settings():
-    # Managed Neon documents the issuer as the auth URL's origin, NOT
-    # its /neondb/auth path. Explicit values allow existing installations.
+    # Managed Neon uses the auth URL's origin for issuer and audience, not
+    # its /neondb/auth path. Explicit values allow custom trusted providers.
     base = os.getenv("NEON_AUTH_BASE_URL", "").strip().rstrip("/")
     origin = ""
     if base:
@@ -37,7 +37,7 @@ def settings():
             raise auth_failure(503, "auth_configuration", "Invalid backend Neon Auth base URL.")
         origin = f"{parsed.scheme}://{parsed.netloc}"
     issuer = os.getenv("NEON_AUTH_ISSUER", "").strip() or origin
-    audience = os.getenv("NEON_AUTH_AUDIENCE", "").strip()
+    audience = os.getenv("NEON_AUTH_AUDIENCE", "").strip() or origin
     url = os.getenv("NEON_AUTH_JWKS_URL", "").strip() or (base + "/.well-known/jwks.json" if base else "")
     if not all((issuer, audience, url)) or not url.startswith("https://"):
         raise auth_failure(503, "auth_configuration", "API authentication is not configured: set a trusted issuer, audience and HTTPS JWKS URL.")

@@ -37,16 +37,27 @@ def test_ids_are_stable_across_databases(seeded):
     with psycopg.connect(seeded) as c:
         assert one(c, "select id from organizations where slug = %s", seed.ORG_SLUG) == seed.sid("org")
         assert one(c, "select id from creators where handle = 'cara.creates'") == seed.sid("creator:cara")
+        assert one(c, "select id from creators where handle = 'niaplantbased'") == seed.sid("creator:nia")
 
 
 def test_people_and_organization(seeded):
     with psycopg.connect(seeded) as c:
-        assert one(c, "select count(*) from users") == 11
+        assert one(c, "select count(*) from users") == 16
         assert one(c, "select count(*) from users where password_hash is not null") == 0
         assert one(c, "select count(*) from org_members where status='active'") == 5
         assert one(c, "select count(*) from org_branches") == 2
-        assert one(c, "select count(*) from creators") == 4
-        assert one(c, "select count(*) from creators where verification_status='verified'") == 3
+        assert one(c, "select count(*) from creators") == 9
+        assert one(c, "select count(*) from creators where verification_status='verified'") == 5
+
+
+def test_additional_creator_profiles(seeded):
+    with psycopg.connect(seeded) as c:
+        assert one(c, "select count(*) from creators where handle in ('mayamakes', 'arjunframes', 'nishastyles')") == 3
+        assert one(
+            c, "select count(*) from creator_platforms where creator_id in "
+            "(select id from creators where handle in ('mayamakes', 'arjunframes', 'nishastyles'))"
+        ) == 5
+        assert one(c, "select count(*) from creator_rates where creator_id = %s", seed.sid("creator:maya")) == 2
 
 
 def test_roles_resolve_to_expected_permissions(seeded):
@@ -73,10 +84,22 @@ def test_outreach_and_chat_follow_the_acceptance_gate(seeded):
     with psycopg.connect(seeded) as c:
         assert one(c, "select state::text from outreach_claims where released_at is null") == "engaged"
         assert one(c, "select status::text from invitations") == "accepted"
-        assert one(c, "select count(*) from chat_thread_origins") == 1
-        assert one(c, "select count(*) from chat_messages") == 3
+        assert one(c, "select count(*) from chat_thread_origins") == 3
+        assert one(c, "select count(*) from chat_messages") == 9
         assert one(c, "select count(*) from chat_participants where is_primary_contact") == 1
         assert one(c, "select chip::text from v_outreach_chip where creator_id = %s", seed.sid("creator:cara")) == "engaged"
+
+
+def test_creator_friends_have_accepted_chat_threads(seeded):
+    with psycopg.connect(seeded) as c:
+        assert one(c, "select count(*) from creator_connections where status='accepted'") == 2
+        assert one(c, "select count(*) from collab_requests where status='accepted'") == 2
+        assert one(c, "select count(*) from chat_threads where thread_type='creator_creator'") == 2
+        assert one(c, "select count(*) from chat_thread_origins where origin_type='collab_request'") == 2
+        assert one(c, "select count(*) from chat_messages where thread_id=%s",
+                   seed.sid("thread:network:nia-kabir")) == 3
+        assert one(c, "select count(*) from chat_messages where thread_id=%s",
+                   seed.sid("thread:network:kabir-maya")) == 3
 
 
 def test_deal_is_signed_funded_and_active(seeded):

@@ -39,7 +39,8 @@ def test_auth_missing_invalid_and_expired(auth,monkeypatch):
     for claims in ({"aud":"wrong"},{"iss":"https://wrong.example"},{"exp":datetime.now(timezone.utc)-timedelta(seconds=1)},{"sub":""}):
         headers=h("riya",**{k:v for k,v in claims.items() if k!="sub"}) if "sub" not in claims else h("")
         assert http.get("/api/v1/account",headers=headers).status_code==401
-    monkeypatch.delenv("NEON_AUTH_ISSUER")
+    for name in ("NEON_AUTH_BASE_URL","NEON_AUTH_ISSUER","NEON_AUTH_AUDIENCE","NEON_AUTH_JWKS_URL"):
+        monkeypatch.delenv(name)
     assert http.get("/api/v1/account",headers=h("riya")).status_code==503
 
 

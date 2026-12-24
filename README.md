@@ -67,14 +67,14 @@ The suite also runs the design's 75 rule assertions (`docs/design/tests/rules_te
 
 **Render (API).** New Blueprint from this repo (uses `render.yaml`), or a Web Service with root directory `apps/api`, build `pip install -r requirements.txt`, start `uvicorn main:app --host 0.0.0.0 --port $PORT`. Set env vars `DATABASE_URL`, `CORS_ORIGINS` (your Pages URL, no trailing slash) and `CRON_SECRET`.
 
-**Cloudflare Pages (web).** Connect the repo. Root directory `/`, build command `npm install && npm run build:web`, output directory `apps/web/dist`. Add variable `VITE_API_URL` = your Render URL. `VITE_*` values are public, so never put secrets there.
+**Cloudflare (web).** Build with `npm install && npm run build:web` and publish `apps/web/dist`. Set `VITE_API_URL` to the Render API and `VITE_NEON_AUTH_URL` to the matching Neon Auth URL. Authentication uses Neon Managed Better Auth; `VITE_*` values are public, so never put secrets there. Email/password is available by default. Optional social providers must be enabled in Neon with your own production OAuth credentials, then listed in `VITE_AUTH_SOCIAL_PROVIDERS`.
 
 **Then open the Pages URL.** The page runs the two checks in order. The first one can take about a minute while Render wakes, and the database check may add a few seconds while Neon wakes.
 
 ## Not included yet
 
-Auth, the cron Worker, and any business logic. The cron endpoint `/internal/jobs/ping` is there so the Worker can be tested later.
+Authenticated API integration for campaigns, deals, finance, team management, and the cron Worker. Until those APIs exist, the frontend denies these modules to signed-in users rather than exposing browser-only sample state.
 
 ## Live messaging
 
-See [Messaging setup and API](docs/messaging.md). The original brand and creator inboxes connect to PostgreSQL through FastAPI with real authentication. /messages redirects to the authorized inbox. Other product pages remain demo-only.
+See [Messaging setup and API](docs/messaging.md). The brand and creator inboxes connect to PostgreSQL through FastAPI with real authentication. `/messages` redirects to the authorized inbox. Other product pages are not yet backed by authenticated APIs.

@@ -10,22 +10,31 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get("COLLABONET_TEST_CHROMIUM"),headless=True,args=["--no-sandbox","--no-zygote","--disable-dev-shm-usage","--no-proxy-server"])
     def page(who,signed=False,broken=False,fail=False,viewport=None,token_mode=None):
         c=browser.new_context(viewport=viewport or {"width":1440,"height":900})
-        state={"signed":signed,"tokens":0,"signins":0,"session_error":False,"verifier":False,"token_mode":token_mode}
+        state={"signed":signed,"verified":signed,"tokens":0,"signins":0,"verification_calls":0,"session_error":False,"verifier":False,"token_mode":token_mode}
         def intercept(route):
             url=route.request.url
             headers={"access-control-allow-origin":base,"access-control-allow-credentials":"true","access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"*"}
-            user={"id":who,"name":who,"email":who+"@example.test","emailVerified":True}
+            user={"id":who,"name":who,"email":who+"@example.test","emailVerified":state["verified"]}
             session={"id":"test","userId":who,"token":tokens[who],"expiresAt":"2099-12-31T00:00:00Z"}
             if "/sign-in/email" in url and fail:
                 route.fulfill(status=401,json={"message":"Invalid email or password"},headers=headers)
                 return
-            if "/sign-in/email" in url or "/sign-up/email" in url:state["signed"]=True;state["signins"]+=1;data={"user":user,"session":session,"token":tokens[who]}
+            if "/sign-up/email" in url:
+                state["signed"]=True;state["verified"]=False;state["signins"]+=1
+                user["emailVerified"]=False
+                data={"user":user}
+            elif "/sign-in/email" in url:state["signed"]=True;state["signins"]+=1;data={"user":user,"session":session,"token":tokens[who]}
             elif "/sign-in/social" in url:
                 state["signed"]=True;state["signins"]+=1
                 body=route.request.post_data_json
                 assert body["provider"]=="google"
                 assert body["callbackURL"]==base+"/start?next=%2Fbrand%2Finbox%2F"+tid
                 data={"url":body["callbackURL"]+"&neon_auth_session_verifier=test-only-verifier","redirect":True}
+            elif "/email-otp/verify-email" in url:
+                state["signed"]=True;state["verified"]=True;state["verification_calls"]+=1
+                data={"user":user,"session":session,"token":tokens[who]}
+            elif "/email-otp/send-verification-otp" in url:
+                state["verification_calls"]+=1;data={"success":True}
             elif "/sign-out" in url:state["signed"]=False;data={"success":True}
             elif "/get-session" in url:
                 if "neon_auth_session_verifier=test-only-verifier" in url:state["verifier"]=True
@@ -46,6 +55,11 @@ with sync_playwright() as p:
         pg=c.new_page();pg.on("pageerror",lambda e:errors.append(str(e)))
         pg.fixture=state
         return pg
+    no_demo=page("riya")
+    no_demo.goto(base+"/demo")
+    expect(no_demo.get_by_test_id("auth-01")).to_be_visible(timeout=20000)
+    expect(no_demo.get_by_text("Pick who you are")).to_have_count(0)
+    print("PASS old demo entry redirects to real sign-in")
     brand=page("riya")
     brand.goto(base+"/brand/inbox/"+tid)
     expect(brand.get_by_role("button",name="Sign in",exact=True)).to_be_visible(timeout=20000)
@@ -99,11 +113,15 @@ with sync_playwright() as p:
     first.get_by_placeholder("Email").fill("new@example.test")
     first.get_by_placeholder("Password").fill("password123")
     first.get_by_role("button",name="Create account",exact=True).click()
+    expect(first.get_by_role("heading",name="Verify your email")).to_be_visible(timeout=20000)
+    first.get_by_label("Verification code").fill("123456")
+    first.get_by_role("button",name="Verify email").click()
     expect(first.get_by_text("Set up your workspace")).to_be_visible(timeout=20000)
+    assert first.fixture["verification_calls"]==1
     first.get_by_role("textbox",name="Workspace name").fill("New creator")
     first.get_by_role("button",name="Create workspace").click()
     expect(first.get_by_test_id("inbox")).to_be_visible(timeout=20000)
-    print("PASS sign-up with new identity -> new creator workspace -> inbox")
+    print("PASS sign-up -> verify email by OTP -> new creator workspace -> inbox")
     broken=page("riya",True,True);broken.goto(base+"/brand/inbox")
     expect(broken.get_by_text("Signed in, but the API needs configuration")).to_be_visible(timeout=20000)
     expect(broken.get_by_text("Signed in",exact=True)).to_be_visible()

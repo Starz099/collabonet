@@ -1,11 +1,8 @@
 import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { useApp } from "./store.jsx";
-import Shell from "./components/Shell.jsx";
 import Landing from "./pages/Landing.jsx";
-import Start from "./pages/Start.jsx";
 import AccountPage from "./features/account/AccountPage.jsx";
-import {useAuth,DEMO_ENABLED} from "./features/account/AuthContext.jsx";
+import {useAuth} from "./features/account/AuthContext.jsx";
 import {routeDecision} from "./features/account/access.js";
 import { Gate } from "./pages/shared/Gate.jsx";
 import Deals from "./pages/shared/Deals.jsx";
@@ -34,25 +31,17 @@ const Inbox = lazy(() => import("./pages/shared/Inbox.jsx"));
 const ROLES_ALL = ["owner", "brand_manager", "branch_manager", "marketing", "viewer"];
 
 function RequirePersona({ persona }) {
-  const { session } = useApp();
   const loc = useLocation();
   const auth=useAuth();
   if(auth.status==="loading")return <p className="p-6">Checking account…</p>;
-  if(auth.status==="ready"){
-    const decision=routeDecision(auth.account,persona,loc.pathname.split("/")[2]||"");
-    if(decision==="workspace")return <Navigate to="/workspace" replace/>;
-    return <div className="p-8"><h1 className="text-xl font-semibold">{decision==="denied"?"Access denied":"This module is not connected to the live API"}</h1><p className="mt-2">Your real account cannot use sample business data.</p><Link className="mt-4 inline-block text-accent" to="/workspace">Back to your workspaces</Link></div>;
-  }
-  if (!DEMO_ENABLED||auth.identity||!["signedout","unconfigured"].includes(auth.status))return <Navigate to={"/start?next="+encodeURIComponent(loc.pathname)} replace/>;
-  if (!session) return <Navigate to="/demo" replace />;
-  if (session.persona !== persona) return <Navigate to={session.persona === "brand" ? "/brand" : "/creator"} replace />;
-  return <Shell />;
+  if(auth.status!=="ready")return <Navigate to={"/start?next="+encodeURIComponent(loc.pathname)} replace/>;
+  const decision=routeDecision(auth.account,persona,loc.pathname.split("/")[2]||"");
+  if(decision==="workspace")return <Navigate to="/workspace" replace/>;
+  return <div className="p-8"><h1 className="text-xl font-semibold">{decision==="denied"?"Access denied":"This module is not connected to the live API"}</h1><p className="mt-2">{decision==="denied"?"Your account does not have permission to access this workspace.":"This feature has no authenticated API yet, so it is unavailable to real accounts."}</p><Link className="mt-4 inline-block text-accent" to="/workspace">Back to your workspaces</Link></div>;
 }
 
 const B = ({ roles, name, children }) => <Gate persona="brand" roles={roles} name={name}>{children}</Gate>;
 const C = ({ min, name, creatorOnly, children }) => <Gate persona="creator" min={min} creatorOnly={creatorOnly} name={name}>{children}</Gate>;
-
-function DemoEntry(){const auth=useAuth();if(auth.status==="loading")return <p>Checking account…</p>;return DEMO_ENABLED&&!auth.identity&&["signedout","unconfigured"].includes(auth.status)?<Start/>:<Navigate to="/start" replace/>;}
 
 export default function App() {
   return (
@@ -60,7 +49,7 @@ export default function App() {
       <Route path="/" element={<Landing />} />
       <Route path="/start" element={<AccountPage />} />
       <Route path="/workspace" element={<AccountPage workspace />} />
-      <Route path="/demo" element={<DemoEntry />} />
+      <Route path="/demo" element={<Navigate to="/start" replace />} />
       <Route path="/messages/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox /></Suspense>} />
       <Route path="/brand/inbox/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="brand" /></Suspense>} />
       <Route path="/creator/inbox/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="creator" /></Suspense>} />
