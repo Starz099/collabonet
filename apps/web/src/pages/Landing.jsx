@@ -5,6 +5,7 @@ import { BorderBeam } from "../components/magicui/border-beam.jsx";
 import { NumberTicker } from "../components/magicui/number-ticker.jsx";
 import { ShimmerButton } from "../components/magicui/shimmer-button.jsx";
 import { STAGES } from "../lib/deal.js";
+import {demoMode} from "../auth.js";
 
 const STEPS = [
   ["Engage", "Invite or apply. Chat opens only after the other side says yes."],
@@ -24,7 +25,7 @@ export default function Landing() {
         <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           <span className="grid size-7 place-items-center rounded-lg bg-ink text-[13px] text-white">C</span>CollaboNet
         </span>
-        <button onClick={enter} className="draw text-sm text-muted hover:text-ink">Sign in</button>
+        <button onClick={enter} className="draw text-sm text-muted hover:text-ink">{demoMode?"Open demo":"Sign in"}</button>
       </header>
 
       <section className="relative mx-auto grid min-h-[calc(100vh-4rem)] max-w-6xl items-center gap-12 px-6 pb-16 lg:grid-cols-[1.05fr_1fr]">
@@ -39,8 +40,8 @@ export default function Landing() {
           </BlurFade>
           <BlurFade delay={0.28}>
             <div className="mt-8 flex flex-wrap items-center gap-4">
-              <ShimmerButton onClick={enter}>Sign in <ArrowRight size={16} /></ShimmerButton>
-              <Link to="/start" className="draw text-sm font-medium">Create an account</Link>
+              <ShimmerButton onClick={enter}>{demoMode?"Open demo workspace":"Sign in"} <ArrowRight size={16} /></ShimmerButton>
+              {!demoMode&&<Link to="/start" className="draw text-sm font-medium">Create an account</Link>}
             </div>
           </BlurFade>
           <BlurFade delay={0.36}>

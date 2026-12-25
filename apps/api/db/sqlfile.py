@@ -17,8 +17,8 @@ def strip_psql_meta(sql: str) -> str:
 
 def schema_files(schema_dir: Path = DEFAULT_SCHEMA_DIR) -> list[tuple[str, str]]:
     """(file name, sql) in the order install.sql includes them. install.sql stays the single source of truth."""
-    install = (schema_dir / "install.sql").read_text()
+    install = (schema_dir / "install.sql").read_text(encoding="utf-8")
     names = _INCLUDE.findall(install)
     if not names:
         raise RuntimeError(f"No \\ir lines found in {schema_dir / 'install.sql'}")
-    return [(n, strip_psql_meta((schema_dir / n).read_text())) for n in names]
+    return [(n, strip_psql_meta((schema_dir / n).read_text(encoding="utf-8"))) for n in names]

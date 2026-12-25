@@ -3,12 +3,13 @@ import { NavLink, Outlet, useLocation, useNavigate, Link } from "react-router-do
 import * as Icons from "lucide-react";
 import { Lock, LogOut, Menu, RotateCcw, ChevronsUpDown } from "lucide-react";
 import { useApp } from "../store.jsx";
+import {demoMode} from "../auth.js";
 import { navFor } from "../lib/perms.js";
 import { MANAGER_PEOPLE, ORG, PEOPLE_LIST, ROLE_LABEL, creatorById, CREATOR_ME } from "../lib/data.js";
 import { Avatar, Chip, Select, Toast } from "./ui.jsx";
 import { cn } from "../lib/cn.js";
 
-const homeFor = (k) => (k === "creator" || k.startsWith("manager") ? "/creator" : "/brand");
+const homeFor = (k) => (k === "creator" || k.startsWith("manager") ? "/creator/dashboard" : "/brand/dashboard");
 
 export function RoleSwitcher() {
   const { session, signIn } = useApp();
@@ -37,7 +38,7 @@ export default function Shell() {
   const { state, session, signOut, reset, branchView, setBranchView, actor } = useApp();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
-  const nav = navFor(state, session);
+  const nav = navFor(state, session).filter(n=>!demoMode||n.label!=="Inbox");
   const inbox = /\/inbox(\/|$)/.test(loc.pathname);
   const isBrand = session.persona === "brand";
   const p = session.person;

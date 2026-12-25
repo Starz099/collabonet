@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {safeReturn,inboxSides,routeDecision} from '../src/features/account/access.js';
+import {navFor} from '../src/lib/perms.js';
 
 test('OAuth callback returns to requested inbox; rejects external or malformed URLs',()=>{
   for(const path of ['/brand/inbox','/creator/inbox/abc','/messages/abc'])assert.equal(safeReturn(path),path);
@@ -16,4 +17,8 @@ test('server-assigned role gates inboxes and deep links',()=>{
   assert.equal(routeDecision(finance,'brand','team'),'denied');
   assert.equal(routeDecision(finance,'brand','approvals'),'unavailable');
   assert.deepEqual(inboxSides(null),[]);
+});
+test('brand and creator navigation expose a dashboard destination',()=>{
+  assert.equal(navFor({}, {persona:'brand',person:{role:'owner'}})[0].label,'Dashboard');
+  assert.equal(navFor({}, {persona:'creator',isManager:false})[0].to,'/creator/dashboard');
 });

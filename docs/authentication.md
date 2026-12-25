@@ -2,11 +2,15 @@
 
 ## Client configuration
 
-The frontend always uses Neon Managed Better Auth when
-`VITE_NEON_AUTH_URL` is configured. There is no demo-auth bypass. Without that
-URL, sign-in is unavailable and the account page reports the missing setting.
-All `/api/v1` routes require a verified Neon JWT; workspace permissions are
-derived from the server-side account and role tables.
+The frontend uses Neon Managed Better Auth when `VITE_NEON_AUTH_URL` is
+configured. For local UI work only, `VITE_DEMO_MODE=true` enables a demo
+workspace picker in the Vite development server, with sample company and creator
+roles. The bypass is compiled out of production builds. Demo mode does not
+disable API authentication: all `/api/v1` routes still require a verified Neon
+JWT, and live messaging is unavailable to demo identities. Without either a
+configured Neon Auth URL or local demo mode, the account page reports that
+sign-in is not configured. Workspace permissions for real accounts are derived
+from the server-side account and role tables.
 
 ## Why a signed-in user could not reach the inbox
 

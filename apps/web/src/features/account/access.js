@@ -14,7 +14,8 @@ export function routeDecision(account, side, path){
   };
   const needed=policies[side]?.[path];
   if(!needed||!account.workspaces?.some(w=>w.side===side&&w.permissions.some(g=>needed.includes(g.permission_key))))return "denied";
-  // All other business modules currently operate on demo data. Never present
+  if ((side==="brand" && path==="discover") || (side==="creator" && path==="profile")) return "allowed";
+  // Other business screens currently operate on demo data. Never present
   // those client-side reducers as authenticated, server-enforced functionality.
   return "unavailable";
 }

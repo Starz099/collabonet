@@ -3,8 +3,8 @@
 Monorepo. Docs and database design are in `docs/`.
 
 ```
-apps/api    FastAPI backend (Render)         smoke-test endpoints only
-apps/web    React + Vite frontend (Cloudflare Pages)   one page that calls the API checks
+apps/api    FastAPI backend (Render)
+apps/web    React + Vite frontend (Cloudflare Pages)
 docs/       source Notion doc, Postgres schema (docs/design/sql), hosting context
 render.yaml Render blueprint for the API
 .env        local secrets (gitignored). .env.example is the template
@@ -24,6 +24,7 @@ npm run dev:web        # http://localhost:5173
 ```
 
 Fill `DATABASE_URL` in `.env` with your Neon **pooled** connection string first.
+For local feature work, set `VITE_DEMO_MODE=true` in `.env` (or `.env.local`) to open a demo workspace without Neon sign-in. Choose a company or creator role on `/start`; the dashboard is at `/brand/dashboard` or `/creator/dashboard`, and role switching is available in the workspace sidebar. This bypass is enabled only by the Vite development server. Live messaging and protected API routes still require real authentication.
 
 ## API endpoints
 
@@ -32,6 +33,9 @@ Fill `DATABASE_URL` in `.env` with your Neon **pooled** connection string first.
 | `GET /health` | Service is awake (no database) |
 | `GET /health/db` | Neon connection, Postgres version, whether the schema is installed (`public_tables`, `schema_installed`) |
 | `POST /internal/jobs/ping` | Cron handshake, needs header `X-Cron-Secret` |
+
+The authenticated workspace APIs are available under `/api/v1`. API requests and
+workflow prerequisites are documented in [Workspace APIs](docs/workspace-api.md).
 
 ## Database: migrate, seed, test
 
@@ -48,7 +52,7 @@ cd apps/api
 - Migration `0001` is the design schema (`docs/design/sql/install.sql`, files in order). `0002+` are `apps/api/db/migrations/NNNN_name.sql`. Applied migrations are checksummed; change the schema with a new file, never by editing an old one.
 - **First migration (`0001`).** On an empty database `up` installs the whole design schema: 111 tables, 11 views, 87 enum types, 66 triggers, plus the permission catalog, system roles and state machines. On a database where you already ran `psql -f install.sql` (production and the test branch were set up this way), `up` stops with "Tables already exist". Run `python -m db.migrate baseline` once to record `0001` as applied without re-running it, then `up` applies the rest. `baseline` does not check the schema, so confirm the table count first. Do not seed production.
 - The shell wins over `.env`: an already exported `DATABASE_URL_DIRECT` overrides the file. If the printed `database:` host is not the one you expect, run `env -u DATABASE_URL_DIRECT ...`.
-- Reference data (permissions, roles, state machines, genres) comes with the migrations. `db.seed` adds demo data: Lumen Beverages (2 branches, 5 members), 4 creators plus a manager, a brief, 2 events, an accepted invitation, chat, and a signed, funded deal with an approved release. It refuses to run when `APP_ENV=production` unless given `--production-ok`. Demo users have no password.
+- Reference data (permissions, roles, state machines, genres) comes with the migrations. `db.seed` adds demo data: Lumen Beverages (2 branches, all 6 company roles), Cara Sharma (creator, all 3 manager presets), other creators, briefs, events, accepted invitations, chat, and a signed, funded deal with an approved release. It refuses to run when `APP_ENV=production` unless given `--production-ok`. Seed identities have no password or Neon Auth login.
 
 **Test branch.** Create a branch of your Neon project (for example `test`), copy its connection string into `.env` as `TEST_DATABASE_URL`, then:
 
@@ -56,7 +60,7 @@ cd apps/api
 cd apps/api
 .venv/bin/python -m db.migrate --test up   # schema on the test branch
 .venv/bin/python -m db.seed --test         # demo data on the test branch
-.venv/bin/python -m pytest                 # 43 tests
+.venv/bin/python -m pytest
 ```
 
 The tests create and drop their own temporary databases on that branch, so the seeded data in its main database stays. Both the tests and `--test` refuse a `TEST_DATABASE_URL` on the same Neon endpoint as `DATABASE_URL`, so production is never touched. Without `TEST_DATABASE_URL` the database tests skip. A local Postgres also works: `docker run -d -e POSTGRES_PASSWORD=pw -p 55432:5432 postgres:18-alpine` and `TEST_DATABASE_URL=postgresql://postgres:pw@localhost:55432/postgres`.
@@ -71,10 +75,10 @@ The suite also runs the design's 75 rule assertions (`docs/design/tests/rules_te
 
 **Then open the Pages URL.** The page runs the two checks in order. The first one can take about a minute while Render wakes, and the database check may add a few seconds while Neon wakes.
 
-## Not included yet
+## Live workspaces
 
-Authenticated API integration for campaigns, deals, finance, team management, and the cron Worker. Until those APIs exist, the frontend denies these modules to signed-in users rather than exposing browser-only sample state.
-
-## Live messaging
-
-See [Messaging setup and API](docs/messaging.md). The brand and creator inboxes connect to PostgreSQL through FastAPI with real authentication. `/messages` redirects to the authorized inbox. Other product pages are not yet backed by authenticated APIs.
+Signed-in accounts can open their inbox, search creators as a brand, or edit a
+creator media kit from `/workspace`. The outreach, invitation, contract, and
+deliverable workflows can also be called through the API. See [Messaging setup
+and API](docs/messaging.md) for the inbox and [Workspace APIs](docs/workspace-api.md)
+for the remaining endpoints.
