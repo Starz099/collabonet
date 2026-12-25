@@ -39,7 +39,7 @@ INSERT INTO users(id,email,full_name,status) VALUES
  (pg_temp.put('u_mgr',  gen_random_uuid()),'mgr@x.test','Max Manager','active'),
  (pg_temp.put('u_staff',gen_random_uuid()),'staff@collabonet.test','Panel Staff','active');
 
-INSERT INTO organizations(id,name,slug,created_by_user_id) VALUES (pg_temp.put('org',gen_random_uuid()),'Brand X','brand-x',pg_temp.id('u_owner'));
+INSERT INTO organizations(id,name,slug,created_by_user_id,owner_user_id) VALUES (pg_temp.put('org',gen_random_uuid()),'Brand X','brand-x',pg_temp.id('u_owner'),pg_temp.id('u_owner'));
 INSERT INTO org_settings(org_id) VALUES (pg_temp.id('org'));
 INSERT INTO org_branches(id,org_id,name) VALUES (pg_temp.put('b_mum',gen_random_uuid()),pg_temp.id('org'),'Mumbai'),(pg_temp.put('b_del',gen_random_uuid()),pg_temp.id('org'),'Delhi');
 INSERT INTO org_members(id,org_id,user_id,status,joined_at) VALUES
@@ -48,10 +48,16 @@ INSERT INTO org_members(id,org_id,user_id,status,joined_at) VALUES
  (pg_temp.put('m_aman', gen_random_uuid()),pg_temp.id('org'),pg_temp.id('u_aman'),'active',now()),
  (pg_temp.put('m_fin',  gen_random_uuid()),pg_temp.id('org'),pg_temp.id('u_fin'),'active',now()),
  (pg_temp.put('m_bm',   gen_random_uuid()),pg_temp.id('org'),pg_temp.id('u_bm'),'active',now());
+INSERT INTO org_roles(id,org_id,name,scope_rule) VALUES
+ (pg_temp.put('r_marketing',gen_random_uuid()),pg_temp.id('org'),'Marketing','branch_only'),
+ (pg_temp.put('r_finance',gen_random_uuid()),pg_temp.id('org'),'Finance','either'),
+ (pg_temp.put('r_brand_manager',gen_random_uuid()),pg_temp.id('org'),'Brand Manager','organization_only');
+INSERT INTO org_role_permissions(role_id,permission_id,scope,limit_kind)
+ SELECT pg_temp.id('r_marketing'),id,'own','release' FROM permissions WHERE key='brand.payments.release';
 INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id)
- SELECT pg_temp.id('org'), pg_temp.id(x.m), r.id, CASE WHEN x.b IS NULL THEN NULL ELSE pg_temp.id(x.b) END
-   FROM (VALUES ('m_owner','owner',NULL),('m_riya','marketing','b_mum'),('m_aman','marketing','b_del'),('m_fin','finance',NULL),('m_bm','brand_manager',NULL)) x(m,k,b)
-   JOIN org_roles r ON r.system_key = x.k;
+ SELECT pg_temp.id('org'), pg_temp.id(x.m), pg_temp.id(x.r), CASE WHEN x.b IS NULL THEN NULL ELSE pg_temp.id(x.b) END
+   FROM (VALUES ('m_riya','r_marketing','b_mum'),('m_aman','r_marketing','b_del'),
+                ('m_fin','r_finance',NULL),('m_bm','r_brand_manager',NULL)) x(m,r,b);
 -- authority: Owner unlimited + flags, Riya small release limit, Finance big limit
 INSERT INTO org_member_authority(member_id,org_id,is_authorized_signatory,is_funder,approval_limit,signing_limit,release_limit,spend_limit) VALUES
  (pg_temp.id('m_owner'),pg_temp.id('org'),true,true,NULL,NULL,NULL,NULL),
@@ -68,25 +74,28 @@ UPDATE creator_payout_accounts SET created_at = now() - interval '3 days', usabl
 
 -- ---------- RBAC rules ---------------------------------------------------
 SELECT pg_temp.expect_fail('Marketing role cannot be org-wide (branch_only role without branch)',
-  format($q$INSERT INTO org_member_roles(org_id,member_id,role_id) SELECT %L,%L,id FROM org_roles WHERE system_key='marketing'$q$, pg_temp.id('org'), pg_temp.id('m_fin')));
-SELECT pg_temp.expect_fail('Owner role cannot be tied to a branch',
-  format($q$INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id) SELECT %L,%L,id,%L FROM org_roles WHERE system_key='owner'$q$, pg_temp.id('org'), pg_temp.id('m_fin'), pg_temp.id('b_mum')));
-SELECT pg_temp.expect_fail('Last Owner cannot be removed (checked at commit)',
-  format($q$DO $x$ BEGIN UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%L; SET CONSTRAINTS ALL IMMEDIATE; END $x$$q$, pg_temp.id('m_owner')));
+  format($q$INSERT INTO org_member_roles(org_id,member_id,role_id) VALUES (%L,%L,%L)$q$, pg_temp.id('org'), pg_temp.id('m_fin'), pg_temp.id('r_marketing')));
+SELECT pg_temp.expect_fail('The owner membership cannot be suspended',
+  format($q$UPDATE org_members SET status='suspended',suspended_at=now() WHERE id=%L$q$, pg_temp.id('m_owner')));
+SELECT pg_temp.expect_fail('The owner membership cannot be removed (checked at commit)',
+  format($q$DO $x$ BEGIN UPDATE org_members SET status='removed',removed_at=now() WHERE id=%L; SET CONSTRAINTS ALL IMMEDIATE; END $x$$q$, pg_temp.id('m_owner')));
 SET CONSTRAINTS ALL DEFERRED;
+INSERT INTO creator_roles(id,creator_id,name) VALUES (pg_temp.put('r_operator',gen_random_uuid()),pg_temp.id('cr'),'Operator');
+INSERT INTO creator_role_permissions(role_id,permission_id)
+ SELECT pg_temp.id('r_operator'),id FROM permissions WHERE key='creator.deliverables.submit';
 SELECT pg_temp.expect_fail('Creator-only permission cannot be put in a manager role',
-  $q$INSERT INTO creator_role_permissions(role_id,permission_id) SELECT r.id,p.id FROM creator_roles r, permissions p WHERE r.system_key='operator' AND p.key='creator.payout.change'$q$);
+  $q$INSERT INTO creator_role_permissions(role_id,permission_id) SELECT r.id,p.id FROM creator_roles r, permissions p WHERE r.name='Operator' AND p.key='creator.payout.change'$q$);
 SELECT pg_temp.expect_fail('Brand permission cannot be put in a creator role',
-  $q$INSERT INTO creator_role_permissions(role_id,permission_id) SELECT r.id,p.id FROM creator_roles r, permissions p WHERE r.system_key='operator' AND p.key='brand.contracts.sign'$q$);
+  $q$INSERT INTO creator_role_permissions(role_id,permission_id) SELECT r.id,p.id FROM creator_roles r, permissions p WHERE r.name='Operator' AND p.key='brand.contracts.sign'$q$);
 SELECT pg_temp.expect_fail('Creator cannot be their own manager',
   format($q$INSERT INTO creator_managers(creator_id,manager_user_id,invited_email,status,role_id,invited_by_user_id,accepted_at,verified_at)
-     SELECT %L,%L,'x@x.test','active',id,%L,now(),now() FROM creator_roles WHERE system_key='operator'$q$, pg_temp.id('cr'), pg_temp.id('u_cr'), pg_temp.id('u_cr')));
-INSERT INTO creator_managers(id,creator_id,manager_user_id,invited_email,status,role_id,preset,invited_by_user_id,accepted_at,verified_at,delegated_signing_enabled,delegated_signing_cap,delegated_signing_currency)
-  SELECT pg_temp.put('mgr',gen_random_uuid()),pg_temp.id('cr'),pg_temp.id('u_mgr'),'mgr@x.test','active',id,'operator',pg_temp.id('u_cr'),now(),now(),false,NULL,NULL
-    FROM creator_roles WHERE system_key='operator';
+     SELECT %L,%L,'x@x.test','active',id,%L,now(),now() FROM creator_roles WHERE name='Operator'$q$, pg_temp.id('cr'), pg_temp.id('u_cr'), pg_temp.id('u_cr')));
+INSERT INTO creator_managers(id,creator_id,manager_user_id,invited_email,status,role_id,invited_by_user_id,accepted_at,verified_at,delegated_signing_enabled,delegated_signing_cap,delegated_signing_currency)
+  SELECT pg_temp.put('mgr',gen_random_uuid()),pg_temp.id('cr'),pg_temp.id('u_mgr'),'mgr@x.test','active',id,pg_temp.id('u_cr'),now(),now(),false,NULL,NULL
+    FROM creator_roles WHERE name='Operator';
 SELECT pg_temp.expect_fail('Delegated signing needs a cap',
   format($q$UPDATE creator_managers SET delegated_signing_enabled=true WHERE id=%L$q$, pg_temp.id('mgr')));
-SELECT pg_temp.expect_ok('Operator preset includes deliverables.submit but not payout.change',
+SELECT pg_temp.expect_ok('Operator role includes deliverables.submit but not payout.change',
   (SELECT count(*) FROM v_creator_manager_permissions WHERE manager_id=pg_temp.id('mgr') AND permission_key='creator.deliverables.submit')=1
   AND (SELECT count(*) FROM v_creator_manager_permissions WHERE manager_id=pg_temp.id('mgr') AND permission_key='creator.payout.change')=0);
 SELECT pg_temp.expect_ok('Marketing release limit comes from the role grant (limit_kind release)',

@@ -1,6 +1,6 @@
 // Role- and branch-scoped views of the data, plus the "needs your action" lists for Home.
 import { creatorById, TODAY } from "./data.js";
-import { canDecideApproval, canSeeDeal, brandMay, creatorCan } from "./perms.js";
+import { canDecideApproval, canSeeDeal, brandMay, creatorCan, canAny } from "./perms.js";
 import { brandSigned, latest, nextAction, releaseFor } from "./deal.js";
 
 export const inBranch = (session, branch) => !session.branch || session.branch === "All branches" || session.branch === branch;
@@ -17,9 +17,8 @@ export function brandScope(state, session) {
 }
 const canSeeApproval = (session, a) => {
   const p = session.person;
-  if (["owner", "brand_manager"].includes(p.role)) return true;
-  if (p.role === "finance") return a.type === "release";
-  if (p.role === "branch_manager") return a.branch === p.branch || a.requesterId === p.id;
+  if (canAny(session, ["org.approvals.brief_publish.decide", "org.approvals.event_publish.decide",
+                      "org.approvals.contract_send.decide", "org.approvals.release.decide"])) return true;
   return a.requesterId === p.id || a.ownerId === p.id;
 };
 
@@ -31,16 +30,16 @@ export function brandTasks(state, session) {
   if (can("handleApplications")) {
     sc.briefs.forEach((b) => {
       const n = state.applications.filter((x) => x.briefId === b.id && x.status === "applied").length;
-      if (n && (p.role !== "marketing" || b.ownerId === p.id)) out.push({ tone: "info", label: `${n} application${n > 1 ? "s" : ""} to review`, sub: b.title, to: `/brand/briefs/${b.id}` });
+      if (n) out.push({ tone: "info", label: `${n} application${n > 1 ? "s" : ""} to review`, sub: b.title, to: `/brand/briefs/${b.id}` });
     });
     sc.events.forEach((e) => {
       const n = e.attendees.filter((x) => x.status === "pending").length;
-      if (n && (p.role !== "marketing" || e.ownerId === p.id)) out.push({ tone: "info", label: `${n} walk-in request${n > 1 ? "s" : ""} to approve`, sub: e.title, to: `/brand/events/${e.id}` });
+      if (n) out.push({ tone: "info", label: `${n} walk-in request${n > 1 ? "s" : ""} to approve`, sub: e.title, to: `/brand/events/${e.id}` });
     });
   }
   state.approvals.filter((a) => canDecideApproval(state, session, a) && inBranch(session, a.branch || "")).forEach((a) => out.push({ tone: "warn", label: a.title, sub: "Waiting for your approval", to: "/brand/approvals" }));
   sc.deals.forEach((d) => {
-    const mine = p.role !== "marketing" || d.ownerId === p.id;
+    const mine = true;
     if (d.status === "pending_funding" && p.flags.funder) out.push({ tone: "warn", label: "Needs funding", sub: `${d.title}, ${creatorById(d.creatorId).name}`, to: `/brand/deals/${d.id}` });
     if (d.status === "signing" && p.flags.signatory && !brandSigned(d)) out.push({ tone: "warn", label: "Waiting for your signature", sub: d.title, to: `/brand/deals/${d.id}` });
     if (!mine) return;
@@ -52,7 +51,7 @@ export function brandTasks(state, session) {
     if (["draft", "negotiating"].includes(d.status) && d.contract.turn === "brand" && !d.contract.pendingApproval && can("draftContract")) out.push({ tone: "info", label: d.status === "draft" ? "Finish the contract draft" : "Creator countered", sub: d.title, to: `/brand/deals/${d.id}` });
     if (d.status === "completed" && !d.reviews.brand && !d.reviews.revealed && can("writeReview")) out.push({ tone: "info", label: "Write your review", sub: d.title, to: `/brand/deals/${d.id}` });
   });
-  Object.entries(state.claims).forEach(([cid, c]) => c.needsReassign && ["owner", "brand_manager"].includes(p.role) && out.push({ tone: "warn", label: "Engagement needs a new owner", sub: creatorById(cid).name, to: "/brand/roster" }));
+  Object.entries(state.claims).forEach(([cid, c]) => c.needsReassign && canAny(session, ["org.outreach.owner.reassign"]) && out.push({ tone: "warn", label: "Engagement needs a new owner", sub: creatorById(cid).name, to: "/brand/roster" }));
   return out;
 }
 

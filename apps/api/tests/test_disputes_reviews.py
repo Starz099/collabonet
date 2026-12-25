@@ -180,7 +180,7 @@ def test_marketing_request_is_confirmed_in_the_approvals_queue_then_split_by_the
     olivia = queued("olivia")
     assert olivia["type"] == "other" and olivia["subject_type"] == "dispute" and olivia["can_decide"] is True
     assert olivia["subject_title"] == "Morning Workout Hydration: Rohan" and olivia["deal_id"] == str(ROHAN)
-    assert float(olivia["amount"]) == 12000 and olivia["required_role_keys"] == ["owner", "brand_manager"]
+    assert float(olivia["amount"]) == 12000 and olivia["required_permission"] == "org.disputes.dispute.raise"
     assert queued("bela")["can_decide"] is True and queued("branch-manager")["can_decide"] is False
     assert queued("fiona") is None
     demo("GET", ORG + "/approvals", "riya", 404)
@@ -293,7 +293,7 @@ def test_branch_limit_reject_to_panel_and_demo_panel_decision(demo, monkeypatch)
 
     execute(demo, "UPDATE org_member_authority SET approval_limit=10000 WHERE member_id=%s", sid("member:branch-manager"))
     over = answer(demo, ROHAN, dispute, "branch-manager", "accept", 409)
-    assert detail(over) == "This amount is above the Branch Manager's limit. A Brand Manager or Owner answers."
+    assert detail(over) == "This amount is above your approval limit. Someone with approval authority must answer."
     execute(demo, "UPDATE org_member_authority SET approval_limit=30000 WHERE member_id=%s", sid("member:branch-manager"))
     assert answer(demo, ROHAN, dispute, "branch-manager", "accept")["responses"]["brand"] == "accept"
     rejected = answer(demo, ROHAN, dispute, "rohan", "reject")

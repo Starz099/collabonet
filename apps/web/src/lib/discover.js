@@ -2,6 +2,7 @@
 // Spec: "Final Filter Specification and Page Design". The data model covers the full catalogue.
 // A filter is exposed only when its phase is live and enough creators have the data (section 11).
 import { TODAY, day } from "./data.js";
+import { can } from "./perms.js";
 
 export const LIVE_PHASE = 4; // P1 core, P2 performance and commercial, P3 trust, P4 intelligent
 export const MIN_COVERAGE = 0.3; // hide a filter below this share of creators
@@ -199,7 +200,7 @@ export const FILTERS = [
 export const FILTER_BY_ID = Object.fromEntries(FILTERS.map((f) => [f.id, f]));
 
 // Preset helper: some presets use filters (eventCaps, formats) that exist in the catalogue.
-export const lockedFor = (def, person) => (def.needs === "rates" && person.role === "viewer" ? "This filter needs permission to see creator rates." : "");
+export const lockedFor = (def, person) => (def.needs === "rates" && !can(person, "org.discover.mediakit.view_rates") ? "This filter needs permission to see creator rates." : "");
 
 export function optionsOf(def, creators) {
   if (def.options === "cities") return [...new Set(creators.map((c) => c.city))].sort();

@@ -295,7 +295,7 @@ test("a claim waiting for reassignment shows as unassigned", () => {
 
 test("team members carry their first custom role, and pending invites become invited rows", () => {
   const m = A.member({ member_id: "m7", name: "Sam", role_key: "viewer", branch: "Delhi", status: "active", custom_roles: [{ id: "cr1", name: "Social Lead" }] });
-  assert.deepEqual(m, { id: "m7", name: "Sam", role: "viewer", branch: "Delhi", customRole: "Social Lead", customRoleId: "cr1", status: "active" });
+  assert.deepEqual(m, { id: "m7", name: "Sam", role: "viewer", roles: [{ id: "cr1", name: "Social Lead" }], branch: "Delhi", customRole: "Social Lead", customRoleId: "cr1", status: "active", isOwner: false });
   const plain = A.member({ member_id: "m8", name: "Olivia", role_key: "owner", branch: null, home_branch: "Mumbai" });
   assert.equal(plain.customRole, null);
   assert.equal(plain.customRoleId, null);

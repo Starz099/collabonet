@@ -4,7 +4,9 @@ export const platforms = ["instagram", "youtube", "tiktok", "x", "linkedin", "fa
 export function eligibleWorkspaces(account, side, permission) {
   const unique = new Map();
   for (const workspace of account?.workspaces ?? []) {
-    if (workspace.side !== side || !workspace.permissions.some(grant => grant.permission_key === permission)) continue;
+    const allowed = workspace.effective?.some(grant => grant.key === permission)
+      || workspace.permissions?.some(grant => grant.permission_key === permission);
+    if (workspace.side !== side || !allowed) continue;
     if (!unique.has(workspace.id) || workspace.role_key === "creator") unique.set(workspace.id, workspace);
   }
   return [...unique.values()];

@@ -29,8 +29,8 @@ PERSONAS = {
     "cara": ("creator", {"deals": "Summer Cooler Reel deal", "team": "Max Manager", "calendar": "Shoot story set", "profile": "cara.creates"}),
     "farhan": ("creator", {"deals": "Delhi Street Food Series: Farhan", "find-work": "Winter Citrus Launch"}),
     "arjun": ("creator", {"invites": "Delhi Street Food Series"}),
-    "max": ("creator", {"deals": "Summer Cooler Reel deal"}),
-    "scheduler": ("creator", {}),
+    "max": ("brand", {}),  # first workspace is the Talent Desk agency; the creator manager workspace is a switch away
+    "scheduler": ("brand", {}),  # also a Talent Desk coordinator; Cara's manager role is in the switcher
     "nia": ("creator", {"network": "Kabir Mehta"}),
     # Disputes, reviews and team administration (seed_disputes.py, seed_team.py, seed_creator_admin.py)
     "bela": ("brand", {"team": "kiran@lumen.example", "roster": "Vikram Sen"}),

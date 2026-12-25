@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAuth } from "./features/account/AuthContext.jsx";
 import { loadBrand, loadCreator } from "./features/workspace/load.js";
 import { HANDLERS, unavailableText } from "./features/workspace/actions.js";
-import { CREATORS, ORG, ROLE_LABEL, creatorById, setRegistries } from "./lib/data.js";
+import { CREATORS, ORG, creatorById, setRegistries } from "./lib/data.js";
 import { PROFILES } from "./lib/discover.js";
 import { authorize } from "./lib/perms.js";
 import { fundedAmount } from "./lib/deal.js";
@@ -24,12 +24,12 @@ export const useApp = () => useContext(Ctx);
 export function buildActor(state, session) {
   if (session.persona === "brand") {
     const p = session.person;
-    return { persona: "brand", id: p.id, name: p.name, role: p.role, roleLabel: ROLE_LABEL[p.role], branch: p.branch, flags: p.flags, limits: p.limits, onBehalfOf: ORG.name };
+    return { persona: "brand", id: p.id, name: p.name, role: p.role, roleLabel: p.roleLabel || p.role, branch: p.branch, flags: p.flags, limits: p.limits, onBehalfOf: ORG.name };
   }
   const cr = creatorById(session.creatorId);
   if (!session.isManager) return { persona: "creator", id: session.creatorId, creatorId: session.creatorId, name: cr.name, roleLabel: "Creator", isManager: false };
-  const preset = state.creatorSettings.managers.find((x) => x.key === session.key)?.preset;
-  return { persona: "creator", id: session.key, creatorId: session.creatorId, key: session.key, name: session.person.name, roleLabel: `Manager (${preset || "manager"})`, isManager: true, onBehalfOf: cr.name };
+  return { persona: "creator", id: session.key, creatorId: session.creatorId, key: session.key, name: session.person.name,
+           roleLabel: session.workspace?.role || "Manager", isManager: true, onBehalfOf: cr.name };
 }
 
 const readPicks = () => { try { return JSON.parse(localStorage.getItem(PICK_KEY) || "{}"); } catch { return {}; } };
@@ -82,7 +82,7 @@ export function AppProvider({ children }) {
   const session = useMemo(() => {
     if (!ready) return null;
     if (workspace.side === "brand") {
-      const person = data.self;
+      const person = data.self ? { ...data.self, effective: workspace.effective || [] } : null;
       if (!person) return null;
       return { key: person.id, persona: "brand", orgId: workspace.id, person, isManager: false, branch: person.scope === "branch" ? person.branch : branchView, workspace };
     }

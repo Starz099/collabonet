@@ -3,7 +3,8 @@ import { Lock, Timer } from "lucide-react";
 import { useApp } from "../store.jsx";
 import { outreachChip, canSendOutreach, cooldownBlocks, fmtLong } from "../lib/outreach.js";
 import { brandScope } from "../lib/scope.js";
-import { ORG, PEOPLE_LIST, TODAY, creatorById } from "../lib/data.js";
+import { canAny } from "../lib/perms.js";
+import { ORG, TODAY, creatorById } from "../lib/data.js";
 import { Button, Chip, Field, Modal, Select, Textarea } from "./ui.jsx";
 
 const toneOf = { ok: "ok", warn: "warn", info: "info", muted: "muted" };
@@ -20,7 +21,7 @@ export function BlockedActions({ creatorId, onDone, initialMode = "ask" }) {
   const [briefId, setBriefId] = useState("");
   const [to, setTo] = useState("");
   const briefs = brandScope(state, session).briefs.filter((b) => b.status === "open");
-  const canForce = ["owner", "brand_manager"].includes(p.role);
+  const canForce = canAny(session, ["org.outreach.owner.reassign"]);
   const unassigned = chip.kind === "unassigned";
 
   if (chip.kind === "cooldown") return <p className="text-sm text-muted">{chip.label}. {chip.note}</p>;
@@ -54,7 +55,7 @@ export function BlockedActions({ creatorId, onDone, initialMode = "ask" }) {
         <div className="border-t border-line pt-3">
           <p className="mb-1.5 text-xs font-medium text-muted">Manager override (logged)</p>
           <div className="flex gap-2">
-            <Select value={to} onChange={(e) => setTo(e.target.value)} className="h-8 text-[13px]"><option value="">Reassign to...</option>{PEOPLE_LIST.filter((x) => ["marketing", "branch_manager", "brand_manager"].includes(x.role) && x.id !== chip.claim.ownerId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
+            <Select value={to} onChange={(e) => setTo(e.target.value)} className="h-8 text-[13px]"><option value="">Reassign to...</option>{state.members.filter((x) => x.status === "active" && x.id !== chip.claim.ownerId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
             <Button size="sm" variant="secondary" disabled={!to} onClick={() => { act("FORCE_REASSIGN", { creatorId, toPersonId: to }); onDone?.(); }}>Reassign</Button>
           </div>
         </div>
@@ -76,7 +77,7 @@ export function InviteModal({ creatorId, onClose, presetKind, presetRef }) {
 
   const sc = brandScope(state, session);
   const briefs = sc.briefs.filter((b) => b.status === "open");
-  const events = sc.events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (p.role !== "marketing" || e.ownerId === p.id));
+  const events = sc.events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (canAny(session, ["org.events.event.publish", "org.events.invitees.edit"]) || e.ownerId === p.id));
   const [target, setTarget] = useState("");
   const [message, setMessage] = useState("");
   useEffect(() => { setTarget(presetRef ? `${presetKind}:${presetRef}` : ""); setMessage(""); }, [creatorId, presetKind, presetRef]);
@@ -129,7 +130,7 @@ export function BulkInviteModal({ creatorIds, onClose, presetEventId = "" }) {
   const [eventId, setEventId] = useState(presetEventId);
   useEffect(() => { if (presetEventId) setEventId(presetEventId); }, [presetEventId]);
   const [checked, setChecked] = useState(false);
-  const events = brandScope(state, session).events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (p.role !== "marketing" || e.ownerId === p.id));
+  const events = brandScope(state, session).events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (canAny(session, ["org.events.event.publish", "org.events.invitees.edit"]) || e.ownerId === p.id));
   useEffect(() => { setChecked(false); }, [creatorIds.join(",")]);
   const check = state.lastCheck;
   const free = useMemo(() => (checked && check ? check.claimed.filter((id) => creatorIds.includes(id)) : []), [checked, check, creatorIds]);

@@ -60,8 +60,10 @@ def test_demo_personas_and_sessions_use_normal_verification(demo):
     personas = {p["key"]: p for p in demo("GET", "/demo/personas", None)["personas"]}
     assert {"olivia", "riya", "aman", "fiona", "cara", "max", "branch-manager", "viewer", "scheduler"} <= set(personas)
     assert "staff" not in personas  # no workspace, nothing to demo
-    assert personas["riya"]["workspaces"][0]["role_key"] == "marketing"
-    assert personas["max"]["workspaces"][0]["side"] == "creator"
+    assert personas["riya"]["workspaces"][0]["role"] == "Marketing Employee"
+    assert any(w["side"] == "creator" for w in personas["max"]["workspaces"])
+    assert any(w["side"] == "creator" for w in personas["max"]["workspaces"])
+    assert personas["max"]["workspaces"][0]["side"] == "brand"  # Talent Desk, an agency company
     account = demo("GET", "/account", "riya")
     assert account["state"] == "ready" and account["subject"] == "demo:riya"
     assert account["user"]["workspaces"][0]["branch"] == "Mumbai"
@@ -340,14 +342,15 @@ def test_step_up_is_single_use_and_bound_to_the_entity(demo):
 # ---------------------------------------------------------------- brand context
 def test_membership_team_relationships_audit_and_calendar(demo):
     me = demo("GET", ORG + "/membership", "riya")
-    assert me["role_key"] == "marketing" and me["branch"] == "Mumbai"
+    assert me["role"] == "Marketing Employee" and me["branch"] == "Mumbai"
     assert me["flags"] == {"signatory": False, "funder": False} and float(me["limits"]["release"]) == 5000
     assert {"Olivia Owner", "Aman Delhi"} <= {p["name"] for p in me["directory"]}
-    assert {b["name"] for b in me["organization"]["branches"]} == {"Mumbai", "Delhi"}
+    assert {b["name"] for b in me["organization"]["branches"]} == {"New York", "Delhi", "Mumbai", "Africa"}
     demo("GET", ORG + "/membership", "cara", 404)
     demo("GET", ORG + "/team", "riya", 404)
     members = demo("GET", ORG + "/team", "olivia")["members"]
-    assert {m["role_key"] for m in members} >= {"owner", "brand_manager", "marketing", "finance", "viewer"}
+    assert {m["role"] for m in members} >= {"Brand Manager", "Marketing Employee", "Finance", "Viewer", "Branch Manager"}
+    assert next(m for m in members if m["name"] == "Olivia Owner")["is_owner"] is True
     assert next(m for m in members if m["name"] == "Bela Brandmanager")["authority"]["is_authorized_signatory"]
 
     rel = demo("GET", ORG + "/relationships", "riya")
@@ -392,20 +395,23 @@ def test_creator_network_collab_requests_and_chat(demo):
 def test_creator_team_settings_activity_and_calendar(demo):
     cara = sid("creator:cara")
     owner_view = demo("GET", f"/creators/{cara}/team", "cara")
-    assert {m["preset"] for m in owner_view["managers"]} == {"scheduler", "negotiator", "operator"}
+    assert {m["role"] for m in owner_view["managers"]} == {"Scheduler", "Negotiator", "Operator"}
     assert owner_view["payout"]["account_mask"] == "****4242" and owner_view["routing_mode"] == "either"
     manager_view = demo("GET", f"/creators/{cara}/team", "max")
     assert [m["name"] for m in manager_view["managers"]] == ["Max Manager"] and "payout" not in manager_view
     negotiator = sid("manager:cara:negotiator")
     demo("PATCH", f"/creators/{cara}/managers/{negotiator}", "cara", 422, json={"delegated_signing_enabled": True})
     updated = demo("PATCH", f"/creators/{cara}/managers/{negotiator}", "cara",
-                   json={"preset": "operator", "delegated_signing_enabled": True, "delegated_signing_cap": "50000"})
+                   json={"role_id": str(sid("creator-role:cara:operator")), "delegated_signing_enabled": True,
+                         "delegated_signing_cap": "50000"})
     entry = next(m for m in updated["managers"] if m["id"] == str(negotiator))
-    assert entry["preset"] == "operator" and entry["delegated_signing_enabled"]
-    assert demo("GET", "/account", "negotiator")["user"]["workspaces"][0]["role_key"] == "operator"
+    assert entry["role"] == "Operator" and entry["delegated_signing_enabled"]
+    assert next(w for w in demo("GET", "/account", "negotiator")["user"]["workspaces"]
+                if w["side"] == "creator")["role"] == "Operator"
     revoked = demo("POST", f"/creators/{cara}/managers/{negotiator}/revoke", "cara")
     assert next(m for m in revoked["managers"] if m["id"] == str(negotiator))["status"] == "revoked"
-    assert demo("GET", "/account", "negotiator")["user"]["workspaces"] == []
+    account = demo("GET", "/account", "negotiator")["user"]
+    assert all(w["side"] != "creator" for w in account["workspaces"])  # the agency workspace remains
     assert demo("PATCH", f"/creators/{cara}/settings", "cara", json={"routing_mode": "manager_first"})["routing_mode"] == "manager_first"
     demo("PATCH", f"/creators/{cara}/settings", "max", 403, json={"routing_mode": "either"})
 

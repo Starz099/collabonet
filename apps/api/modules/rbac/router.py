@@ -36,6 +36,18 @@ def permission_catalog(ctx: Context, side: Literal["org", "creator"],
             "key": row["key"], "action": row["action"], "description": row["description"], "risk": row["risk"],
             "owner_only": row["owner_only"], "requires_step_up": row["requires_step_up"], "scopes": row["scopes"],
             "kinds": row["kinds"], "requires": row["requires"]})
+    conflict_rows = conn.execute("""
+        SELECT a.key AS a, b.key AS b, c.level FROM permission_conflicts c
+        JOIN permissions a ON a.id = c.permission_a JOIN permissions b ON b.id = c.permission_b
+        """).fetchall()
+    conflicts: dict[str, list] = {}
+    for row in conflict_rows:
+        conflicts.setdefault(row["a"], []).append({"key": row["b"], "level": row["level"]})
+        conflicts.setdefault(row["b"], []).append({"key": row["a"], "level": row["level"]})
+    for features in modules.values():
+        for actions in features.values():
+            for action in actions:
+                action["conflicts"] = conflicts.get(action["key"], [])
     return {"side": side, "kind": kind, "modules": [
         {"key": module, "features": [{"key": feature, "actions": actions} for feature, actions in features.items()]}
         for module, features in modules.items()]}

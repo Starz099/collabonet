@@ -288,11 +288,11 @@ def send_contract(deal_id: UUID, version_id: UUID, ctx: Context):
                 cap is None and not grant["authority_member_id"] or cap is not None and version["total_amount"] > cap):
             request = conn.execute("""
                 INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,
-                    requested_by_member_id,amount,currency,reason,required_role_keys)
+                    requested_by_member_id,amount,currency,reason,required_permission)
                 VALUES (%s,%s,'contract_send','contract_version',%s,%s,%s,%s,'Exceeds approval limit',
-                        ARRAY['owner','brand_manager','branch_manager']) RETURNING id
+                        %s) RETURNING id
                 """, (deal["org_id"], deal["branch_id"], version_id, grant["member_id"],
-                      version["total_amount"], version["currency"])).fetchone()
+                      version["total_amount"], version["currency"], k.ORG_APPROVALS_CONTRACT_SEND_DECIDE)).fetchone()
             conn.execute("""
                 UPDATE contract_versions SET status='pending_internal_approval',requires_internal_approval=true,
                     approval_request_id=%s WHERE id=%s

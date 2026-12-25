@@ -82,10 +82,7 @@ def org_member(conn, user_id, org_id):
         SELECT m.id AS member_id, m.home_branch_id, o.kind::text AS org_kind,
                a.is_authorized_signatory, a.is_funder, a.approval_limit, a.signing_limit, a.release_limit,
                a.spend_limit, a.member_id AS authority_member_id,
-               -- Until organizations.owner_user_id exists, the owner holds the company-wide system Owner role.
-               EXISTS (SELECT 1 FROM org_member_roles mr JOIN org_roles r ON r.id=mr.role_id
-                       WHERE mr.member_id=m.id AND mr.branch_id IS NULL AND r.system_key='owner'
-                         AND r.archived_at IS NULL AND {ACTIVE_ASSIGNMENT}) AS is_owner
+               o.owner_user_id = m.user_id AS is_owner
         FROM org_members m
         JOIN organizations o ON o.id=m.org_id AND o.status='active'
         JOIN users u ON u.id=m.user_id AND u.status='active' AND u.deleted_at IS NULL
@@ -99,13 +96,13 @@ def _org_candidates(conn, member_id, keys, allow_overrides):
     return conn.execute("""
         SELECT * FROM (
         SELECT v.permission_key, v.role_branch_id, v.role_name, v.scope::text AS scope, v.condition_key,
-               v.requires_flag::text AS requires_flag, v.limit_kind::text AS limit_kind, 'role' AS via
+               v.requires_flag::text AS requires_flag, v.limit_kind::text AS limit_kind, 'role' AS via, v.legacy
         FROM v_org_member_permissions v
         LEFT JOIN org_branches b ON b.id=v.role_branch_id AND b.org_id=v.org_id
         WHERE v.member_id=%(member)s AND v.permission_key=ANY(%(keys)s)
           AND (v.role_branch_id IS NULL OR b.status='active')
         UNION ALL
-        SELECT p.key, x.branch_id, NULL, x.scope::text, NULL, NULL, NULL, 'override'
+        SELECT p.key, x.branch_id, NULL, x.scope::text, NULL, NULL, NULL, 'override', false
         FROM org_member_permission_overrides x JOIN permissions p ON p.id=x.permission_id
         LEFT JOIN org_branches b ON b.id=x.branch_id AND b.org_id=x.org_id
         WHERE %(overrides)s AND x.member_id=%(member)s AND x.effect='allow' AND p.key=ANY(%(keys)s)
@@ -151,7 +148,8 @@ def org_grant(conn, user_id, org_id, key, *, branch=None, owners=(), collection=
             continue
         scope = grant["scope"]
         if grant["permission_key"] == key:
-            scope = _clamp(scope, perm.allowed_scopes)
+            if not grant.get("legacy"):
+                scope = _clamp(scope, perm.allowed_scopes)
         elif caps.get(grant["permission_key"]) == "own":
             scope = "own"
         if scope is None or scope == "branch" and not role_branch:
@@ -204,8 +202,7 @@ def creator_grant(conn, user_id, creator_id, key, *, deal_id=None, item_key=None
                CASE WHEN EXISTS (SELECT 1 FROM creator_role_permissions rp JOIN permissions p ON p.id=rp.permission_id
                                  WHERE rp.role_id=r.id AND p.key=ANY(%(keys)s)) THEN 'role' ELSE 'override' END AS via
         FROM creator_managers cm
-        JOIN creator_roles r ON r.id=cm.role_id AND r.archived_at IS NULL
-          AND (r.creator_id IS NULL OR r.creator_id=cm.creator_id)
+        JOIN creator_roles r ON r.id=cm.role_id AND r.archived_at IS NULL AND r.creator_id=cm.creator_id
         WHERE cm.creator_id=%(creator)s AND cm.manager_user_id=%(user)s AND cm.status='active' AND cm.revoked_at IS NULL
           AND (EXISTS (SELECT 1 FROM creator_role_permissions rp JOIN permissions p ON p.id=rp.permission_id
                        WHERE rp.role_id=r.id AND p.key=ANY(%(keys)s) AND p.is_delegable)
@@ -293,7 +290,8 @@ def effective_permissions(conn, user_id, workspace_id):
                 perm = by_key.get(key)
                 if perm is None:
                     continue
-                scope = (_clamp(grant["scope"], tuple(perm["allowed_scopes"])) if key == grant["permission_key"]
+                scope = (_clamp(grant["scope"], tuple(perm["allowed_scopes"]))
+                         if key == grant["permission_key"] and not grant.get("legacy")
                          else "own" if cap == "own" else grant["scope"])
                 blocked = denied.get(key, set())
                 if scope is None or None in blocked or grant["role_branch_id"] in blocked:
@@ -322,7 +320,7 @@ def effective_permissions(conn, user_id, workspace_id):
                                          "via": "owner"} for p in catalog]}
     manager = conn.execute("""
         SELECT cm.id, cm.role_id FROM creator_managers cm
-        JOIN creator_roles r ON r.id=cm.role_id AND r.archived_at IS NULL AND (r.creator_id IS NULL OR r.creator_id=cm.creator_id)
+        JOIN creator_roles r ON r.id=cm.role_id AND r.archived_at IS NULL AND r.creator_id=cm.creator_id
         WHERE cm.creator_id=%s AND cm.manager_user_id=%s AND cm.status='active' AND cm.revoked_at IS NULL
         """, (workspace_id, user_id)).fetchone()
     if manager is None:

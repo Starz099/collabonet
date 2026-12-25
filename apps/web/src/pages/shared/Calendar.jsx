@@ -4,7 +4,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { TODAY } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
-import { canSeeDeal } from "../../lib/perms.js";
+import { canAny, canSeeDeal } from "../../lib/perms.js";
 import { Button, Card, Chip, Field, Input, Modal, PageHeader, Textarea } from "../../components/ui.jsx";
 import { ShimmerButton } from "../../components/magicui/shimmer-button.jsx";
 import { cn } from "../../lib/cn.js";
@@ -23,7 +23,7 @@ export default function Calendar() {
   const blank = { title: "", date: TODAY, time: "", note: "" };
   const [form, setForm] = useState(blank);
   const upd = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const canAdd = !isBrand || session.person.role !== "viewer";
+  const canAdd = isBrand ? canAny(session, ["org.calendar.entries.create"]) : canAny(session, ["creator.calendar.entries.create"]);
   const save = () => { if (act("TASK_ADD", { task: form })) { setOpen(false); setForm(blank); } };
 
   const items = useMemo(() => {

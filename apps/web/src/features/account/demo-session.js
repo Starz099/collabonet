@@ -26,6 +26,9 @@ async function demoRequest(path, init) {
 }
 
 export const fetchPersonas = () => demoRequest("/personas").then((r) => r.personas);
+export const createDemoWorkspace = (body) => demoRequest("/workspaces", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
 
 // Matches the Neon SDK token() result so the shared token manager can cache it.
 export async function demoToken() {

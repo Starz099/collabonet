@@ -5,6 +5,7 @@ import Shell from "./components/Shell.jsx";
 import AccountPage from "./features/account/AccountPage.jsx";
 import {useAuth} from "./features/account/AuthContext.jsx";
 import {routeDecision} from "./features/account/access.js";
+import { ORG, CREATOR } from "./lib/perms.js";
 import { Gate } from "./pages/shared/Gate.jsx";
 import Deals from "./pages/shared/Deals.jsx";
 import DealWorkspace from "./pages/shared/DealWorkspace.jsx";
@@ -30,8 +31,6 @@ import {useApp} from "./store.jsx";
 
 const Inbox = lazy(() => import("./pages/shared/Inbox.jsx"));
 
-const ROLES_ALL = ["owner", "brand_manager", "branch_manager", "marketing", "viewer"];
-
 // Signed in (a Neon account, or a seeded persona in local demo mode) with a workspace on this side:
 // load that workspace from the API and render the shell. The API enforces every permission again.
 function RequirePersona({ persona }) {
@@ -43,6 +42,8 @@ function RequirePersona({ persona }) {
   if(auth.status==="loading")return <p className="p-6">Checking account…</p>;
   if(auth.status!=="ready")return <Navigate to={"/start?next="+encodeURIComponent(loc.pathname)} replace/>;
   if(!auth.account.sides?.includes(persona))return <Navigate to="/workspace" replace/>;
+  const workspace=auth.account.workspaces.find(w=>w.side===persona);
+  if(workspace&&!workspace.owner&&!(workspace.effective||[]).length)return <div className="p-8"><h1 className="text-xl font-semibold">No access yet</h1><p className="mt-2">Your membership in {workspace.name} has no roles. Ask an administrator to assign a role. You can still open the workspace, but every action is denied.</p><Link className="mt-4 inline-block text-accent" to="/workspace">Back to workspaces</Link></div>;
   const section=loc.pathname.split("/")[2]||"";
   const decision=routeDecision(auth.account,persona,section==="dashboard"?"":section);
   if(decision==="denied")return <div className="p-8"><h1 className="text-xl font-semibold">Access denied</h1><p className="mt-2">Your role does not include this part of the workspace.</p><Link className="mt-4 inline-block text-accent" to={`/${persona}/dashboard`}>Back to the dashboard</Link></div>;
@@ -51,8 +52,8 @@ function RequirePersona({ persona }) {
   return <Shell/>;
 }
 
-const B = ({ roles, name, children }) => <Gate persona="brand" roles={roles} name={name}>{children}</Gate>;
-const C = ({ min, name, creatorOnly, children }) => <Gate persona="creator" min={min} creatorOnly={creatorOnly} name={name}>{children}</Gate>;
+const B = ({ keys, name, children }) => <Gate persona="brand" keys={keys} name={name}>{children}</Gate>;
+const C = ({ keys, name, ownerOnly, children }) => <Gate persona="creator" keys={keys} ownerOnly={ownerOnly} name={name}>{children}</Gate>;
 
 export default function App() {
   return (
@@ -68,31 +69,31 @@ export default function App() {
       <Route path="/brand" element={<RequirePersona persona="brand" />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<BrandHome />} />
-        <Route path="discover" element={<B roles={ROLES_ALL} name="Discover Creators"><Discover /></B>} />
-        <Route path="briefs" element={<B roles={ROLES_ALL} name="Briefs"><BriefList /></B>} />
-        <Route path="briefs/:id" element={<B roles={ROLES_ALL} name="Briefs"><BriefDetail /></B>} />
-        <Route path="events" element={<B roles={ROLES_ALL} name="Events"><EventList /></B>} />
-        <Route path="events/:id" element={<B roles={ROLES_ALL} name="Events"><EventDetail /></B>} />
-        <Route path="roster" element={<B roles={ROLES_ALL} name="Roster"><Roster /></B>} />
+        <Route path="discover" element={<B keys={[ORG.discover]} name="Discover Creators"><Discover /></B>} />
+        <Route path="briefs" element={<B keys={[ORG.briefs]} name="Briefs"><BriefList /></B>} />
+        <Route path="briefs/:id" element={<B keys={[ORG.briefs]} name="Briefs"><BriefDetail /></B>} />
+        <Route path="events" element={<B keys={[ORG.events]} name="Events"><EventList /></B>} />
+        <Route path="events/:id" element={<B keys={[ORG.events]} name="Events"><EventDetail /></B>} />
+        <Route path="roster" element={<B keys={[ORG.roster, ORG.outreachStatus]} name="Roster"><Roster /></B>} />
         <Route path="deals" element={<Deals />} />
         <Route path="deals/:id" element={<DealWorkspace />} />
         <Route path="calendar" element={<Calendar />} />
         <Route path="portfolio" element={<Portfolio />} />
-        <Route path="approvals" element={<B roles={["owner", "brand_manager", "branch_manager", "finance"]} name="Approvals"><Approvals /></B>} />
-        <Route path="team" element={<B roles={["owner", "brand_manager", "branch_manager"]} name="Team & Access"><Team /></B>} />
+        <Route path="approvals" element={<B keys={[ORG.approvals]} name="Approvals"><Approvals /></B>} />
+        <Route path="team" element={<B keys={[ORG.team, ORG.roles]} name="Team & Access"><Team /></B>} />
       </Route>
 
       <Route path="/creator" element={<RequirePersona persona="creator" />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<CreatorHome />} />
-        <Route path="find-work" element={<C min={2} name="Find Work"><FindWork /></C>} />
-        <Route path="invites" element={<C min={1} name="Invites & Applications"><Invites /></C>} />
-        <Route path="network" element={<C min={3} name="Network"><Network /></C>} />
+        <Route path="find-work" element={<C keys={[CREATOR.briefs]} name="Find Work"><FindWork /></C>} />
+        <Route path="invites" element={<C keys={[CREATOR.invites]} name="Invites & Applications"><Invites /></C>} />
+        <Route path="network" element={<C keys={[CREATOR.network]} name="Network"><Network /></C>} />
         <Route path="deals" element={<Deals />} />
         <Route path="deals/:id" element={<DealWorkspace />} />
         <Route path="calendar" element={<Calendar />} />
-        <Route path="profile" element={<C min={3} name="Profile"><Profile /></C>} />
-        <Route path="team" element={<C creatorOnly name="Team & Manager"><CreatorTeam /></C>} />
+        <Route path="profile" element={<C keys={[CREATOR.profile]} name="Profile"><Profile /></C>} />
+        <Route path="team" element={<C ownerOnly name="Team & Manager"><CreatorTeam /></C>} />
         <Route path="activity" element={<Activity />} />
       </Route>
 

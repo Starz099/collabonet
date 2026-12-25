@@ -96,8 +96,8 @@ def test_profile_persistence_validation_and_discovery_visibility(auth):
     execute(auth, "UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s", (sid("member:aman"),))
     execute(auth, """
         INSERT INTO org_member_roles(org_id,member_id,role_id)
-        SELECT %s,%s,id FROM org_roles WHERE system_key='viewer'
-        """, (sid("org"), sid("member:aman")))
+        SELECT %s,%s,id FROM org_roles WHERE org_id=%s AND name='Viewer'
+        """, (sid("org"), sid("member:aman"), sid("org")))
     viewer = request(auth, "GET", path, "aman")
     assert "rates" not in viewer and "rate_bands" not in viewer
     results = request(auth, "GET", ORG + "/creators", "riya",

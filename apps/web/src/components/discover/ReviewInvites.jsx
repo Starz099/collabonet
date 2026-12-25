@@ -5,6 +5,7 @@ import { TODAY, creatorById } from "../../lib/data.js";
 import { cooldownBlocks, fmtLong, outreachChip } from "../../lib/outreach.js";
 import { brandScope } from "../../lib/scope.js";
 import { Button, Chip, Field, Modal, Select, Textarea } from "../ui.jsx";
+import { brandMay } from "../../lib/perms.js";
 import { BlockedActions, OutreachChip } from "../InviteFlow.jsx";
 
 // Selecting creators claims nothing. Opening this review checks each creator on its own and takes a
@@ -19,7 +20,7 @@ export default function ReviewInvites({ creatorIds, campaign, onClose }) {
 
   const sc = brandScope(state, session);
   const briefs = sc.briefs.filter((b) => b.status === "open");
-  const events = sc.events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (p.role !== "marketing" || e.ownerId === p.id));
+  const events = sc.events.filter((e) => e.mode === "invite" && ["published", "full"].includes(e.status) && (brandMay(p, "hostEvent") || e.ownerId === p.id));
   const [kind, refId] = target.split(":");
   const titleOf = (id) => [...state.briefs, ...state.events].find((x) => x.id === id)?.title;
 

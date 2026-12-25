@@ -276,18 +276,16 @@ export const HANDLERS = {
   TEAM_ADD_MEMBER: async (ctx, a) => {
     const email = (a.email || "").trim();
     if (!EMAIL.test(email)) fail("Enter the person's work email.");
-    // Owners and Brand Managers are organization-wide; a Branch Manager always invites into their own branch.
-    const p = ctx.session.person;
-    let branch = a.branch === "All branches" || ["owner", "brand_manager"].includes(a.role) ? null : a.branch;
-    if (p.role === "branch_manager") branch = p.branch;
+    if (!a.role_id) fail("Choose a role.");
     const proof = await stepUp("role_change", "organization", ORG.id);
-    await api(`${ctx.org}/team/invites`, "POST", { email, role_key: a.role, branch_id: (branch && ORG.branchIds[branch]) || null, step_up_event_id: proof });
+    await api(`${ctx.org}/team/invites`, "POST", { email, role_id: a.role_id, branch_id: a.branch_id || null,
+                                                   step_up_event_id: proof });
     return { text: `Invite sent to ${email}.` };
   },
   TEAM_SET_ROLE: async (ctx, a) => {
     const proof = await stepUp("role_change", "org_member", a.memberId);
-    await api(`${ctx.org}/team/members/${a.memberId}/role`, "POST", { ...(a.customRoleId ? { custom_role_id: a.customRoleId } : { role_key: a.role }), step_up_event_id: proof });
-    return { text: "Role updated. Logged and the Owners are alerted." };
+    await api(`${ctx.org}/members/${a.memberId}/roles`, "PUT", { roles: a.roles || [], step_up_event_id: proof });
+    return { text: "Roles updated. Logged and the Owner is alerted." };
   },
   TEAM_OFFBOARD: async (ctx, a) => {
     const proof = await stepUp("role_change", "org_member", a.memberId);
@@ -325,14 +323,15 @@ export const HANDLERS = {
   MANAGER_INVITE: async (ctx, a) => {
     const email = (a.email || "").trim();
     if (!EMAIL.test(email)) fail("Enter the manager's email.");
-    await api(`${ctx.creator}/managers`, "POST", { email, preset: a.preset });
+    if (!a.role_id) fail("Choose a manager role.");
+    await api(`${ctx.creator}/managers`, "POST", { email, role_id: a.role_id });
     return { text: "Invite sent. The manager is verified before they get access." };
   },
   MANAGER_SETTINGS: async (ctx, a) => {
     const m = ctx.state.creatorSettings.managers.find((x) => x.key === a.key) || fail("Manager not found.");
     const t = a.toggles || {};
     const body = {};
-    if (a.preset) body.preset = a.preset;
+    if (a.role_id) body.role_id = a.role_id;
     if ("amounts" in t) body.sees_amounts = !!t.amounts;
     if ("earnings" in t) body.sees_earnings = !!t.earnings;
     if ("disputes" in t) body.sees_disputes = !!t.disputes;

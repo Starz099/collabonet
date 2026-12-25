@@ -42,7 +42,7 @@ class CollabDecision(Input):
 
 
 class ManagerSettings(Input):
-    preset: Literal["scheduler", "negotiator", "operator"] | None = None
+    role_id: UUID | None = None
     ask_me_first: bool | None = None
     delegated_signing_enabled: bool | None = None
     delegated_signing_cap: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)] | None = None
@@ -167,7 +167,7 @@ def team(creator_id: UUID, ctx: Context):
     actor = require_creator(conn, uid, creator_id, k.CREATOR_TEAM_LIST_VIEW)
     managers = conn.execute("""
         SELECT cm.id,cm.manager_user_id,u.full_name AS name,cm.invited_email,cm.status::text AS status,
-            cm.preset::text AS preset,cm.agency_name,cm.ask_me_first,cm.delegated_signing_enabled,
+            r.id AS role_id,r.name AS role,cm.ask_me_first,cm.delegated_signing_enabled,
             cm.delegated_signing_cap,cm.delegated_signing_currency,cm.accepted_at,
             EXISTS (SELECT 1 FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
                 WHERE x.manager_id=cm.id AND x.effect='allow' AND p.key='creator.payments.view_amounts'
@@ -179,6 +179,7 @@ def team(creator_id: UUID, ctx: Context):
                 WHERE x.manager_id=cm.id AND x.effect='allow' AND p.key='creator.disputes.view_details'
                 AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_disputes
         FROM creator_managers cm LEFT JOIN users u ON u.id=cm.manager_user_id
+        JOIN creator_roles r ON r.id=cm.role_id
         WHERE cm.creator_id=%s AND (%s::uuid IS NULL OR cm.id=%s) ORDER BY cm.invited_at,cm.id
         """, (creator_id, actor["manager_id"], actor["manager_id"])).fetchall()
     out = {"managers": managers, "manager_id": actor["manager_id"]}
@@ -206,11 +207,13 @@ def update_manager(creator_id: UUID, manager_id: UUID, data: ManagerSettings, ct
     if manager["status"] == "revoked":
         raise conflict("This manager was revoked")
     changes = data.model_dump(exclude_unset=True)
-    if "preset" in changes and changes["preset"]:
-        role = conn.execute("SELECT id FROM creator_roles WHERE system_key=%s AND creator_id IS NULL",
-                            (changes["preset"],)).fetchone()
-        conn.execute("UPDATE creator_managers SET preset=%s,role_id=%s WHERE id=%s",
-                     (changes["preset"], role["id"], manager_id))
+    if data.role_id is not None:
+        role = conn.execute("""
+            SELECT id, name FROM creator_roles WHERE id=%s AND creator_id=%s AND archived_at IS NULL
+            """, (data.role_id, creator_id)).fetchone()
+        if role is None:
+            raise missing()
+        conn.execute("UPDATE creator_managers SET role_id=%s WHERE id=%s", (role["id"], manager_id))
     if changes.get("ask_me_first") is not None:
         conn.execute("UPDATE creator_managers SET ask_me_first=%s WHERE id=%s", (changes["ask_me_first"], manager_id))
     if "delegated_signing_enabled" in changes or "delegated_signing_cap" in changes:

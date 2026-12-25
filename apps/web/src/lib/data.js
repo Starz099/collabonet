@@ -11,9 +11,8 @@ export const day = (n) => {
 export const inr = (n) => (n === Infinity ? "No limit" : "₹" + Intl.NumberFormat("en-IN").format(Math.round(Number(n) || 0)));
 export const fmtDate = (s) => (s ? new Date(s + (s.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "–");
 
-export const ROLE_LABEL = {
-  owner: "Owner", brand_manager: "Brand Manager", branch_manager: "Branch Manager", marketing: "Marketing", finance: "Finance", viewer: "Viewer",
-};
+export const ROLE_LABEL = {};
+// Role labels now come from the server (custom role names). Kept as an empty map for compatibility.
 // Names match the genres reference table (apps/api/db/migrations/0002_reference_genres.sql).
 export const GENRES = ["Beauty & Skincare", "Fashion", "Food & Beverage", "Travel", "Fitness & Wellness", "Tech & Gadgets", "Gaming", "Lifestyle", "Parenting & Family", "Finance & Business", "Education", "Entertainment & Comedy", "Music", "Sports", "Automotive", "Home & Decor"];
 

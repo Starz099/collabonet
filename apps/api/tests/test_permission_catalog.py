@@ -106,19 +106,20 @@ def test_side_is_renamed(conn):
     assert "brand" in [r[0] for r in rows(conn, "SELECT unnest(enum_range(NULL::party_side))::text")]
 
 
-def test_conflicts_and_conditions(conn):
-    pairs = rows(conn, """SELECT c.rule, a.key, b.key, c.level FROM permission_conflicts c
-                          JOIN permissions a ON a.id = c.permission_a JOIN permissions b ON b.id = c.permission_b
-                          ORDER BY c.rule, a.key""")
-    assert ("SD1", "org.contracts.version.send", "org.contracts.signature.sign", "warn") in pairs
-    assert {r[0] for r in pairs} == {"SD1", "SD2", "SD6", "SD8"}
-    # Every condition on an existing grant is in the table, and a misspelled one is refused.
-    assert one(conn, """SELECT count(*) FROM org_role_permissions rp
-                        WHERE rp.condition_key IS NOT NULL
-                        AND NOT EXISTS (SELECT 1 FROM permission_conditions c WHERE c.key = rp.condition_key)""") == 0
-    with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
-        conn.execute("""UPDATE org_role_permissions SET condition_key = 'own_deal'
-                        WHERE role_id = (SELECT role_id FROM org_role_permissions LIMIT 1)""")
+def test_conflicts_and_conditions(seeded_url):
+    with psycopg.connect(seeded_url) as conn:
+        pairs = rows(conn, """SELECT c.rule, a.key, b.key, c.level FROM permission_conflicts c
+                              JOIN permissions a ON a.id = c.permission_a JOIN permissions b ON b.id = c.permission_b
+                              ORDER BY c.rule, a.key""")
+        assert ("SD1", "org.contracts.version.send", "org.contracts.signature.sign", "warn") in pairs
+        assert {r[0] for r in pairs} == {"SD1", "SD2", "SD6", "SD8"}
+        # Every condition on an existing grant is in the table, and a misspelled one is refused.
+        assert one(conn, """SELECT count(*) FROM org_role_permissions rp
+                            WHERE rp.condition_key IS NOT NULL
+                            AND NOT EXISTS (SELECT 1 FROM permission_conditions c WHERE c.key = rp.condition_key)""") == 0
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            conn.execute("""UPDATE org_role_permissions SET condition_key = 'own_deal'
+                            WHERE role_id = (SELECT role_id FROM org_role_permissions LIMIT 1)""")
 
 
 @pytest.fixture
@@ -155,7 +156,7 @@ def test_api_returns_the_module_tree(api):
     assert send_link == {"key": "org.inbox.messages.send_link", "action": "send_link", "description": "Send links",
                          "risk": 2, "owner_only": False, "requires_step_up": False,
                          "scopes": ["own", "branch", "organization"], "kinds": ["brand", "agency"],
-                         "requires": ["org.inbox.messages.send_text"]}
+                         "requires": ["org.inbox.messages.send_text"], "conflicts": []}
     keys = [a["key"] for a in flat(tree)]
     assert all(k.startswith("org.") for k in keys) and len(keys) == len(set(keys))
     assert "brand.contracts.sign" not in keys and "org.talent.roster.view" not in keys

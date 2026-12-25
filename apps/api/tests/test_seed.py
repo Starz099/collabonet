@@ -44,32 +44,38 @@ def test_people_and_organization(seeded):
     with psycopg.connect(seeded) as c:
         assert one(c, "select count(*) from users") == 20
         assert one(c, "select count(*) from users where password_hash is not null") == 0
-        assert one(c, "select count(*) from org_members where status='active'") == 7
-        assert one(c, "select count(*) from org_branches") == 2
+        assert one(c, "select count(*) from org_members where status='active'") == 10
+        assert one(c, "select count(*) from org_branches") == 5
         assert one(c, "select count(*) from creators") == 9
         assert one(c, "select count(*) from creators where verification_status='verified'") == 5
 
 
-def test_demo_accounts_cover_every_system_rbac_role(seeded):
+def test_demo_accounts_cover_custom_roles_and_zero_role_owners(seeded):
     with psycopg.connect(seeded) as c:
         brand_roles = set(c.execute(
-            """select distinct r.system_key
+            """select distinct r.name
                  from org_member_roles mr
                  join org_roles r on r.id=mr.role_id
                  join org_members m on m.id=mr.member_id
                 where m.org_id=%s and mr.revoked_at is null""",
             (seed.sid("org"),),
         ).fetchall())
-        creator_presets = set(c.execute(
-            """select distinct preset::text
-                 from creator_managers
-                where creator_id=%s and status='active' and revoked_at is null""",
+        creator_roles = set(c.execute(
+            """select distinct r.name
+                 from creator_managers cm
+                 join creator_roles r on r.id=cm.role_id
+                where cm.creator_id=%s and cm.status='active' and cm.revoked_at is null""",
             (seed.sid("creator:cara"),),
         ).fetchall())
         assert brand_roles == {
-            ("owner",), ("brand_manager",), ("branch_manager",), ("marketing",), ("finance",), ("viewer",),
+            ("Brand Manager",), ("Branch Manager",), ("Marketing Employee",), ("Finance",), ("Viewer",),
         }
-        assert creator_presets == {("scheduler",), ("negotiator",), ("operator",)}
+        assert creator_roles == {("Scheduler",), ("Negotiator",), ("Operator",)}
+        # The owner has no role assignment at all; ownership is the field.
+        assert one(c, """select count(*) from org_member_roles mr join org_members m on m.id=mr.member_id
+                         join organizations o on o.id=m.org_id and o.owner_user_id=m.user_id
+                         where mr.revoked_at is null""") == 0
+        assert one(c, "select count(*) from org_roles where org_id is null") == 0
         assert one(
             c, "select count(*) from v_creator_manager_permissions where manager_id = %s",
             seed.sid("manager:cara:scheduler"),
@@ -93,12 +99,12 @@ def test_additional_creator_profiles(seeded):
 def test_roles_resolve_to_expected_permissions(seeded):
     with psycopg.connect(seeded) as c:
         q = ("select count(*) from v_org_member_permissions where member_id = %s and permission_key = %s")
-        assert one(c, q, seed.sid("member:bela"), "brand.contracts.sign") == 1
-        assert one(c, q, seed.sid("member:riya"), "brand.contracts.sign") == 0
-        assert one(c, q, seed.sid("member:riya"), "brand.payments.release") >= 1
+        assert one(c, q, seed.sid("member:bela"), "org.contracts.signature.sign") == 1
+        assert one(c, q, seed.sid("member:riya"), "org.contracts.signature.sign") == 0
+        assert one(c, q, seed.sid("member:riya"), "org.payments.release.execute") >= 1
         mq = "select count(*) from v_creator_manager_permissions where manager_id = %s and permission_key = %s"
-        assert one(c, mq, seed.sid("manager:cara:max"), "creator.deliverables.submit") == 1
-        assert one(c, mq, seed.sid("manager:cara:max"), "creator.payout.change") == 0
+        assert one(c, mq, seed.sid("manager:cara:max"), "creator.deliverables.work.submit") == 1
+        assert one(c, mq, seed.sid("manager:cara:max"), "creator.money.payout.change") == 0
 
 
 def test_briefs_and_events(seeded):

@@ -292,7 +292,9 @@ export function task(row, persona, ownerId) {
 export function person(row, authority) {
   const scope = row.branch ? "branch" : "org";
   return {
-    id: row.member_id, key: row.member_id, name: row.name, role: row.role_key, scope, branch: row.branch || row.home_branch || undefined,
+    id: row.member_id, key: row.member_id, name: row.name, role: row.role || row.role_key || "Member",
+    roleLabel: row.role || row.role_key || "Member", scope,
+    branch: row.branch || row.home_branch || undefined,
     flags: { signatory: !!authority?.is_authorized_signatory, funder: !!authority?.is_funder },
     limits: { approval: authority ? limit(authority.approval_limit) : 0, signing: authority ? limit(authority.signing_limit) : 0, release: authority ? limit(authority.release_limit) : 0 },
   };
@@ -300,15 +302,19 @@ export function person(row, authority) {
 
 export function manager(row) {
   return {
-    key: row.id, id: row.id, name: row.name || row.invited_email, preset: row.preset, status: row.status,
+    key: row.id, id: row.id, name: row.name || row.invited_email, role: row.role, roleId: row.role_id,
+    preset: row.role, status: row.status,
     toggles: { amounts: !!row.sees_amounts, earnings: !!row.sees_earnings, disputes: !!row.sees_disputes, delegatedSigning: !!row.delegated_signing_enabled, signCap: row.delegated_signing_cap != null ? Number(row.delegated_signing_cap) : 100000, askFirst: !!row.ask_me_first },
   };
 }
 
-// Team & Access rows. A custom role sits on top of the system Viewer role, so role stays the system key.
+// Team & Access rows. A member may hold any number of custom roles; `role` is the first for display.
 export function member(row) {
-  const custom = (row.custom_roles || [])[0];
-  return { id: row.member_id, name: row.name, role: row.role_key, branch: row.branch || row.home_branch || "All branches", customRole: custom?.name || null, customRoleId: custom?.id || null, status: row.status || "active" };
+  const roles = row.custom_roles || [];
+  return { id: row.member_id, name: row.name, role: row.role || row.role_key || "No access yet",
+           roles, branch: row.branch || row.home_branch || "All branches",
+           customRole: roles[0]?.name || null, customRoleId: roles[0]?.id || null,
+           status: row.status || "active", isOwner: !!row.is_owner };
 }
 export const teamInvite = (row) => ({
   id: row.id, name: row.email, email: row.email, role: row.role_key, branch: row.branch || "All branches", customRole: null, status: "invited", invite: true,

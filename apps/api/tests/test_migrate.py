@@ -22,7 +22,7 @@ def test_up_installs_the_full_design(empty_db_url):
     q = lambda s: scalar(empty_db_url, s)
     assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 121  # 111 + schema_migrations + 6 messaging + 3 catalog tables
     assert q("select count(*) from information_schema.views where table_schema='public'") == 11
-    assert q("select count(*) from pg_type where typtype='e' and typnamespace='public'::regnamespace") == 88  # + org_kind
+    assert q("select count(*) from pg_type where typtype='e' and typnamespace='public'::regnamespace") == 87  # + org_kind, - manager_preset
     assert q("select count(*) from pg_trigger where not tgisinternal") == 66
     assert q("select count(*) from schema_migrations") == 6
 

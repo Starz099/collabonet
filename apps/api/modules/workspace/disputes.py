@@ -403,10 +403,10 @@ def raise_dispute(deal_id: UUID, data: DisputeInput, ctx: Context):
     else:
         conn.execute("""
             INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
-                amount,currency,reason,required_role_keys)
-            VALUES (%s,%s,'other','dispute',%s,%s,%s,%s,%s,ARRAY['owner','brand_manager'])
+                amount,currency,reason,required_permission)
+            VALUES (%s,%s,'other','dispute',%s,%s,%s,%s,%s,%s)
             """, (deal["org_id"], deal["branch_id"], dispute_id, actor["member_id"], at_stake(conn, deal_id),
-                  deal["currency"], data.statement))
+                  deal["currency"], data.statement, k.ORG_DISPUTES_DISPUTE_RAISE))
     audit(conn, uid, "dispute.raised" if actor["direct"] else "dispute.requested", "dispute", dispute_id,
           deal_id=deal_id, **scope(deal, actor["party"]), metadata={"reason": reason})
     return render(conn, dispute_id, True)
@@ -483,7 +483,7 @@ def respond(deal_id: UUID, dispute_id: UUID, data: Answer, ctx: Context):
     if dispute["status"] != "awaiting_responses":
         raise conflict("There is no recommendation to answer.")
     if problem == "over_limit":
-        raise conflict("This amount is above the Branch Manager's limit. A Brand Manager or Owner answers.")
+        raise conflict("This amount is above your approval limit. Someone with approval authority must answer.")
     assessment = latest_assessment(conn, dispute_id)
     answers = {row["party"]: row["decision"] for row in conn.execute("""
         SELECT party::text AS party,decision::text AS decision FROM dispute_party_responses WHERE assessment_id=%s

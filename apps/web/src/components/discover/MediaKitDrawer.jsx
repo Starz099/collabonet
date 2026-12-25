@@ -8,6 +8,7 @@ import { MIN_DEALS, profileOf, shortDate } from "../../lib/discover.js";
 import { Avatar, Chip } from "../ui.jsx";
 import { OutreachChip } from "../InviteFlow.jsx";
 import { CardActions } from "./CreatorCard.jsx";
+import { canAny } from "../../lib/perms.js";
 import { LockNote, NotShared, Src, VerifiedMark } from "./parts.jsx";
 import { cn } from "../../lib/cn.js";
 
@@ -38,7 +39,7 @@ export default function MediaKitDrawer({ creator, chip, campaign, person, canInv
   const p = c ? profileOf(c.id) : {};
   const claim = c ? state.claims[c.id] : null;
   const engaged = !!c && (claim?.status === "engaged" || state.deals.some((d) => d.creatorId === c.id));
-  const roleOk = ["owner", "brand_manager"].includes(person.role) || (person.role === "branch_manager" && claim?.branch === person.branch) || (person.role === "marketing" && claim?.ownerId === person.id);
+  const roleOk = canAny(person, ["org.discover.mediakit.view_rates"]);
   const showShared = canRates && engaged && roleOk;
   const reliable = p.collabs && p.collabs.completed >= MIN_DEALS;
 

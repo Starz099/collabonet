@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
 import { useApp } from "../../store.jsx";
-import { ORG, ROLE_LABEL, fmtDate, inr, creatorById } from "../../lib/data.js";
+import { ORG, fmtDate, inr, creatorById } from "../../lib/data.js";
 import { brandScope, brandTasks } from "../../lib/scope.js";
 import { dealTotal, fundingStatus } from "../../lib/deal.js";
-import { brandCan } from "../../lib/perms.js";
+import { brandCan, canAny } from "../../lib/perms.js";
 import { Card, CardHead, PageHeader, Stat } from "../../components/ui.jsx";
 import { DealChip, TaskList } from "../../components/bits.jsx";
 import { NumberTicker } from "../../components/magicui/number-ticker.jsx";
@@ -24,7 +24,7 @@ export default function BrandHome() {
 
   return (
     <>
-      <PageHeader title={`Good day, ${p.name.split(" ")[0]}`} sub={`${ROLE_LABEL[p.role]}${p.scope === "branch" ? `, ${p.branch} branch` : `, ${session.branch === "All branches" ? "all branches" : session.branch}`}. This view shows only what your role allows.`} />
+      <PageHeader title={`Good day, ${p.name.split(" ")[0]}`} sub={`${p.roleLabel || p.role}${p.scope === "branch" ? `, ${p.branch} branch` : `, ${session.branch === "All branches" ? "all branches" : session.branch}`}. This view shows only what your permissions allow.`} />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[["Active deals", active, "in execution"], ["Waiting for funding", funding, "signed, no hold yet"], ["Applicants to review", applicants, "across open briefs"], ["Approvals waiting", pending, "need a decision"]].map(([l, n, sub], i) => (
           <BlurFade key={l} delay={i * 0.05}><Stat label={l} sub={sub}><NumberTicker value={n} /></Stat></BlurFade>
@@ -47,7 +47,7 @@ export default function BrandHome() {
           </BlurFade>
           {showMoney && (
             <BlurFade delay={0.2}>
-              <Card className="p-5"><p className="text-xs text-muted">Value in active deals</p><p className="mt-1 text-2xl font-semibold"><NumberTicker value={held} prefix="₹" /></p><p className="mt-1 text-xs text-muted">{p.role === "viewer" ? "Summary only for Viewers." : `Within ${session.branch === "All branches" || !session.branch ? "all branches" : session.branch}.`}</p></Card>
+              <Card className="p-5"><p className="text-xs text-muted">Value in active deals</p><p className="mt-1 text-2xl font-semibold"><NumberTicker value={held} prefix="₹" /></p><p className="mt-1 text-xs text-muted">{canAny(p, ["org.payments.amounts.view"]) ? `Within ${session.branch === "All branches" || !session.branch ? "all branches" : session.branch}.` : "Summary only for your role."}</p></Card>
             </BlurFade>
           )}
         </div>

@@ -1,7 +1,9 @@
-"""Brand team administration against the full demo seed: team reads, invites, role changes, offboarding,
-custom roles and forced reassignment of a creator relationship (contract section B).
+"""Team administration and the role builder against the full demo seed.
+
+Roles are custom and permission-based. The owner is a field, role assignments carry branch/end dates,
+and every grant or role change is subject to the subset rule.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 from db.seed import sid
 from db.seed_team import SOCIAL_LEAD
@@ -10,10 +12,14 @@ from tests.test_demo_workspace import ORG, demo, sql, step_up  # noqa: F401 - de
 MUMBAI, DELHI = str(sid("branch:mum")), str(sid("branch:del"))
 VIKRAM = sid("creator:vikram")
 PROOF = "A fresh verification for this action is required"
-BRANCH_ONLY = "A Branch Manager manages only Marketing and Viewer members of their own branch."
-INVITE_KEYS = {"id", "email", "role_key", "role", "branch_id", "branch", "status", "invited_by_name", "created_at",
-               "expires_at"}
-ROLE_KEYS = {"id", "name", "description", "rank", "permissions", "created_at"}
+ROLE_IDS = {
+    "Brand Manager": sid("role:lumen:brand-manager"),
+    "Branch Manager": sid("role:lumen:branch-manager"),
+    "Marketing Employee": sid("role:lumen:marketing-employee"),
+    "Finance": sid("role:lumen:finance"),
+    "Viewer": sid("role:lumen:viewer"),
+    "Social Lead": sid("role:social-lead"),
+}
 QUEUE_KEYS = {"id", "subject_type", "subject_id", "creator_id", "creator_name", "from_member_id", "from_name",
               "branch_id", "branch", "reason", "created_at"}
 
@@ -28,22 +34,28 @@ def invite(demo, who, expected=201, *, proof=True, **body):
     return demo("POST", ORG + "/team/invites", who, expected, json=body)
 
 
-def set_role(demo, who, member_id, expected=200, *, proof=True, **body):
+def set_roles(demo, who, member_id, roles, expected=200, *, proof=True):
+    body = {"roles": [{"role_id": str(r["role_id"]), "branch_id": r.get("branch_id"),
+                       "valid_until": r.get("valid_until")} for r in roles]}
     if proof:
         body["step_up_event_id"] = step_up(demo, who, "role_change", "org_member", member_id)
-    return demo("POST", ORG + f"/team/members/{member_id}/role", who, expected, json=body)
+    return demo("PUT", ORG + f"/members/{member_id}/roles", who, expected, json=body)
+
+
+def set_role(demo, who, member_id, role_id, branch_id=None, expected=200, *, proof=True):
+    return set_roles(demo, who, member_id, [{"role_id": role_id, "branch_id": branch_id}], expected, proof=proof)
+
+
+def create_role(demo, who, expected=201, *, proof=True, **body):
+    if proof:
+        body["step_up_event_id"] = step_up(demo, who, "role_change", "organization", sid("org"))
+    return demo("POST", ORG + "/roles", who, expected, json=body)
 
 
 def offboard(demo, who, member_id, expected=200, *, proof=True, **body):
     if proof:
         body["step_up_event_id"] = step_up(demo, who, "role_change", "org_member", member_id)
     return demo("POST", ORG + f"/team/members/{member_id}/offboard", who, expected, json=body)
-
-
-def create_role(demo, who, expected=201, *, proof=True, **body):
-    if proof:
-        body["step_up_event_id"] = step_up(demo, who, "role_change", "organization", sid("org"))
-    return demo("POST", ORG + "/team/roles", who, expected, json=body)
 
 
 def reassign(demo, who, creator_id, to_member_id, expected=200, *, proof=True, **body):
@@ -61,17 +73,16 @@ def live_roles(demo, member_id):
 
 
 # ---------------------------------------------------------------- reads
-def test_team_reads_show_system_roles_invites_custom_roles_and_the_queue(demo):
+def test_team_reads_show_custom_roles_invites_and_queue(demo):
     team = demo("GET", ORG + "/team", "olivia")
     members = {m["name"]: m for m in team["members"]}
     neha = members["Neha Joshi"]
-    assert (neha["status"], neha["role_key"], neha["branch"], neha["custom_roles"]) == ("suspended", "marketing", "Mumbai", [])
+    assert (neha["status"], neha["role"], neha["branch"]) == ("suspended", "Marketing Employee", "Mumbai")
     kiran = next(i for i in team["invites"] if i["email"] == "kiran@lumen.example")
-    assert set(kiran) == INVITE_KEYS
-    assert (kiran["role_key"], kiran["branch"], kiran["status"], kiran["invited_by_name"]) == (
-        "marketing", "Delhi", "pending", "Bela Brandmanager")
+    assert (kiran["role"], kiran["branch"], kiran["status"], kiran["invited_by_name"]) == (
+        "Marketing Employee", "Delhi", "pending", "Bela Brandmanager")
     social = next(r for r in team["custom_roles"] if r["name"] == "Social Lead")
-    assert set(social) == ROLE_KEYS and social["rank"] == 30 and social["permissions"] == sorted(SOCIAL_LEAD)
+    assert social["permissions"] and "rank" not in social
     queued = next(q for q in team["reassignments"] if q["creator_id"] == str(VIKRAM))
     assert set(queued) == QUEUE_KEYS
     assert (queued["subject_type"], queued["creator_name"], queued["from_name"], queued["branch"], queued["reason"]) == (
@@ -89,134 +100,133 @@ def test_team_reads_show_system_roles_invites_custom_roles_and_the_queue(demo):
     cara = claims[str(sid("creator:cara"))]
     assert cara["owner_status"] == "active" and cara["needs_reassignment"] is False
 
-    # A custom role adds to the system role; role_key keeps showing the system role.
-    set_role(demo, "olivia", member("viewer"), custom_role_id=social["id"])
+    # Assigning a custom role does not add Viewer underneath it.
+    set_role(demo, "olivia", member("viewer"), ROLE_IDS["Social Lead"])
     me = demo("GET", ORG + "/membership", "viewer")
-    assert me["role_key"] == "viewer" and me["role"] == "Viewer"
+    assert me["role"] == "Social Lead"
+    assert live_roles(demo, member("viewer")) == [("Social Lead", None)]
     sana = next(m for m in demo("GET", ORG + "/team", "olivia")["members"] if m["name"] == "Sana Khan")
-    assert sana["role_key"] == "viewer" and sana["custom_roles"] == [{"id": social["id"], "name": "Social Lead"}]
+    assert sana["custom_roles"] == [{"id": str(ROLE_IDS["Social Lead"]), "name": "Social Lead"}]
 
-    # Team view without member management: the team is visible, the invites are not.
-    reader = create_role(demo, "olivia", name="Team Reader", permissions=["brand.team.view"])
-    set_role(demo, "olivia", member("viewer"), custom_role_id=reader["id"])
+    # A role with team view but no member management sees the team, not the invites.
+    reader = create_role(demo, "olivia", name="Team Reader",
+                         permissions=[{"key": "org.team.members.view", "scope": "organization"}])
+    set_role(demo, "olivia", member("viewer"), reader["id"])
     view = demo("GET", ORG + "/team", "viewer")
     assert view["invites"] == [] and "Olivia Owner" in {m["name"] for m in view["members"]}
     assert {r["name"] for r in view["custom_roles"]} >= {"Social Lead", "Team Reader"}
     demo("GET", ORG + "/team", "riya", 404)
 
 
+# ---------------------------------------------------------------- role builder
+def test_role_crud_preview_templates_history_and_archive(demo):
+    templates = demo("GET", "/role-templates?kind=brand", "olivia")["templates"]
+    assert {t["key"] for t in templates} >= {"administrator", "brand-manager", "chat-only", "finance", "legal"}
+    assert all(t["key"] != "password-admin" for t in templates)
+    assert all(t["permissions"] for t in templates)
+
+    body = {"name": "Mumbai Chat Only", "description": "Text only", "branch_id": MUMBAI,
+            "permissions": [{"key": "org.inbox.messages.send_text", "scope": "own"}]}
+    preview = demo("POST", ORG + "/roles/preview", "olivia", json={"permissions": body["permissions"]})
+    assert preview["can_save"] and preview["summary"].startswith("Can ")
+    assert {p["key"] for p in preview["permissions"]} >= {
+        "org.inbox.messages.send_text", "org.inbox.messages.read", "org.inbox.threads.view"}
+    role = create_role(demo, "olivia", **body)
+    assert role["name"] == "Mumbai Chat Only" and role["member_count"] == 0
+    assert {p["key"] for p in role["permissions"]} >= {"org.inbox.messages.read", "org.inbox.threads.view"}
+    assert all(p["scope"] in ("own", "branch") for p in role["permissions"])
+
+    detail = demo("GET", ORG + f"/roles/{role['id']}", "olivia")
+    assert detail["history"][0]["action"] == "role.created"
+    renamed = demo("PATCH", ORG + f"/roles/{role['id']}", "olivia", json={
+        "name": "Mumbai Text Only",
+        "permissions": [{"key": "org.inbox.threads.view", "scope": "own"},
+                        {"key": "org.inbox.messages.read", "scope": "own"}],
+        "step_up_event_id": step_up(demo, "olivia", "role_change", "organization", sid("org"))})
+    assert renamed["name"] == "Mumbai Text Only"
+    assert renamed["history"][0]["action"] == "role.updated"
+
+    # Archive revokes assignments and removes the role from the active list.
+    set_role(demo, "olivia", member("riya"), role["id"], MUMBAI)
+    assert role["id"] in {r["id"] for r in demo("GET", ORG + "/roles", "olivia")["roles"]}
+    archived = demo("DELETE", ORG + f"/roles/{role['id']}",
+                    "olivia", params={"step_up_event_id": step_up(demo, "olivia", "role_change", "organization", sid("org"))})
+    assert archived["archived"] is True
+    assert role["id"] not in {r["id"] for r in demo("GET", ORG + "/roles", "olivia")["roles"]}
+    assert live_roles(demo, member("riya")) == []
+
+
+def test_role_creation_enforces_the_subset_rule(demo):
+    body = {"name": "Nope", "permissions": [{"key": "org.owner.company.close", "scope": "organization"}]}
+    # Owner-only permissions are never grantable, even by the owner.
+    create_role(demo, "olivia", 409, **body)
+    create_role(demo, "riya", 404, name="X", permissions=[{"key": "org.inbox.messages.send_text", "scope": "own"}])
+    # A caller can only grant what they hold.
+    body = {"name": "Finance Copy", "permissions": [{"key": "org.payments.release.execute", "scope": "organization"}]}
+    create_role(demo, "bela", 409, **body)
+    # Duplicate names are case-insensitive.
+    body = {"name": "social lead", "permissions": [{"key": "org.inbox.threads.view", "scope": "own"}]}
+    assert create_role(demo, "olivia", 409, **body)["detail"] == "A role with this name already exists."
+
+
+def test_assignment_supports_several_roles_branch_and_end_date(demo):
+    future = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    result = set_roles(demo, "olivia", member("aman"), [
+        {"role_id": ROLE_IDS["Marketing Employee"], "branch_id": DELHI},
+        {"role_id": ROLE_IDS["Viewer"], "branch_id": DELHI, "valid_until": future},
+    ])
+    assert {r["role"] for r in result["assignments"]} == {"Marketing Employee", "Viewer"}
+    assert live_roles(demo, member("aman")) == [
+        ("Marketing Employee", sid("branch:del")), ("Viewer", sid("branch:del"))]
+    effective = demo("GET", ORG + f"/members/{member('aman')}/effective", "olivia")
+    assert effective["member_id"] == str(member("aman")) and len(effective["roles"]) == 2
+    assert any(p["key"] == "org.inbox.threads.view" for p in effective["permissions"])
+
+    # Self-service role changes are refused, and an end date in the past is invalid.
+    assert set_role(demo, "olivia", member("olivia"), ROLE_IDS["Viewer"], expected=409)["detail"] == (
+        "Ask another administrator to change your own roles.")
+    past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    set_roles(demo, "olivia", member("aman"), [
+        {"role_id": ROLE_IDS["Viewer"], "valid_until": past}], 422)
+
+    # A role with a permission the assigner lacks cannot be assigned.
+    owner_only = create_role(demo, "olivia", name="Agency Relations",
+                             permissions=[{"key": "org.agencies.requests.decide", "scope": "organization"}])
+    assert set_role(demo, "bela", member("viewer"), owner_only["id"], expected=409)
+
+
+def test_who_has_permission_and_effective_view(demo):
+    result = demo("GET", ORG + "/permissions/org.inbox.messages.send_document/holders", "olivia")
+    assert result["key"] == "org.inbox.messages.send_document"
+    assert any(r["name"] == "Brand Manager" for r in result["roles"])
+    assert any(m["name"] == "Olivia Owner" for m in result["members"])
+    # The owner has every permission without a role; a member with no role has none.
+    olivia = demo("GET", ORG + f"/members/{member('olivia')}/effective", "olivia")
+    assert olivia["owner"] is True and len(olivia["permissions"]) > 100
+    demo("GET", ORG + f"/members/{member('bela')}/effective", "riya", 404)
+
+
 # ---------------------------------------------------------------- invites
-def test_member_invites_follow_permission_rank_scope_and_duplicate_rules(demo):
-    body = {"email": "new.person@lumen.example", "role_key": "marketing", "branch_id": MUMBAI}
+def test_member_invites_use_custom_roles_and_subset_rule(demo):
+    body = {"email": "new.person@lumen.example", "role_id": str(ROLE_IDS["Marketing Employee"]), "branch_id": MUMBAI}
     invite(demo, "riya", 404, **body)
-    invite(demo, "fiona", 404, **body)
     assert invite(demo, "olivia", 403, proof=False, **body)["detail"] == PROOF
-    wrong = step_up(demo, "olivia", "owner_change", "organization", sid("org"))
-    demo("POST", ORG + "/team/invites", "olivia", 403, json={**body, "step_up_event_id": wrong})
-
-    assert invite(demo, "bela", 409, email="boss@lumen.example", role_key="owner")["detail"] == (
-        "You cannot grant a role above your own.")
-    assert invite(demo, "branch-manager", 409, email="money@lumen.example", role_key="finance",
-                  branch_id=MUMBAI)["detail"] == BRANCH_ONLY
-    invite(demo, "branch-manager", 404, email="far@lumen.example", role_key="marketing", branch_id=DELHI)
-    invite(demo, "branch-manager", 404, email="wide@lumen.example", role_key="viewer")
-    assert invite(demo, "olivia", 422, email="bm@lumen.example", role_key="brand_manager",
-                  branch_id=MUMBAI)["detail"] == "This role is organization-wide."
-    assert invite(demo, "olivia", 422, email="mk@lumen.example", role_key="marketing")["detail"] == (
-        "Pick a branch for this role.")
-    invite(demo, "olivia", 404, email="mk@lumen.example", role_key="marketing", branch_id=str(sid("branch:nowhere")))
-    assert invite(demo, "olivia", 409, email="Riya@Lumen.example", role_key="viewer")["detail"] == (
-        "This person is already a member.")
-    assert invite(demo, "olivia", 409, email="neha@lumen.example", role_key="viewer")["detail"] == (
-        "This person is already a member.")
-    assert invite(demo, "bela", 409, email="KIRAN@lumen.example", role_key="marketing", branch_id=DELHI)["detail"] == (
-        "An invite is already pending for this email and role.")
-    demo("POST", ORG + "/team/invites", "olivia", 422, json={**body, "email": "not-an-email"})
-    demo("POST", ORG + "/team/invites", "olivia", 422, json={**body, "role_key": "superuser"})
-
+    # A Branch Manager cannot invite into another branch.
+    invite(demo, "branch-manager", 404, email="far@lumen.example",
+           role_id=str(ROLE_IDS["Marketing Employee"]), branch_id=DELHI)
+    invite(demo, "olivia", 404, email="mk@lumen.example", role_id=str(ROLE_IDS["Marketing Employee"]),
+           branch_id=str(sid("branch:nowhere")))
+    assert invite(demo, "olivia", 409, email="Riya@Lumen.example",
+                  role_id=str(ROLE_IDS["Viewer"]))["detail"] == "This person is already a member."
     made = invite(demo, "branch-manager", **body)
-    assert set(made) == INVITE_KEYS and not any("token" in key for key in made)
-    assert (made["email"], made["role_key"], made["branch"], made["status"], made["invited_by_name"]) == (
-        "new.person@lumen.example", "marketing", "Mumbai", "pending", "Meera Iyer")
+    assert (made["email"], made["role"], made["branch"], made["status"], made["invited_by_name"]) == (
+        "new.person@lumen.example", "Marketing Employee", "Mumbai", "pending", "Meera Iyer")
+    assert not any("token" in key for key in made)
     stored = sql(demo, "SELECT length(token_hash),expires_at-created_at,status::text FROM org_member_invites WHERE id=%s",
                  made["id"])
     assert stored == [(32, timedelta(days=7), "pending")]
     assert made["id"] in {i["id"] for i in demo("GET", ORG + "/team", "branch-manager")["invites"]}
-    assert made["id"] in {i["id"] for i in demo("GET", ORG + "/team", "olivia")["invites"]}
-    assert sql(demo, "SELECT count(*) FROM audit_log WHERE action='member.invited' AND entity_id=%s AND on_behalf_of_org_id=%s",
-               made["id"], sid("org")) == [(1,)]
-    viewer = invite(demo, "olivia", email="auditor@lumen.example", role_key="viewer")
-    assert viewer["branch_id"] is None and viewer["branch"] is None
-
-    proof = step_up(demo, "olivia", "role_change", "organization", sid("org"))
-    demo("POST", ORG + "/team/invites", "olivia", 201,
-         json={"email": "one@lumen.example", "role_key": "finance", "step_up_event_id": proof})
-    demo("POST", ORG + "/team/invites", "olivia", 403,
-         json={"email": "two@lumen.example", "role_key": "finance", "step_up_event_id": proof})
-
-
-# ---------------------------------------------------------------- role changes
-def test_role_changes_protect_owners_ranks_and_branches(demo):
-    olivia, bela, riya, aman, fiona, sana = (member(k) for k in ("olivia", "bela", "riya", "aman", "fiona", "viewer"))
-    detail = lambda *args, **body: set_role(demo, *args, **body)["detail"]  # noqa: E731
-    set_role(demo, "riya", aman, 404, role_key="viewer")
-    assert detail("olivia", bela, 403, proof=False, role_key="viewer") == PROOF
-    assert detail("olivia", olivia, 409, role_key="viewer") == "Keep at least one other active Owner. Add a second Owner first."
-    assert detail("bela", olivia, 409, role_key="viewer") == "Only an Owner changes an Owner."
-    assert detail("bela", bela, 409, role_key="viewer") == "Ask another administrator to change your own role."
-    assert detail("bela", fiona, 409, role_key="owner") == "You cannot grant a role above your own."
-    assert detail("branch-manager", riya, 409, role_key="finance") == BRANCH_ONLY
-    assert detail("branch-manager", riya, 409, custom_role_id=str(sid("role:social-lead"))) == BRANCH_ONLY
-    assert detail("branch-manager", riya, 409, role_key="marketing", branch_id=DELHI) == BRANCH_ONLY
-    set_role(demo, "branch-manager", aman, 404, role_key="viewer")
-    set_role(demo, "olivia", member("neha"), 404, role_key="viewer")
-    set_role(demo, "olivia", aman, 404, custom_role_id=str(sid("role:missing")))
-    assert detail("olivia", aman, 422, role_key="brand_manager", branch_id=DELHI) == "This role is organization-wide."
-    demo("POST", ORG + f"/team/members/{aman}/role", "olivia", 422,
-         json={"role_key": "viewer", "custom_role_id": str(sid("role:social-lead"))})
-    demo("POST", ORG + f"/team/members/{aman}/role", "olivia", 422, json={})
-
-    changed = set_role(demo, "branch-manager", riya, role_key="viewer")
-    assert (changed["role_key"], changed["branch"], changed["status"]) == ("viewer", "Mumbai", "active")
-    assert live_roles(demo, riya) == [("Viewer", sid("branch:mum"))]
-
-    promoted = set_role(demo, "olivia", bela, role_key="owner")
-    assert promoted["role_key"] == "owner" and promoted["branch_id"] is None
-
-    # Two Owners now: a custom role swaps out Finance, the member keeps Viewer underneath, and the Owners are alerted.
-    brief = {"title": "Spring Mocktails", "description": "Three reels for spring.", "budget_amount": "20000",
-             "branch_id": MUMBAI}
-    demo("POST", ORG + "/briefs", "fiona", 404, json=brief)
-    demo("GET", ORG + "/approvals", "fiona")
-    social = str(sid("role:social-lead"))
-    custom = set_role(demo, "olivia", fiona, custom_role_id=social)
-    assert custom["role_key"] == "viewer" and custom["custom_roles"] == [{"id": social, "name": "Social Lead"}]
-    assert live_roles(demo, fiona) == [("Social Lead", None), ("Viewer", None)]
-    drafted = demo("POST", ORG + "/briefs", "fiona", 201, json=brief)
-    assert drafted["status"] == "draft" and drafted["owner_name"] == "Fiona Finance" and drafted["branch"] == "Mumbai"
-    demo("GET", ORG + "/approvals", "fiona", 404)
-    assert demo("GET", ORG + "/membership", "fiona")["role_key"] == "viewer"
-    rows = sql(demo, """
-        SELECT count(*) FILTER (WHERE granted_by_member_id=%s AND step_up_event_id IS NOT NULL),count(*)
-        FROM org_member_roles WHERE member_id=%s AND revoked_at IS NULL
-        """, olivia, fiona)
-    assert rows == [(2, 2)]
-    assert sql(demo, "SELECT count(*) FROM risk_alerts WHERE alert_type='role_change' AND member_id=%s AND org_id=%s",
-               fiona, sid("org")) == [(1,)]
-    notified = sql(demo, "SELECT recipient_user_id FROM notifications WHERE type='member.role_changed' AND entity_id=%s",
-                   fiona)
-    assert sorted(r[0] for r in notified) == sorted([sid("user:olivia"), sid("user:bela")])
-    assert sql(demo, "SELECT count(*) FROM audit_log WHERE action='member.role_changed' AND entity_id=%s", fiona) == [(1,)]
-
-    assert detail("olivia", olivia, 409, role_key="viewer") == "Ask another administrator to change your own role."
-    assert set_role(demo, "bela", olivia, role_key="brand_manager")["role_key"] == "brand_manager"
-    assert detail("bela", bela, 409, role_key="viewer") == "Keep at least one other active Owner. Add a second Owner first."
-    assert detail("olivia", bela, 409, role_key="viewer") == "Only an Owner changes an Owner."
-
-    # A custom role holding member management still ranks at its system role (Viewer) for these checks.
-    ops = create_role(demo, "bela", name="People Ops", permissions=["brand.members.manage", "brand.team.view"])
-    set_role(demo, "bela", sana, custom_role_id=ops["id"])
-    assert detail("viewer", aman, 409, role_key="viewer") == "You cannot change someone above your own role."
+    demo("POST", ORG + "/team/invites", "olivia", 422, json={**body, "email": "not-an-email"})
 
 
 # ---------------------------------------------------------------- offboarding
@@ -224,14 +234,12 @@ def test_offboarding_suspends_queues_work_and_ends_access(demo):
     riya, aman = member("riya"), member("aman")
     assert offboard(demo, "olivia", member("olivia"), 409)["detail"] == "You cannot offboard yourself."
     assert offboard(demo, "bela", member("olivia"), 409)["detail"] == (
-        "Owners cannot be offboarded here. Change their role first.")
+        "Owners cannot be offboarded here. Transfer ownership or close the company first.")
     assert offboard(demo, "olivia", member("neha"), 409)["detail"] == "This member is already offboarded."
     offboard(demo, "riya", aman, 404)
     offboard(demo, "branch-manager", aman, 404)
     offboard(demo, "branch-manager", member("viewer"), 404)
     assert offboard(demo, "branch-manager", riya, 403, proof=False)["detail"] == PROOF
-    set_role(demo, "olivia", aman, role_key="finance", branch_id=MUMBAI)
-    assert offboard(demo, "branch-manager", aman, 409)["detail"] == BRANCH_ONLY
 
     claims = sql(demo, """
         SELECT count(*) FROM outreach_claims WHERE owner_member_id=%s AND released_at IS NULL
@@ -245,8 +253,8 @@ def test_offboarding_suspends_queues_work_and_ends_access(demo):
 
     result = offboard(demo, "branch-manager", riya, reason="Moved to another company")
     assert result["queued"] == claims + deals
-    assert (result["member"]["status"], result["member"]["role_key"], result["member"]["name"]) == (
-        "suspended", "marketing", "Riya Mumbai")
+    assert (result["member"]["status"], result["member"]["role"], result["member"]["name"]) == (
+        "suspended", "Marketing Employee", "Riya Mumbai")
     assert sql(demo, "SELECT revoked_reason FROM user_sessions WHERE id=%s", session) == [("offboarding",)]
     demo("GET", ORG + "/membership", "riya", 404)
     demo("GET", ORG + "/briefs", "riya", 404)
@@ -263,46 +271,6 @@ def test_offboarding_suspends_queues_work_and_ends_access(demo):
     assert offboard(demo, "olivia", riya, 409)["detail"] == "This member is already offboarded."
     assert sql(demo, "SELECT metadata->>'queued',metadata->>'reason' FROM audit_log WHERE action='member.suspended' "
                      "AND entity_id=%s", riya) == [(str(claims + deals), "Moved to another company")]
-
-
-# ---------------------------------------------------------------- custom roles
-def test_custom_roles_validate_input_and_copy_guarded_grants(demo):
-    body = {"name": "Deal Desk", "permissions": ["brand.contracts.sign", "brand.payments.release", "brand.deals.view",
-                                                 "brand.data.export_roster", "brand.disputes.request"]}
-    create_role(demo, "branch-manager", 404, **body)
-    create_role(demo, "riya", 404, **body)
-    assert create_role(demo, "olivia", 403, proof=False, **body)["detail"] == PROOF
-    create_role(demo, "olivia", 422, **{**body, "permissions": ["brand.contracts.sign", "brand.nope"]})
-    create_role(demo, "olivia", 422, **{**body, "permissions": ["creator.chat.read"]})
-    create_role(demo, "olivia", 422, **{**body, "permissions": []})
-    assert create_role(demo, "olivia", 409, **{**body, "name": "social LEAD"})["detail"] == (
-        "A role with this name already exists.")
-    assert create_role(demo, "olivia", 409, **{**body, "name": "Viewer"})["detail"] == (
-        "A role with this name already exists.")
-
-    role = create_role(demo, "bela", description="Signs and pays inside the limits.", **body)
-    assert set(role) == ROLE_KEYS and role["name"] == "Deal Desk" and role["rank"] == 30
-    assert role["permissions"] == sorted(body["permissions"])
-    grants = {key: rest for key, *rest in sql(demo, """
-        SELECT p.key,rp.scope::text,rp.condition_key,rp.requires_flag::text,rp.limit_kind::text
-        FROM org_role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=%s
-        """, role["id"])}
-    assert grants == {
-        "brand.contracts.sign": ["organization", "within_signing_limit", "authorized_signatory", "signing"],
-        "brand.payments.release": ["organization", "above_limit_needs_second_approver", None, "release"],
-        "brand.deals.view": ["organization", None, None, None],
-        "brand.data.export_roster": ["organization", "logged_and_rate_limited", None, None],
-        "brand.disputes.request": ["organization", "request_only", None, None],
-    }
-    assert sql(demo, "SELECT scope_rule::text,created_by_member_id,is_system FROM org_roles WHERE id=%s",
-               role["id"]) == [("either", member("bela"), False)]
-    assert any(r["id"] == role["id"] for r in demo("GET", ORG + "/team", "olivia")["custom_roles"])
-    assert sql(demo, "SELECT count(*) FROM audit_log WHERE action='role.created' AND entity_id=%s", role["id"]) == [(1,)]
-
-    # Assigned to a branch member, both rows keep the member's branch.
-    assigned = set_role(demo, "olivia", member("riya"), custom_role_id=role["id"])
-    assert assigned["branch"] == "Mumbai" and assigned["custom_roles"] == [{"id": role["id"], "name": "Deal Desk"}]
-    assert live_roles(demo, member("riya")) == [("Deal Desk", sid("branch:mum")), ("Viewer", sid("branch:mum"))]
 
 
 # ---------------------------------------------------------------- forced reassignment

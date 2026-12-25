@@ -27,7 +27,7 @@ def current_account(sub=Depends(subject)):
 
 
 class Onboarding(BaseModel):
-    persona: Literal["brand", "creator"]
+    persona: Literal["brand", "agency", "creator"]
     name: str = Field(min_length=2, max_length=120)
     model_config = {"extra": "forbid"}
 
@@ -56,22 +56,19 @@ def onboard(data: Onboarding, sub=Depends(subject)):
         try:
             row = c.execute("""INSERT INTO users(email,email_verified_at,full_name,status,signup_persona,onboarding_completed_at,neon_auth_subject,mfa_required)
                VALUES (%s,now(),%s,'active',%s,now(),%s,%s) RETURNING id,full_name""",
-                (provider["email"],provider["name"] or name,data.persona,sub,data.persona=="brand")).fetchone()
+                (provider["email"],provider["name"] or name,data.persona,sub,data.persona in ("brand", "agency"))).fetchone()
             if data.persona == "creator":
                 c.execute("INSERT INTO creators(owner_user_id,display_name,handle,is_discoverable) VALUES (%s,%s,%s,false)",
                           (row["id"],name,"creator-"+uuid4().hex))
             else:
-                org=c.execute("INSERT INTO organizations(name,slug,created_by_user_id) VALUES (%s,%s,%s) RETURNING id",
-                              (name,"brand-"+uuid4().hex,row["id"])).fetchone()["id"]
+                org=c.execute("""INSERT INTO organizations(name,slug,kind,created_by_user_id,owner_user_id)
+                                 VALUES (%s,%s,%s,%s,%s) RETURNING id""",
+                              (name,data.persona+"-"+uuid4().hex,data.persona,row["id"],row["id"])).fetchone()["id"]
                 c.execute("INSERT INTO org_settings(org_id) VALUES (%s)",(org,))
                 branch=c.execute("INSERT INTO org_branches(org_id,name) VALUES (%s,'Main') RETURNING id",(org,)).fetchone()["id"]
                 member=c.execute("INSERT INTO org_members(org_id,user_id,status,home_branch_id,joined_at) VALUES (%s,%s,'active',%s,now()) RETURNING id",
                                  (org,row["id"],branch)).fetchone()["id"]
-                result=c.execute("INSERT INTO org_member_roles(org_id,member_id,role_id) SELECT %s,%s,id FROM org_roles WHERE system_key='owner' AND archived_at IS NULL",
-                                 (org,member))
-                if result.rowcount != 1:
-                    raise HTTPException(503,"Workspace roles are not configured.")
-                # No financial authority or signatory flags granted by onboarding.
+                # Zero roles: owner_user_id is the owner's authority. No role is assigned.
                 c.execute("INSERT INTO org_member_authority(org_id,member_id) VALUES (%s,%s)",(org,member))
             return {"state":"ready","user":account(c,row)}
         except psycopg.errors.UniqueViolation:

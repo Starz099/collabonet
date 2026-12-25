@@ -14,24 +14,30 @@ router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["brand workspa
 # Old Brand Manager and Branch Manager grants carry these conditions; team_admin enforces them.
 MANAGE_RULES = ("cannot_touch_owners_or_grant_above_own_role", "marketing_and_viewer_members_of_own_branch_only")
 ROLE = """
-SELECT DISTINCT ON (m.id) m.id AS member_id,u.full_name AS name,u.email,m.job_title,m.status::text AS status,
-    r.system_key AS role_key,r.name AS role,mr.branch_id,b.name AS branch,m.home_branch_id,hb.name AS home_branch
-FROM org_members m JOIN users u ON u.id=m.user_id
-LEFT JOIN org_member_roles mr ON mr.member_id=m.id AND mr.revoked_at IS NULL AND mr.valid_from<=now()
-    AND (mr.valid_until IS NULL OR mr.valid_until>now())
+SELECT m.id AS member_id,u.full_name AS name,u.email,m.job_title,m.status::text AS status,
+    NULL::text AS role_key,r.name AS role,mr.branch_id,b.name AS branch,m.home_branch_id,hb.name AS home_branch,
+    o.owner_user_id=m.user_id AS is_owner
+FROM org_members m JOIN users u ON u.id=m.user_id JOIN organizations o ON o.id=m.org_id
+LEFT JOIN LATERAL (
+    SELECT mr.role_id,mr.branch_id FROM org_member_roles mr JOIN org_roles rr ON rr.id=mr.role_id
+    WHERE mr.member_id=m.id AND mr.revoked_at IS NULL AND mr.valid_from<=now()
+      AND (mr.valid_until IS NULL OR mr.valid_until>now()) AND rr.archived_at IS NULL
+    ORDER BY rr.name,mr.branch_id NULLS FIRST LIMIT 1
+) mr ON true
 LEFT JOIN org_roles r ON r.id=mr.role_id
 LEFT JOIN org_branches b ON b.id=mr.branch_id
 LEFT JOIN org_branches hb ON hb.id=m.home_branch_id"""
-# A member's role_key is their system role; a custom role is listed in custom_roles instead.
-ROLE_ORDER = " ORDER BY m.id,(r.system_key IS NOT NULL) DESC,r.rank DESC NULLS LAST"
+# A member's role_key is gone: roles are custom. The first role is the display role; all of them are
+# returned by member_details and the role builder APIs.
+ROLE_ORDER = " ORDER BY m.id,r.name NULLS LAST"
 INVITE = """
-SELECT i.id,i.email::text AS email,r.system_key AS role_key,r.name AS role,i.branch_id,b.name AS branch,
+SELECT i.id,i.email::text AS email,NULL::text AS role_key,r.name AS role,i.branch_id,b.name AS branch,
     i.status::text AS status,u.full_name AS invited_by_name,i.created_at,i.expires_at
 FROM org_member_invites i JOIN org_roles r ON r.id=i.role_id
 JOIN org_members im ON im.id=i.invited_by_member_id JOIN users u ON u.id=im.user_id
 LEFT JOIN org_branches b ON b.id=i.branch_id"""
 CUSTOM_ROLE = """
-SELECT r.id,r.name,r.description,r.rank,
+SELECT r.id,r.name,r.description,
     ARRAY(SELECT p.key FROM org_role_permissions rp JOIN permissions p ON p.id=rp.permission_id
           WHERE rp.role_id=r.id ORDER BY p.key) AS permissions,r.created_at
 FROM org_roles r WHERE r.org_id IS NOT NULL AND r.archived_at IS NULL"""
@@ -74,7 +80,7 @@ def member_details(conn, org_id, row):
         """, (row["member_id"],)).fetchone()
     row["custom_roles"] = conn.execute("""
         SELECT r.id,r.name FROM org_member_roles mr
-        JOIN org_roles r ON r.id=mr.role_id AND r.org_id=%s AND r.system_key IS NULL AND r.archived_at IS NULL
+        JOIN org_roles r ON r.id=mr.role_id AND r.org_id=%s AND r.archived_at IS NULL
         WHERE mr.member_id=%s AND mr.revoked_at IS NULL AND mr.valid_from<=now()
           AND (mr.valid_until IS NULL OR mr.valid_until>now())
         ORDER BY r.name,r.id
@@ -120,7 +126,7 @@ def my_membership(org_id: UUID, ctx: Context):
     conn, uid = ctx
     member = membership(conn, uid, org_id)
     me = conn.execute(ROLE + " WHERE m.id=%s" + ROLE_ORDER, (member["id"],)).fetchone()
-    if me is None or me["role_key"] is None:
+    if me is None:
         raise missing()
     org = conn.execute("""
         SELECT o.id,o.name,o.base_currency,o.verification_status::text AS verification_status,
@@ -131,11 +137,12 @@ def my_membership(org_id: UUID, ctx: Context):
         SELECT id,name,city FROM org_branches WHERE org_id=%s AND status='active' ORDER BY name
         """, (org_id,)).fetchall()
     directory = conn.execute(ROLE + " WHERE m.org_id=%s AND m.status='active'" + ROLE_ORDER, (org_id,)).fetchall()
-    return {**me, "flags": {"signatory": member["is_authorized_signatory"], "funder": member["is_funder"]},
+    return {**me, "role": "Owner" if me["is_owner"] else me["role"],
+            "flags": {"signatory": member["is_authorized_signatory"], "funder": member["is_funder"]},
             "limits": {"approval": member["approval_limit"], "signing": member["signing_limit"],
                        "release": member["release_limit"]},
             "organization": org,
-            "directory": [{k: row[k] for k in ("member_id", "name", "role_key", "branch", "home_branch")}
+            "directory": [{k: row[k] for k in ("member_id", "name", "role", "role_key", "branch", "home_branch", "is_owner")}
                           for row in directory]}
 
 

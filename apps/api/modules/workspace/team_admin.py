@@ -1,66 +1,62 @@
-"""Brand team administration: member invites, role changes, offboarding, custom roles, forced reassignment."""
+"""Brand team administration: member invites, role changes, offboarding, custom roles, reassignment.
+
+Roles are custom and permission-based. The subset rule replaces the old numeric rank and branch-manager
+special cases; the owner is organizations.owner_user_id, not a role.
+"""
 import hashlib
 import secrets
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, StringConstraints, model_validator
 
 from modules.messaging.repository import event
 from modules.rbac import keys as k
+from modules.rbac.engine import effective_permissions
+from modules.rbac.roles import is_subset, role_row, validate_grants
 
 from .access import Context, conflict, missing, org_grant, require_org
 from .common import audit, consume_step_up, membership
 from .handoffs import live_claim
 from .outreach import lock_pair
 from .schemas import Input, Name, Note
-from .team import MANAGE_RULES, manage_grant, member_row, read_claim, read_custom_role, read_invite
+from .team import manage_grant, member_row, read_claim, read_custom_role, read_invite
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["team administration"])
 REASSIGN = k.ORG_OUTREACH_OWNER_REASSIGN
-BRANCH_MANAGER_RULE = MANAGE_RULES[1]
-BRANCH_MANAGER_ROLES = {"marketing", "viewer"}
-BRANCH_MANAGER_ONLY = "A Branch Manager manages only Marketing and Viewer members of their own branch."
-ABOVE_OWN = "You cannot grant a role above your own."
 ACTIVE_ROLE = "mr.revoked_at IS NULL AND mr.valid_from<=now() AND (mr.valid_until IS NULL OR mr.valid_until>now())"
-SystemRole = Literal["owner", "brand_manager", "branch_manager", "marketing", "finance", "viewer"]
 # pydantic's EmailStr needs the email-validator package, which the API does not install.
 Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254,
                                          pattern=r"^[^@\s\x00]+@[^@\s\x00]+\.[^@\s\x00]+$")]
 PermissionKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-# A custom grant copies the condition, flag and limit of the Brand Manager's grant (else the Owner's, else the
-# highest system role that has it), so a custom role never loosens a guarded permission.
-COPY_GRANTS = """
-INSERT INTO org_role_permissions(role_id,permission_id,scope,condition_key,requires_flag,limit_kind)
-SELECT %s,p.id,'organization',src.condition_key,src.requires_flag,src.limit_kind FROM permissions p
-LEFT JOIN LATERAL (
-    SELECT rp.condition_key,rp.requires_flag,rp.limit_kind FROM org_role_permissions rp
-    JOIN org_roles r ON r.id=rp.role_id AND r.is_system
-    WHERE rp.permission_id=p.id
-    ORDER BY (r.system_key='brand_manager') DESC,(r.system_key='owner') DESC,r.rank DESC LIMIT 1) src ON true
-WHERE p.side='org' AND p.module IS NULL AND p.key=ANY(%s)"""  # old brand.x.y keys until the role builder
 
 
 class Invite(Input):
     email: Email
-    role_key: SystemRole
+    role_id: UUID
     branch_id: UUID | None = None
+    valid_until: AwareDatetime | None = None
     step_up_event_id: UUID | None = None
 
 
 class RoleChange(Input):
-    role_key: SystemRole | None = None
-    custom_role_id: UUID | None = None
+    role_id: UUID | None = None
+    custom_role_id: UUID | None = None  # old clients used this name for a custom role
     branch_id: UUID | None = None
+    valid_until: AwareDatetime | None = None
     step_up_event_id: UUID | None = None
 
     @model_validator(mode="after")
     def one_role(self):
-        if (self.role_key is None) == (self.custom_role_id is None):
-            raise ValueError("Give exactly one of role_key or custom_role_id")
+        if self.role_id is None and self.custom_role_id is None:
+            raise ValueError("Give a role_id")
         return self
+
+    @property
+    def selected(self):
+        return self.role_id or self.custom_role_id
 
 
 class Offboarding(Input):
@@ -71,7 +67,8 @@ class Offboarding(Input):
 class CustomRole(Input):
     name: Name
     description: Note | None = None
-    permissions: list[PermissionKey] = Field(min_length=1, max_length=33)
+    branch_id: UUID | None = None
+    permissions: list[PermissionKey] = Field(min_length=1, max_length=400)
     step_up_event_id: UUID | None = None
 
 
@@ -87,86 +84,64 @@ def require_proof(data):
 
 
 def lock_team(conn, org_id):
-    # One team change at a time, so the Owner checks below are not raced.
+    # One team change at a time, so the owner checks below are not raced.
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (f"team:{org_id}",))
 
 
-def roles_of(conn, member_id):
+def role_assignments(conn, member_id):
     return conn.execute(f"""
-        SELECT r.id,r.system_key,r.name,r.rank,mr.branch_id FROM org_member_roles mr JOIN org_roles r ON r.id=mr.role_id
-        WHERE mr.member_id=%s AND {ACTIVE_ROLE} ORDER BY (r.system_key IS NOT NULL) DESC,r.rank DESC,r.name
+        SELECT r.id, r.name, mr.branch_id, mr.valid_until FROM org_member_roles mr
+        JOIN org_roles r ON r.id = mr.role_id
+        WHERE mr.member_id=%s AND {ACTIVE_ROLE} ORDER BY r.name, r.id
         """, (member_id,)).fetchall()
-
-
-def system_rank(roles):
-    return max((r["rank"] for r in roles if r["system_key"]), default=0)
-
-
-def active_branch(conn, org_id, branch_id):
-    return branch_id is not None and conn.execute(
-        "SELECT 1 FROM org_branches WHERE id=%s AND org_id=%s AND status='active'", (branch_id, org_id)).fetchone() is not None
-
-
-def system_role(conn, key):
-    return conn.execute("""
-        SELECT id,system_key,name,rank,scope_rule::text AS scope_rule FROM org_roles WHERE system_key=%s
-        """, (key,)).fetchone()
 
 
 def target_member(conn, org_id, member_id):
     member = conn.execute("""
-        SELECT m.id,m.user_id,m.status::text AS status,m.home_branch_id,u.full_name AS name
-        FROM org_members m JOIN users u ON u.id=m.user_id WHERE m.org_id=%s AND m.id=%s FOR UPDATE OF m
+        SELECT m.id,m.user_id,m.status::text AS status,m.home_branch_id,u.full_name AS name,
+               o.owner_user_id=m.user_id AS is_owner
+        FROM org_members m JOIN users u ON u.id=m.user_id JOIN organizations o ON o.id=m.org_id
+        WHERE m.org_id=%s AND m.id=%s FOR UPDATE OF m
         """, (org_id, member_id)).fetchone()
     if member is None:
         raise missing()
-    member["roles"] = roles_of(conn, member_id)
-    member["keys"] = {r["system_key"] for r in member["roles"] if r["system_key"]}
-    member["rank"] = max((r["rank"] for r in member["roles"]), default=0)
+    member["roles"] = role_assignments(conn, member_id)
     member["branch"] = next((r["branch_id"] for r in member["roles"] if r["branch_id"]), None) or member["home_branch_id"]
     return member
 
 
-def check_rank(caller_rank, target):
-    if target["rank"] > caller_rank:
-        raise conflict("You cannot change someone above your own role.")
+def check_manageable(conn, uid, org_id, target):
+    """The subset rule: the caller must hold everything the target holds."""
+    caller = effective_permissions(conn, uid, org_id) or {"owner": False, "permissions": []}
+    theirs = effective_permissions(conn, target["user_id"], org_id) or {"owner": False, "permissions": []}
+    if not is_subset(caller, theirs):
+        raise conflict("You cannot change someone who holds permissions you do not hold.")
 
 
-def active_owners(conn, org_id, *, excluding=None):
-    return conn.execute(f"""
-        SELECT DISTINCT m.id,m.user_id FROM org_member_roles mr
-        JOIN org_roles r ON r.id=mr.role_id AND r.system_key='owner'
-        JOIN org_members m ON m.id=mr.member_id AND m.status='active'
-        WHERE mr.org_id=%s AND m.id IS DISTINCT FROM %s AND {ACTIVE_ROLE}
-        """, (org_id, excluding)).fetchall()
-
-
-def new_roles(conn, org_id, target, data):
-    """The role rows a change grants, with the branch each role's scope rule allows."""
-    if data.branch_id is not None and not active_branch(conn, org_id, data.branch_id):
+def role_for_assignment(conn, org_id, role_id, branch_id):
+    role = role_row(conn, org_id, role_id)
+    if role is None or role["archived_at"] is not None:
         raise missing()
-    current = target["branch"] if active_branch(conn, org_id, target["branch"]) else None
-    if data.custom_role_id:
-        custom = conn.execute("""
-            SELECT id,name,rank FROM org_roles WHERE id=%s AND org_id=%s AND system_key IS NULL AND archived_at IS NULL
-            """, (data.custom_role_id, org_id)).fetchone()
-        if custom is None:
-            raise missing()
-        # Custom grants add on top of read-only access, on the member's branch when they have one.
-        viewer, branch = system_role(conn, "viewer"), data.branch_id or current
-        return {"key": None, "rank": max(viewer["rank"], custom["rank"]), "branch": branch,
-                "rows": [(viewer["id"], branch), (custom["id"], branch)], "names": [viewer["name"], custom["name"]]}
-    role = system_role(conn, data.role_key)
-    if role["scope_rule"] == "organization_only":
-        if data.branch_id is not None:
-            raise HTTPException(422, "This role is organization-wide.")
-        branch = None
-    else:
-        branch = data.branch_id or current
-        if branch is None and role["scope_rule"] == "branch_only":
-            raise HTTPException(422, "Pick a branch for this role.")
-    return {"key": role["system_key"], "rank": role["rank"], "branch": branch, "rows": [(role["id"], branch)],
-            "names": [role["name"]]}
+    if role["branch_id"] is not None:
+        if branch_id is not None and branch_id != role["branch_id"]:
+            raise HTTPException(422, "This role belongs to one branch.")
+        branch_id = role["branch_id"]
+    if branch_id is not None and not conn.execute(
+            "SELECT 1 FROM org_branches WHERE id=%s AND org_id=%s AND status='active'", (branch_id, org_id)).fetchone():
+        raise missing()
+    role["grants"] = conn.execute("""
+        SELECT p.key, p.module, rp.scope::text AS scope, rp.condition_key,
+               rp.requires_flag::text AS requires_flag, rp.limit_kind::text AS limit_kind
+        FROM org_role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=%s
+        """, (role_id,)).fetchall()
+    return role, branch_id
+
+
+def check_role_grant(conn, uid, org_id, role, branch_id):
+    from modules.rbac.role_router import _can_assign_role
+    caller = effective_permissions(conn, uid, org_id) or {"owner": False, "permissions": []}
+    if not _can_assign_role(conn, caller, role, branch_id):
+        raise conflict("You can grant only permissions you hold, at the same or a narrower scope.")
 
 
 @router.post("/team/invites", status_code=201)
@@ -177,17 +152,8 @@ def invite_member(org_id: UUID, data: Invite, ctx: Context):
     if grant is None:
         raise missing()
     require_proof(data)
-    role = system_role(conn, data.role_key)
-    if role["rank"] > system_rank(roles_of(conn, caller["id"])):
-        raise conflict(ABOVE_OWN)
-    if grant["condition_key"] == BRANCH_MANAGER_RULE and data.role_key not in BRANCH_MANAGER_ROLES:
-        raise conflict(BRANCH_MANAGER_ONLY)
-    if role["scope_rule"] == "organization_only" and data.branch_id is not None:
-        raise HTTPException(422, "This role is organization-wide.")
-    if role["scope_rule"] == "branch_only" and data.branch_id is None:
-        raise HTTPException(422, "Pick a branch for this role.")
-    if data.branch_id is not None and not active_branch(conn, org_id, data.branch_id):
-        raise missing()
+    role, branch_id = role_for_assignment(conn, org_id, data.role_id, data.branch_id)
+    check_role_grant(conn, uid, org_id, role, branch_id)
     if conn.execute("""
         SELECT 1 FROM org_members m JOIN users u ON u.id=m.user_id
         WHERE m.org_id=%s AND m.status<>'removed' AND (u.email=%s::citext OR m.work_email=%s::citext)
@@ -199,75 +165,28 @@ def invite_member(org_id: UUID, data: Invite, ctx: Context):
     if conn.execute("""
         SELECT 1 FROM org_member_invites WHERE org_id=%s AND email=%s::citext AND role_id=%s
           AND branch_id IS NOT DISTINCT FROM %s AND status='pending'
-        """, (org_id, data.email, role["id"], data.branch_id)).fetchone():
+        """, (org_id, data.email, role["id"], branch_id)).fetchone():
         raise conflict("An invite is already pending for this email and role.")
-    consume_step_up(conn, uid, data.step_up_event_id, "role_change", "organization", org_id)
+    proof_row = consume_step_up(conn, uid, data.step_up_event_id, "role_change", "organization", org_id)
     # Only the hash is stored. The token travels in the invite email, which this demo does not send.
     token = secrets.token_urlsafe(32)
     invite_id = conn.execute("""
         INSERT INTO org_member_invites(org_id,email,role_id,branch_id,invited_by_member_id,token_hash,expires_at)
         VALUES (%s,%s,%s,%s,%s,%s,now()+interval '7 days') RETURNING id
-        """, (org_id, data.email, role["id"], data.branch_id, caller["id"],
+        """, (org_id, data.email, role["id"], branch_id, caller["id"],
               hashlib.sha256(token.encode()).digest())).fetchone()["id"]
     audit(conn, uid, "member.invited", "org_member_invite", invite_id, org_id=org_id,
-          metadata={"role_key": data.role_key, "branch_id": str(data.branch_id) if data.branch_id else None})
+          metadata={"role_id": str(role["id"]), "role": role["name"], "branch_id": str(branch_id) if branch_id else None})
     return read_invite(conn, invite_id)
 
 
 @router.post("/team/members/{member_id}/role")
 def change_role(org_id: UUID, member_id: UUID, data: RoleChange, ctx: Context):
-    conn, uid = ctx
-    caller = membership(conn, uid, org_id)
-    lock_team(conn, org_id)
-    target = target_member(conn, org_id, member_id)
-    if target["status"] != "active":
-        raise missing()
-    grant = manage_grant(conn, uid, org_id, target["branch"])
-    if grant is None:
-        raise missing()
-    require_proof(data)
-    new = new_roles(conn, org_id, target, data)
-    caller_roles = roles_of(conn, caller["id"])
-    caller_rank = system_rank(caller_roles)
-    if "owner" in target["keys"]:
-        if not any(r["system_key"] == "owner" for r in caller_roles):
-            raise conflict("Only an Owner changes an Owner.")
-        # The commit-time trigger also keeps one Owner; checking here gives the sentence instead.
-        if new["key"] != "owner" and not active_owners(conn, org_id, excluding=member_id):
-            raise conflict("Keep at least one other active Owner. Add a second Owner first.")
-    if member_id == caller["id"]:
-        raise conflict("Ask another administrator to change your own role.")
-    check_rank(caller_rank, target)
-    if new["rank"] > caller_rank:
-        raise conflict(ABOVE_OWN)
-    if grant["condition_key"] == BRANCH_MANAGER_RULE and not (
-            target["keys"] <= BRANCH_MANAGER_ROLES and new["key"] in BRANCH_MANAGER_ROLES
-            and new["branch"] == grant["role_branch_id"]):
-        raise conflict(BRANCH_MANAGER_ONLY)
-    if new["branch"] != target["branch"] and manage_grant(conn, uid, org_id, new["branch"]) is None:
-        raise missing()
-    proof = consume_step_up(conn, uid, data.step_up_event_id, "role_change", "org_member", member_id)
-    before = [r["name"] for r in target["roles"]]
-    conn.execute("UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s AND revoked_at IS NULL", (member_id,))
-    for role_id, branch in new["rows"]:
-        conn.execute("""
-            INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id,granted_by_member_id,step_up_event_id)
-            VALUES (%s,%s,%s,%s,%s,%s)
-            """, (org_id, member_id, role_id, branch, caller["id"], proof["id"]))
-    change = {"from": before, "to": new["names"], "branch_id": str(new["branch"]) if new["branch"] else None,
-              "changed_by_member_id": str(caller["id"])}
-    conn.execute("INSERT INTO risk_alerts(org_id,alert_type,member_id,details) VALUES (%s,'role_change',%s,%s)",
-                 (org_id, member_id, Jsonb(change)))
-    actor = conn.execute("SELECT full_name FROM users WHERE id=%s", (uid,)).fetchone()["full_name"]
-    label = " + ".join(new["names"])
-    for owner in active_owners(conn, org_id):
-        conn.execute("""
-            INSERT INTO notifications(recipient_user_id,context_party,org_id,type,title,body,entity_type,entity_id,
-                deep_link,routed_reason)
-            VALUES (%s,'brand',%s,'member.role_changed','Role changed',%s,'org_member',%s,'/brand/team','owner_alert')
-            """, (owner["user_id"], org_id, f"{actor} changed {target['name']}'s role to {label}.", member_id))
-    audit(conn, uid, "member.role_changed", "org_member", member_id, org_id=org_id, metadata=change)
-    return member_row(conn, org_id, member_id)
+    """Compatibility wrapper around PUT /members/{member}/roles for one role."""
+    from modules.rbac.role_router import Assignment, Assignments, assign_roles
+    return assign_roles(org_id, member_id, Assignments(
+        roles=[Assignment(role_id=data.selected, branch_id=data.branch_id, valid_until=data.valid_until)],
+        step_up_event_id=data.step_up_event_id), ctx)
 
 
 @router.post("/team/members/{member_id}/offboard")
@@ -282,13 +201,11 @@ def offboard(org_id: UUID, member_id: UUID, data: Offboarding, ctx: Context):
     require_proof(data)
     if member_id == caller["id"]:
         raise conflict("You cannot offboard yourself.")
-    if "owner" in target["keys"]:
-        raise conflict("Owners cannot be offboarded here. Change their role first.")
+    if target["is_owner"]:
+        raise conflict("Owners cannot be offboarded here. Transfer ownership or close the company first.")
     if target["status"] != "active":
         raise conflict("This member is already offboarded.")
-    check_rank(system_rank(roles_of(conn, caller["id"])), target)
-    if grant["condition_key"] == BRANCH_MANAGER_RULE and not target["keys"] <= BRANCH_MANAGER_ROLES:
-        raise conflict(BRANCH_MANAGER_ONLY)
+    check_manageable(conn, uid, org_id, target)
     consume_step_up(conn, uid, data.step_up_event_id, "role_change", "org_member", member_id)
     conn.execute("UPDATE org_members SET status='suspended',suspended_at=now() WHERE id=%s", (member_id,))
     # Their live relationships and open deals wait in the queue until an Owner or Brand Manager reassigns them.
@@ -317,29 +234,40 @@ def offboard(org_id: UUID, member_id: UUID, data: Offboarding, ctx: Context):
 
 @router.post("/team/roles", status_code=201)
 def create_custom_role(org_id: UUID, data: CustomRole, ctx: Context):
+    """Compatibility endpoint for the old Team screen. New clients use POST /roles."""
     conn, uid = ctx
     caller = membership(conn, uid, org_id)
-    # Organization-wide managers only: a Branch Manager's grant is tied to their branch.
     if manage_grant(conn, uid, org_id, None, k.ORG_TEAM_ROLES_CREATE) is None:
         raise missing()
     require_proof(data)
-    keys = list(dict.fromkeys(data.permissions))
-    known = {row["key"] for row in conn.execute(
-        "SELECT key FROM permissions WHERE side='org' AND module IS NULL AND key=ANY(%s)", (keys,))}
-    unknown = [key for key in keys if key not in known]
-    if unknown:
-        raise HTTPException(422, "Unknown brand permission: " + ", ".join(unknown))
-    if conn.execute("SELECT 1 FROM org_roles WHERE (org_id=%s OR org_id IS NULL) AND lower(name)=lower(%s)",
+    if data.branch_id is not None and not conn.execute(
+            "SELECT 1 FROM org_branches WHERE id=%s AND org_id=%s AND status='active'",
+            (data.branch_id, org_id)).fetchone():
+        raise missing()
+    if conn.execute("SELECT 1 FROM org_roles WHERE org_id=%s AND lower(name)=lower(%s)",
                     (org_id, data.name)).fetchone():
         raise conflict("A role with this name already exists.")
+    requested = [{"key": key, "scope": "branch" if data.branch_id else "organization", "branch_id": data.branch_id}
+                 for key in dict.fromkeys(data.permissions)]
+    try:
+        grants, _warnings = validate_grants(conn, org_id, uid, requested)
+    except PermissionError as exc:
+        raise conflict(str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
     consume_step_up(conn, uid, data.step_up_event_id, "role_change", "organization", org_id)
     role_id = conn.execute("""
-        INSERT INTO org_roles(org_id,name,description,scope_rule,rank,is_system,created_by_member_id)
-        VALUES (%s,%s,%s,'either',30,false,%s) RETURNING id
-        """, (org_id, data.name, data.description, caller["id"])).fetchone()["id"]
-    conn.execute(COPY_GRANTS, (role_id, keys))
+        INSERT INTO org_roles(org_id,name,description,scope_rule,branch_id,created_by_member_id)
+        VALUES (%s,%s,%s,'either',%s,%s) RETURNING id
+        """, (org_id, data.name, data.description, data.branch_id, caller["id"])).fetchone()["id"]
+    for grant in grants:
+        conn.execute("""
+            INSERT INTO org_role_permissions(role_id,permission_id,scope,condition_key,requires_flag,limit_kind)
+            SELECT %s,id,%s,%s,%s,%s FROM permissions WHERE key=%s
+            """, (role_id, grant["scope"], grant.get("condition_key"), grant.get("requires_flag"),
+                   grant.get("limit_kind"), grant["key"]))
     audit(conn, uid, "role.created", "org_role", role_id, org_id=org_id,
-          metadata={"name": data.name, "permissions": keys})
+          metadata={"name": data.name, "permissions": [g["key"] for g in grants]})
     return read_custom_role(conn, role_id)
 
 
