@@ -1,4 +1,5 @@
 """Creator workspace: network and collaboration requests, managers, activity and calendar."""
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -9,7 +10,7 @@ from pydantic import AwareDatetime, Field
 from modules.rbac import keys as k
 from modules.rbac.legacy import OLD_FOR
 
-from .access import Context, conflict, missing, require_creator
+from .access import Context, conflict, creator_grant, missing, require_creator
 from .common import audit
 from .schemas import Input, Name, Note
 
@@ -49,6 +50,7 @@ class ManagerSettings(Input):
     sees_amounts: bool | None = None
     sees_earnings: bool | None = None
     sees_disputes: bool | None = None
+    access_ends_at: AwareDatetime | None = None  # null clears the end date
 
 
 class Settings(Input):
@@ -164,20 +166,32 @@ def decide_collab_request(creator_id: UUID, request_id: UUID, data: CollabDecisi
 def team(creator_id: UUID, ctx: Context):
     """Managers and routing. A manager sees only their own entry, never payout details."""
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, k.CREATOR_TEAM_LIST_VIEW)
+    # Any active manager may read their own entry; the team list key is needed only to see other managers,
+    # and the query below already narrows a manager to their own row.
+    actor = creator_grant(conn, uid, creator_id, k.CREATOR_TEAM_LIST_VIEW)
+    if actor is None:
+        own = conn.execute("""
+            SELECT cm.id FROM creator_managers cm WHERE cm.creator_id=%s AND cm.manager_user_id=%s
+              AND cm.status='active' AND cm.revoked_at IS NULL
+              AND (cm.access_ends_at IS NULL OR cm.access_ends_at>now())
+            """, (creator_id, uid)).fetchone()
+        if own is None:
+            raise missing()
+        actor = {"manager_id": own["id"]}
     managers = conn.execute("""
         SELECT cm.id,cm.manager_user_id,u.full_name AS name,cm.invited_email,cm.status::text AS status,
             r.id AS role_id,r.name AS role,cm.ask_me_first,cm.delegated_signing_enabled,
-            cm.delegated_signing_cap,cm.delegated_signing_currency,cm.accepted_at,
+            cm.delegated_signing_cap,cm.delegated_signing_currency,cm.accepted_at,cm.access_ends_at,
+            cm.invite_expires_at,
             EXISTS (SELECT 1 FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
                 WHERE x.manager_id=cm.id AND x.effect='allow' AND p.key='creator.payments.view_amounts'
-                AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_amounts,
+                AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_amounts,
             EXISTS (SELECT 1 FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
                 WHERE x.manager_id=cm.id AND x.effect='allow' AND p.key='creator.earnings.view'
-                AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_earnings,
+                AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_earnings,
             EXISTS (SELECT 1 FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
                 WHERE x.manager_id=cm.id AND x.effect='allow' AND p.key='creator.disputes.view_details'
-                AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_disputes
+                AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())) AS sees_disputes
         FROM creator_managers cm LEFT JOIN users u ON u.id=cm.manager_user_id
         JOIN creator_roles r ON r.id=cm.role_id
         WHERE cm.creator_id=%s AND (%s::uuid IS NULL OR cm.id=%s) ORDER BY cm.invited_at,cm.id
@@ -214,6 +228,10 @@ def update_manager(creator_id: UUID, manager_id: UUID, data: ManagerSettings, ct
         if role is None:
             raise missing()
         conn.execute("UPDATE creator_managers SET role_id=%s WHERE id=%s", (role["id"], manager_id))
+    if "access_ends_at" in changes:
+        if data.access_ends_at is not None and data.access_ends_at <= datetime.now(UTC):
+            raise HTTPException(422, "The access end date must be in the future.")
+        conn.execute("UPDATE creator_managers SET access_ends_at=%s WHERE id=%s", (data.access_ends_at, manager_id))
     if changes.get("ask_me_first") is not None:
         conn.execute("UPDATE creator_managers SET ask_me_first=%s WHERE id=%s", (changes["ask_me_first"], manager_id))
     if "delegated_signing_enabled" in changes or "delegated_signing_cap" in changes:
@@ -221,10 +239,12 @@ def update_manager(creator_id: UUID, manager_id: UUID, data: ManagerSettings, ct
         cap = changes.get("delegated_signing_cap", manager["delegated_signing_cap"])
         if enabled and cap is None:
             raise HTTPException(422, "Set a signing cap before turning on delegated signing")
+        from .creator_admin import team_settings  # creator_admin imports this module
+        currency = team_settings(conn, creator_id)["signing_currency"]
         conn.execute("""
             UPDATE creator_managers SET delegated_signing_enabled=%s,delegated_signing_cap=%s,
-                delegated_signing_currency=CASE WHEN %s::numeric IS NULL THEN NULL ELSE 'INR' END WHERE id=%s
-            """, (bool(enabled), cap, cap, manager_id))
+                delegated_signing_currency=CASE WHEN %s::numeric IS NULL THEN NULL ELSE %s END WHERE id=%s
+            """, (bool(enabled), cap, cap, currency, manager_id))
     for field, key in TOGGLES.items():
         if changes.get(field) is None:
             continue
@@ -234,13 +254,15 @@ def update_manager(creator_id: UUID, manager_id: UUID, data: ManagerSettings, ct
                 SELECT %s,%s,p.id,'allow' FROM permissions p WHERE p.key=%s AND NOT EXISTS (
                     SELECT 1 FROM creator_manager_overrides x WHERE x.manager_id=%s AND x.permission_id=p.id
                       AND x.effect='allow' AND x.deal_id IS NULL AND x.item_key IS NULL AND x.cap_amount IS NULL
-                      AND x.valid_until IS NULL)
+                      AND x.valid_until IS NULL AND x.revoked_at IS NULL)
                 """, (creator_id, manager_id, key, manager_id))
         else:
-            # Off removes every allow row of the toggle, so the team flag and the effective grant agree.
+            # Off ends every live allow row of the toggle, so the team flag and the effective grant agree.
+            # The rows stay with revoked_at set, so the history is kept.
             conn.execute("""
-                DELETE FROM creator_manager_overrides x USING permissions p
+                UPDATE creator_manager_overrides x SET revoked_at=now() FROM permissions p
                 WHERE x.manager_id=%s AND x.permission_id=p.id AND p.key=%s AND x.effect='allow'
+                  AND x.revoked_at IS NULL
                 """, (manager_id, key))
     audit(conn, uid, "manager.updated", "creator_manager", manager_id, creator_id=creator_id,
           metadata={k: str(v) for k, v in changes.items()})
@@ -276,18 +298,27 @@ def update_settings(creator_id: UUID, data: Settings, ctx: Context):
 
 
 @router.get("/activity")
-def activity(creator_id: UUID, ctx: Context):
+def activity(creator_id: UUID, ctx: Context, manager_id: UUID | None = None):
+    """The creator, and a manager holding creator.activity.all.view, see every manager's actions; a manager
+    with only creator.activity.own.view sees their own. Manager entries read "Max, on behalf of Creator"."""
     conn, uid = ctx
     actor = require_creator(conn, uid, creator_id, k.CREATOR_ACTIVITY_OWN_VIEW)
+    sees_all = actor["manager_id"] is None or creator_grant(conn, uid, creator_id, k.CREATOR_ACTIVITY_ALL_VIEW)
+    only = manager_id if sees_all else actor["manager_id"]
     return {"entries": conn.execute("""
         SELECT a.id,a.occurred_at,a.action,a.entity_type,a.entity_id,a.deal_id,u.full_name AS actor_name,
-            a.actor_capacity::text AS actor_capacity,(a.creator_manager_id IS NOT NULL) AS by_manager
+            a.actor_capacity::text AS actor_capacity,(a.creator_manager_id IS NOT NULL) AS by_manager,
+            a.creator_manager_id AS manager_id,
+            -- Only a display label: audit metadata can hold payout masks or brand-internal ids.
+            jsonb_strip_nulls(jsonb_build_object('label', a.metadata->'label')) AS metadata,
+            CASE WHEN a.creator_manager_id IS NOT NULL THEN u.full_name || ', on behalf of ' || c.display_name
+                 ELSE u.full_name END AS label
         FROM audit_log a LEFT JOIN users u ON u.id=a.actor_user_id LEFT JOIN deals d ON d.id=a.deal_id
-        WHERE (a.on_behalf_of_creator_id=%s OR d.creator_id=%s
-               OR a.actor_user_id=(SELECT owner_user_id FROM creators WHERE id=%s))
+        JOIN creators c ON c.id=%s
+        WHERE (a.on_behalf_of_creator_id=c.id OR d.creator_id=c.id OR a.actor_user_id=c.owner_user_id)
           AND (%s::uuid IS NULL OR a.creator_manager_id=%s)
         ORDER BY a.occurred_at DESC,a.id DESC LIMIT 100
-        """, (creator_id, creator_id, creator_id, actor["manager_id"], actor["manager_id"])).fetchall()}
+        """, (creator_id, only, only)).fetchall()}
 
 
 @router.get("/calendar")

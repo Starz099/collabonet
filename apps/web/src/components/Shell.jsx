@@ -9,6 +9,8 @@ import { navFor } from "../lib/perms.js";
 import { ORG, creatorById } from "../lib/data.js";
 import { Avatar, Chip, Select, Toast } from "./ui.jsx";
 import { cn } from "../lib/cn.js";
+import { ActingAsBanner } from "../features/creator-team/ManagerView.jsx";
+import InviteNotice from "../features/creator-team/InviteNotice.jsx";
 
 // The signed-in account's workspaces, from GET /api/v1/account.
 export function WorkspaceSwitcher() {
@@ -30,7 +32,7 @@ export function WorkspaceSwitcher() {
 }
 
 export default function Shell() {
-  const { state, session, branchView, setBranchView, actor, reload, status } = useApp();
+  const { state, session, branchView, setBranchView, reload, status } = useApp();
   const auth = useAuth();
   const navigate = useNavigate();
   const signOut = async () => { await auth.signOut(); navigate("/start"); };
@@ -99,12 +101,8 @@ export default function Shell() {
             {isBrand && p.scope === "branch" && <Chip>Branch: {p.branch}</Chip>}
           </div>
         </header>
-        {session.isManager && (
-          <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-5 py-2 text-[13px] text-warn">
-            <Icons.UserCog size={14} />
-            <span>Acting as <b>{creatorById(session.creatorId).name}</b>. You are {actor.name}, {actor.roleLabel}. Every action is labeled "by Manager, on behalf of Creator". Items outside your scope show as locked.</span>
-          </div>
-        )}
+        <InviteNotice />
+        {session.isManager && <ActingAsBanner />}
         <main className={cn("min-h-0 flex-1", inbox ? "overflow-hidden" : "overflow-y-auto")}>
           {inbox ? <div className="h-full"><Outlet /></div> : <div className="mx-auto w-full max-w-6xl px-6 py-8"><Outlet /></div>}
         </main>

@@ -33,7 +33,7 @@ PERSONAS = {
     "scheduler": ("brand", {}),  # also a Talent Desk coordinator; Cara's manager role is in the switcher
     "nia": ("creator", {"network": "Kabir Mehta"}),
     # Disputes, reviews and team administration (seed_disputes.py, seed_team.py, seed_creator_admin.py)
-    "bela": ("brand", {"team": "kiran@lumen.example", "roster": "Vikram Sen"}),
+    "bela": ("brand", {"team": "kiran.lumen", "roster": "Vikram Sen"}),
     "tara": ("creator", {"deals": "Old Delhi Food Walk: Tara"}),
     "isha": ("creator", {"deals": "Monsoon Getaway Reels: Isha"}),
     "rohan": ("creator", {"deals": "Morning Workout Hydration: Rohan"}),

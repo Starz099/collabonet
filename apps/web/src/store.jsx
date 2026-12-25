@@ -87,8 +87,12 @@ export function AppProvider({ children }) {
       return { key: person.id, persona: "brand", orgId: workspace.id, person, isManager: false, branch: person.scope === "branch" ? person.branch : branchView, workspace };
     }
     const isManager = !!workspace.manager_id;
-    return { key: isManager ? workspace.manager_id : "creator", persona: "creator", creatorId: workspace.id, isManager, person: { id: workspace.manager_id || workspace.id, name: account.full_name }, workspace };
-  }, [ready, workspace, data.self, branchView, account]);
+    // A manager's permissions change while they work (access requests, overrides): the manager context
+    // loaded with the workspace is fresher than the account's list, so the buttons follow it.
+    const ctx = isManager ? data.state.managerContext : null;
+    const scoped = ctx && !ctx.owner ? { ...workspace, effective: [...ctx.allowed.map((key) => ({ key })), ...ctx.dealAllowed.map((g) => ({ key: g.key, deal_id: g.deal_id }))] } : workspace;
+    return { key: isManager ? workspace.manager_id : "creator", persona: "creator", creatorId: workspace.id, isManager, person: { id: workspace.manager_id || workspace.id, name: account.full_name }, workspace: scoped };
+  }, [ready, workspace, data.self, data.state.managerContext, branchView, account]);
 
   const state = useMemo(() => ({ ...data.state, ...extra, toast }), [data.state, extra, toast]);
 
@@ -99,8 +103,7 @@ export function AppProvider({ children }) {
     const actor = buildActor(cur, session);
     const check = authorize(cur, session, { type, ...payload, actor });
     if (!check.ok) { showToast(check.reason, "bad"); return false; }
-    // No server queue backs "Ask me first", so a binding manager action stops here.
-    if (check.queue) { showToast(`Ask me first is on. ${creatorById(session.creatorId).name} confirms binding actions from their own account.`, "warn"); return false; }
+    // Ask me first is decided by the server: a binding manager action comes back queued (202).
     const handler = HANDLERS[type];
     if (!handler) { showToast(unavailableText(type), "warn"); return false; }
     const ctx = {

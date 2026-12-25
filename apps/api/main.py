@@ -20,7 +20,7 @@ origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.stri
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -56,13 +56,27 @@ def health_db():
     }
 
 
-@app.post("/internal/jobs/ping")
-def cron_ping(x_cron_secret: str = Header(default="")):
-    """Target for the Cloudflare cron Worker. Proves the secret handshake works."""
+def check_cron_secret(x_cron_secret: str):
     expected = os.getenv("CRON_SECRET", "")
     if not expected or not hmac.compare_digest(x_cron_secret, expected):
         raise HTTPException(401, "bad cron secret")
+
+
+@app.post("/internal/jobs/ping")
+def cron_ping(x_cron_secret: str = Header(default="")):
+    """Target for the Cloudflare cron Worker. Proves the secret handshake works."""
+    check_cron_secret(x_cron_secret)
     return {"status": "ok", "ran_at": time.time()}
+
+
+@app.post("/internal/jobs/expire-access")
+def cron_expire_access(x_cron_secret: str = Header(default="")):
+    """Ends role assignments, overrides and manager access whose end date has passed. Safe to run repeatedly."""
+    check_cron_secret(x_cron_secret)
+    from modules.messaging.repository import connection
+    with connection() as conn:
+        rows = conn.execute("SELECT kind, ended FROM fn_end_expired_access()").fetchall()
+    return {"status": "ok", "ran_at": time.time(), "ended": {row["kind"]: row["ended"] for row in rows}}
 
 
 from modules.messaging.router import router as messaging_router
@@ -83,11 +97,20 @@ app.include_router(role_router)
 from modules.rbac.creator_roles_router import router as creator_roles_router
 app.include_router(creator_roles_router)
 
-from modules.workspace import (approvals, campaigns, contracts, creator_admin, creators, deals, deliverables, disputes,
-                               handoffs, identity, network, outreach, payments, team, team_admin)
+from modules.workspace import (approvals, branches, campaigns, contracts, creator_admin, creators, deals, deliverables,
+                               disputes, handoffs, identity, network, outreach, payments, staff, team, team_admin)
 
 for workspace_router in (identity.router, creators.router, outreach.router, handoffs.router, deals.router,
                          contracts.router, deliverables.router, campaigns.router, approvals.router,
                          payments.router, team.router, network.router, disputes.router, team_admin.router,
-                         creator_admin.router):
+                         creator_admin.router, branches.router, staff.router):
     app.include_router(workspace_router)
+
+
+# Creator team (Phase 6): overrides, manager context, invites addressed to the caller, the Ask me first queue.
+from modules.rbac.engine import AskMeFirst
+from modules.workspace import creator_team, manager_actions
+
+for workspace_router in (creator_team.router, creator_team.me_router, manager_actions.router):
+    app.include_router(workspace_router)
+app.add_exception_handler(AskMeFirst, manager_actions.queue_ask_me_first)

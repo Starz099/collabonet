@@ -45,7 +45,8 @@ class StepUpRequest(BaseModel):
 def personas():
     with connection() as conn:
         users = conn.execute("""
-            SELECT id, full_name, email, substr(neon_auth_subject, %s) AS key FROM users
+            SELECT id, full_name, email::text AS email, username::text AS username, account_kind,
+                   substr(neon_auth_subject, %s) AS key FROM users
             WHERE neon_auth_subject LIKE %s AND status='active' AND deleted_at IS NULL
             ORDER BY full_name, id
             """, (len(DEMO_PREFIX) + 1, DEMO_PREFIX + "%")).fetchall()
@@ -57,6 +58,7 @@ def personas():
                            "branch": w.get("branch")} for w in info["workspaces"]]
             if workspaces:
                 out.append({"key": user["key"], "full_name": user["full_name"], "email": user["email"],
+                            "username": user["username"], "account_kind": user["account_kind"],
                             "workspaces": workspaces})
     return {"personas": out}
 

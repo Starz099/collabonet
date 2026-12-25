@@ -299,7 +299,7 @@ def who_has(conn, org_id, key):
         JOIN users u ON u.id = m.user_id
         LEFT JOIN org_branches b ON b.id = x.branch_id
         WHERE x.org_id = %s AND x.permission_id = %s AND x.effect = 'allow'
-          AND (x.valid_until IS NULL OR x.valid_until > now())
+          AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until > now())
         ORDER BY u.full_name
         """, (org_id, perm["id"])).fetchall()
     return {"key": key, "roles": roles, "members": [*people, *overrides]}

@@ -85,14 +85,11 @@ def update_organization(org_id: UUID, data: OrganizationPatch, ctx: Context):
 
 
 @router.get("/organizations/{org_id}/branches")
-def branches(org_id: UUID, ctx: Context):
+def branches(org_id: UUID, ctx: Context, include_archived: bool = False):
+    from .branches import list_branches
     conn, uid = ctx
-    memberships = organization_access(conn, uid, org_id)
-    ids = [w["branch_id"] for w in memberships if w["branch_id"]]
-    return {"branches": conn.execute("""
-        SELECT id, name, city, country, timezone FROM org_branches
-        WHERE org_id=%s AND status='active' AND (%s OR id=ANY(%s::uuid[])) ORDER BY name, id
-        """, (org_id, any(w["branch_id"] is None for w in memberships), ids)).fetchall()}
+    organization_access(conn, uid, org_id)
+    return {"branches": list_branches(conn, uid, org_id, include_archived)}
 
 
 @router.get("/organizations/{org_id}/members")

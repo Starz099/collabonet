@@ -270,9 +270,21 @@ const ACTION_TEXT = {
   "dispute.requested": "Asked to raise a dispute", "dispute.raised": "Raised a dispute", "dispute.cancelled": "Cancelled a dispute request",
   "dispute.evidence_added": "Added dispute evidence", "dispute.ai_assessed": "Closed the evidence window for AI mediation",
   "dispute.responded": "Answered the AI mediator's recommendation", "dispute.resolved": "Applied the dispute outcome", "review.submitted": "Submitted a review",
-  "member.invited": "Invited a team member", "member.role_changed": "Changed a team member's role", "member.suspended": "Offboarded a team member",
+  "member.invited": "Invited a team member", "member.role_changed": "Changed a team member's role", "member.suspended": "Suspended a team member",
+  "member.reactivated": "Reactivated a team member", "member.offboarded": "Offboarded a team member", "member.staff_created": "Added an employee",
+  "member.updated": "Edited a team member", "member.authority_changed": "Changed a team member's authority",
+  "member.override_added": "Gave a team member personal access", "member.override_revoked": "Revoked a team member's personal access",
+  "branch.created": "Created a branch", "branch.updated": "Edited a branch", "branch.archived": "Archived a branch",
+  "budget.set": "Set a budget", "budget.updated": "Changed a budget", "budget.archived": "Archived a budget",
   "role.created": "Created a custom role", "outreach.reassigned": "Reassigned a creator relationship", "manager.invited": "Invited a manager",
   "payout.changed": "Changed the payout account", "access.requested": "Asked the creator for access",
+  "access.approved": "Approved an access request", "access.denied": "Denied an access request",
+  "manager.accepted": "Accepted the manager invite", "manager.declined": "Declined the manager invite",
+  "manager.override_added": "Added a manager override", "manager.override_removed": "Ended a manager override",
+  "manager_action.queued": "Sent an action for the creator's approval", "manager_action.approved": "Approved a manager's action",
+  "manager_action.failed": "Approved a manager's action, which could not be done", "manager_action.rejected": "Rejected a manager's action",
+  "manager_action.cancelled": "Withdrew an action waiting for approval", "creator_role.created": "Created a manager role",
+  "creator_role.updated": "Edited a manager role", "creator_role.archived": "Archived a manager role",
 };
 const CAPACITY_LABEL = { brand_member: "Brand member", manager_on_behalf: "Manager", self: "Creator", platform_staff: "CollaboNet staff", system: "System", ai: "AI" };
 export function auditEntry(row) {
@@ -280,6 +292,7 @@ export function auditEntry(row) {
     id: String(row.id), t: row.occurred_at, dealId: row.deal_id, actor: row.actor_name || "CollaboNet",
     role: CAPACITY_LABEL[row.actor_capacity] || row.actor_capacity, onBehalfOf: row.on_behalf_of_creator || null,
     byManager: row.by_manager ?? row.actor_capacity === "manager_on_behalf", text: ACTION_TEXT[row.action] || title(row.action.replace(".", " ")),
+    managerId: row.manager_id || null, label: row.label || null, detail: row.metadata?.label || null,
   };
 }
 
@@ -302,8 +315,8 @@ export function person(row, authority) {
 
 export function manager(row) {
   return {
-    key: row.id, id: row.id, name: row.name || row.invited_email, role: row.role, roleId: row.role_id,
-    preset: row.role, status: row.status,
+    key: row.id, id: row.id, name: row.name || row.invited_email, email: row.invited_email || "", role: row.role, roleId: row.role_id,
+    status: row.status, accessEndsAt: row.access_ends_at || null, inviteExpiresAt: row.invite_expires_at || null,
     toggles: { amounts: !!row.sees_amounts, earnings: !!row.sees_earnings, disputes: !!row.sees_disputes, delegatedSigning: !!row.delegated_signing_enabled, signCap: row.delegated_signing_cap != null ? Number(row.delegated_signing_cap) : 100000, askFirst: !!row.ask_me_first },
   };
 }
@@ -316,10 +329,6 @@ export function member(row) {
            customRole: roles[0]?.name || null, customRoleId: roles[0]?.id || null,
            status: row.status || "active", isOwner: !!row.is_owner };
 }
-export const teamInvite = (row) => ({
-  id: row.id, name: row.email, email: row.email, role: row.role_key, branch: row.branch || "All branches", customRole: null, status: "invited", invite: true,
-  invitedBy: row.invited_by_name || "", expires: dateOf(row.expires_at),
-});
 
 // UI permission keys (the Team page checkboxes) -> API permission keys. A UI key reads back as
 // checked when its first API key is granted.
@@ -359,8 +368,37 @@ export function payoutInput(text) {
   return { bank_name: bank, account_last4: m[2] };
 }
 
-export const accessRequest = (row) => ({
-  id: row.id, item: row.deal_title ? `${row.item} on ${row.deal_title}` : row.item, by: row.requested_by_name, at: row.created_at, status: row.status,
+// A manager's request for one permission. The label is the catalog's description of the key.
+export const accessRequest = (row) => {
+  const label = row.label || row.permission_key || row.item || "Access";
+  return {
+    id: row.id, permissionKey: row.permission_key || null, label, module: row.module || null, reason: row.reason || "",
+    dealId: row.deal_id || null, dealTitle: row.deal_title || null, item: row.deal_title ? `${label} on ${row.deal_title}` : label,
+    by: row.requested_by_name, at: row.created_at, status: row.status, decidedBy: row.decided_by_name || null,
+    decidedAt: row.decided_at || null, validUntil: row.valid_until || null,
+  };
+};
+
+// An "Ask me first" request from GET /creators/{id}/manager-actions.
+export const managerAction = (row) => ({
+  id: row.id, managerId: row.manager_id, by: row.manager_name, permissionKey: row.permission_key, permissionLabel: row.label,
+  label: row.summary || row.label, dealId: row.deal_id || null, dealTitle: row.deal_title || null, status: row.status,
+  at: row.created_at, expiresAt: row.expires_at, decidedBy: row.decided_by_name || null, decidedAt: row.decided_at || null,
+  note: row.decision_note || "", result: row.result || null,
+});
+
+// GET /creators/{id}/manager-context: who the caller acts as, and what their role leaves locked.
+export const managerContext = (row) => (row ? {
+  owner: !!row.owner, actingAs: row.acting_as, managerId: row.manager_id || null, role: row.role || null,
+  askMeFirst: !!row.ask_me_first, accessEndsAt: row.access_ends_at || null, pending: Number(row.pending_actions) || 0,
+  allowed: row.allowed || [], dealAllowed: row.deal_allowed || [], locked: row.locked || [],
+} : null);
+
+// The manager's own team entry when GET /team is not in their role: only what the context tells.
+export const managerFromContext = (c) => ({
+  key: c.managerId, id: c.managerId, name: "", email: "", role: c.role?.name || "", roleId: c.role?.id || null, status: "active",
+  accessEndsAt: c.accessEndsAt, inviteExpiresAt: null,
+  toggles: { amounts: false, earnings: false, disputes: false, delegatedSigning: false, signCap: 0, askFirst: c.askMeFirst },
 });
 
 // Rates object keyed by a readable label ("Reel", "YouTube video"), with the API rows kept for saving.

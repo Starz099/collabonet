@@ -12,11 +12,11 @@ Call-site arguments describe the resource and what the endpoint handles itself:
   step_up     the endpoint consumes a fresh step-up proof for this action
   step_up_gap the endpoint does not verify step-up yet although the key needs it (tracked gap, see report)
 """
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from .keys import BINDING
 from .legacy import LEGACY
 
 SCOPES = ("own", "branch", "organization")  # narrow to wide
@@ -37,6 +37,7 @@ class Permission:
     requires_step_up: bool
     org_kinds: tuple[str, ...]
     allowed_scopes: tuple[str, ...]
+    binding: bool = False  # permissions.is_binding: waits for the creator under Ask me first
 
 
 _CACHE: dict[str, Permission] = {}  # the catalog only changes through migrations
@@ -46,7 +47,7 @@ def permission(conn, key: str) -> Permission:
     """Catalog entry of a new key. Old three-part keys and typos are programming errors."""
     if key not in _CACHE:
         row = conn.execute("""
-            SELECT key, side::text, risk, owner_only, requires_step_up, org_kinds, allowed_scopes::text[]
+            SELECT key, side::text, risk, owner_only, requires_step_up, org_kinds, allowed_scopes::text[], is_binding
             FROM permissions WHERE key=%s AND module IS NOT NULL
             """, (key,)).fetchone()
         if row is None:
@@ -78,7 +79,7 @@ def _step_up_ok(perm: Permission, step_up: bool, step_up_gap: bool) -> bool:
 # ======================================================================================== company side
 def org_member(conn, user_id, org_id):
     """The caller's active membership with authority, owner status and company kind. None: no access."""
-    return conn.execute(f"""
+    return conn.execute("""
         SELECT m.id AS member_id, m.home_branch_id, o.kind::text AS org_kind,
                a.is_authorized_signatory, a.is_funder, a.approval_limit, a.signing_limit, a.release_limit,
                a.spend_limit, a.member_id AS authority_member_id,
@@ -106,7 +107,7 @@ def _org_candidates(conn, member_id, keys, allow_overrides):
         FROM org_member_permission_overrides x JOIN permissions p ON p.id=x.permission_id
         LEFT JOIN org_branches b ON b.id=x.branch_id AND b.org_id=x.org_id
         WHERE %(overrides)s AND x.member_id=%(member)s AND x.effect='allow' AND p.key=ANY(%(keys)s)
-          AND (x.valid_until IS NULL OR x.valid_until>now()) AND (x.branch_id IS NULL OR b.status='active')
+          AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now()) AND (x.branch_id IS NULL OR b.status='active')
         ) g
         ORDER BY (g.role_branch_id IS NULL) DESC, g.role_branch_id, (g.condition_key IS NULL) DESC,
                  (g.limit_kind IS NULL) DESC, g.role_name NULLS LAST
@@ -117,7 +118,7 @@ def _denied_branches(conn, member_id, keys):
     """Branches with an unexpired deny override on the key. None in the set: denied everywhere."""
     return {row["branch_id"] for row in conn.execute("""
         SELECT x.branch_id FROM org_member_permission_overrides x JOIN permissions p ON p.id=x.permission_id
-        WHERE x.member_id=%s AND x.effect='deny' AND p.key=ANY(%s) AND (x.valid_until IS NULL OR x.valid_until>now())
+        WHERE x.member_id=%s AND x.effect='deny' AND p.key=ANY(%s) AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())
         """, (member_id, keys)).fetchall()}
 
 
@@ -204,15 +205,16 @@ def creator_grant(conn, user_id, creator_id, key, *, deal_id=None, item_key=None
         FROM creator_managers cm
         JOIN creator_roles r ON r.id=cm.role_id AND r.archived_at IS NULL AND r.creator_id=cm.creator_id
         WHERE cm.creator_id=%(creator)s AND cm.manager_user_id=%(user)s AND cm.status='active' AND cm.revoked_at IS NULL
+          AND (cm.access_ends_at IS NULL OR cm.access_ends_at>now())
           AND (EXISTS (SELECT 1 FROM creator_role_permissions rp JOIN permissions p ON p.id=rp.permission_id
                        WHERE rp.role_id=r.id AND p.key=ANY(%(keys)s) AND p.is_delegable)
             OR %(overrides)s AND EXISTS (SELECT 1 FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
               WHERE x.manager_id=cm.id AND p.key=ANY(%(keys)s) AND p.is_delegable AND x.effect='allow'
-                AND (x.valid_until IS NULL OR x.valid_until>now()) AND (x.deal_id IS NULL OR x.deal_id=%(deal)s)
+                AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now()) AND (x.deal_id IS NULL OR x.deal_id=%(deal)s)
                 AND (x.item_key IS NULL OR x.item_key=%(item)s) AND x.cap_amount IS NULL))
           AND NOT EXISTS (SELECT 1 FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
             WHERE x.manager_id=cm.id AND p.key=ANY(%(keys)s) AND x.effect='deny'
-              AND (x.valid_until IS NULL OR x.valid_until>now()) AND (x.deal_id IS NULL OR x.deal_id=%(deal)s)
+              AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now()) AND (x.deal_id IS NULL OR x.deal_id=%(deal)s)
               AND (x.item_key IS NULL OR x.item_key=%(item)s))
         """, {"keys": keys, "creator": creator_id, "user": user_id, "deal": deal_id, "item": item_key,
               "overrides": allow_overrides}).fetchone()
@@ -222,7 +224,7 @@ def creator_grant(conn, user_id, creator_id, key, *, deal_id=None, item_key=None
 def is_creator_manager(conn, user_id, creator_id):
     return conn.execute("""
         SELECT 1 FROM creator_managers WHERE creator_id=%s AND manager_user_id=%s AND status='active'
-          AND revoked_at IS NULL
+          AND revoked_at IS NULL AND (access_ends_at IS NULL OR access_ends_at>now())
         """, (creator_id, user_id)).fetchone() is not None
 
 
@@ -234,9 +236,24 @@ def require_creator(conn, user_id, creator_id, key, **kwargs):
         if permission(conn, key).owner_only and is_creator_manager(conn, user_id, creator_id):
             raise HTTPException(403, "Only the creator can do this")
         raise missing()
-    if grant["manager_id"] and grant["ask_me_first"] and key in BINDING:
-        raise HTTPException(403, "The creator must confirm this action")
+    if grant["manager_id"] and grant["ask_me_first"] and permission(conn, key).binding:
+        approved = APPROVED_ACTION.get()
+        if approved is None or approved != (grant["manager_id"], key):
+            raise AskMeFirst(grant, key)
     return grant
+
+
+class AskMeFirst(HTTPException):
+    """A binding manager action while Ask me first is on. Unhandled it is a 403; the manager action
+    queue (modules/workspace/manager_actions.py) catches it and stores the request for the creator."""
+
+    def __init__(self, grant, key):
+        super().__init__(403, "The creator must confirm this action")
+        self.grant, self.key = grant, key
+
+
+# Set only while an approved queued action is replayed: (manager_id, permission key) it may pass.
+APPROVED_ACTION: ContextVar[tuple | None] = ContextVar("approved_manager_action", default=None)
 
 
 # ======================================================================================== effective view
@@ -278,7 +295,7 @@ def effective_permissions(conn, user_id, workspace_id):
         denied: dict[str, set] = {}
         for row in conn.execute("""
             SELECT p.key, x.branch_id FROM org_member_permission_overrides x JOIN permissions p ON p.id=x.permission_id
-            WHERE x.member_id=%s AND x.effect='deny' AND (x.valid_until IS NULL OR x.valid_until>now())
+            WHERE x.member_id=%s AND x.effect='deny' AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())
             """, (me["member_id"],)).fetchall():
             for key in [row["key"], *(new for new, _ in sources.get(row["key"], ()))]:
                 denied.setdefault(key, set()).add(row["branch_id"])
@@ -322,6 +339,7 @@ def effective_permissions(conn, user_id, workspace_id):
         SELECT cm.id, cm.role_id FROM creator_managers cm
         JOIN creator_roles r ON r.id=cm.role_id AND r.archived_at IS NULL AND r.creator_id=cm.creator_id
         WHERE cm.creator_id=%s AND cm.manager_user_id=%s AND cm.status='active' AND cm.revoked_at IS NULL
+          AND (cm.access_ends_at IS NULL OR cm.access_ends_at>now())
         """, (workspace_id, user_id)).fetchone()
     if manager is None:
         return None
@@ -331,12 +349,12 @@ def effective_permissions(conn, user_id, workspace_id):
         UNION ALL
         SELECT p.key, x.deal_id, 'override' FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
         WHERE x.manager_id=%(manager)s AND x.effect='allow' AND p.is_delegable AND x.cap_amount IS NULL
-          AND x.item_key IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())
+          AND x.item_key IS NULL AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())
         """, {"role": manager["role_id"], "manager": manager["id"]}).fetchall()
     denied = {row["key"] for row in conn.execute("""
         SELECT p.key FROM creator_manager_overrides x JOIN permissions p ON p.id=x.permission_id
         WHERE x.manager_id=%s AND x.effect='deny' AND x.deal_id IS NULL AND x.item_key IS NULL
-          AND (x.valid_until IS NULL OR x.valid_until>now())
+          AND x.revoked_at IS NULL AND (x.valid_until IS NULL OR x.valid_until>now())
         """, (manager["id"],)).fetchall()}
     by_key = {p["key"]: p for p in catalog if not p["owner_only"]}
     sources = _sources()

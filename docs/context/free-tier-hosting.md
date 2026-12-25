@@ -79,6 +79,7 @@ Free plan allows 5 Cron Triggers. Use three and let the endpoint decide what is 
 | every 5 minutes | `POST /internal/jobs/frequent` | Release expired soft claims (`outreach_claims.claim_expires_at`), expire invitations past `expires_at`, escalate handoff requests past `due_at`, escalate stalled approvals (`escalations`), scan new files |
 | hourly | `POST /internal/jobs/hourly` | Owner inactivity warning (day 5) and release (day 7), flip `creator_payout_accounts.status` out of `cooling_off` when `usable_from` passes, move events to `live` / `ended`, `SELECT fn_reveal_due_reviews()`, send queued notifications |
 | daily | `POST /internal/jobs/daily` | Expire access requests and elevated roles (`valid_until`), clean expired exports, prune old sessions, backup (section 7) |
+| hourly (built) | `POST /internal/jobs/expire-access` | `SELECT * FROM fn_end_expired_access()`: ends role assignments, per-person overrides, approved access requests, creator manager overrides and manager access whose end date passed. Returns `{"ended": {kind: count}}` |
 
 Endpoint security:
 - Require a long random secret header (for example `X-Cron-Secret`), stored as a Worker secret and a Render env var. Compare in constant time.

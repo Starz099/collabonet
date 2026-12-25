@@ -1,15 +1,13 @@
-"""Brand team administration: member invites, role changes, offboarding, custom roles, reassignment.
+"""Brand team administration: role changes, offboarding, custom roles and reassignment.
 
 Roles are custom and permission-based. The subset rule replaces the old numeric rank and branch-manager
-special cases; the owner is organizations.owner_user_id, not a role.
+special cases; the owner is organizations.owner_user_id, not a role. Email invites are gone: companies
+create staff accounts instead (staff.py).
 """
-import hashlib
-import secrets
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field, StringConstraints, model_validator
 
 from modules.messaging.repository import event
@@ -22,23 +20,13 @@ from .common import audit, consume_step_up, membership
 from .handoffs import live_claim
 from .outreach import lock_pair
 from .schemas import Input, Name, Note
-from .team import manage_grant, member_row, read_claim, read_custom_role, read_invite
+from .team import manage_grant, member_row, read_claim, read_custom_role
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["team administration"])
 REASSIGN = k.ORG_OUTREACH_OWNER_REASSIGN
 ACTIVE_ROLE = "mr.revoked_at IS NULL AND mr.valid_from<=now() AND (mr.valid_until IS NULL OR mr.valid_until>now())"
-# pydantic's EmailStr needs the email-validator package, which the API does not install.
-Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254,
-                                         pattern=r"^[^@\s\x00]+@[^@\s\x00]+\.[^@\s\x00]+$")]
 PermissionKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-
-
-class Invite(Input):
-    email: Email
-    role_id: UUID
-    branch_id: UUID | None = None
-    valid_until: AwareDatetime | None = None
-    step_up_event_id: UUID | None = None
+LIVE_DEAL = "status NOT IN ('completed','cancelled')"
 
 
 class RoleChange(Input):
@@ -62,6 +50,7 @@ class RoleChange(Input):
 class Offboarding(Input):
     step_up_event_id: UUID | None = None
     reason: Note | None = None
+    backup_member_id: UUID | None = None
 
 
 class CustomRole(Input):
@@ -99,7 +88,8 @@ def role_assignments(conn, member_id):
 def target_member(conn, org_id, member_id):
     member = conn.execute("""
         SELECT m.id,m.user_id,m.status::text AS status,m.home_branch_id,u.full_name AS name,
-               o.owner_user_id=m.user_id AS is_owner
+               o.owner_user_id=m.user_id AS is_owner,u.account_kind,u.managed_by_org_id,u.username,
+               u.status::text AS user_status
         FROM org_members m JOIN users u ON u.id=m.user_id JOIN organizations o ON o.id=m.org_id
         WHERE m.org_id=%s AND m.id=%s FOR UPDATE OF m
         """, (org_id, member_id)).fetchone()
@@ -107,14 +97,33 @@ def target_member(conn, org_id, member_id):
         raise missing()
     member["roles"] = role_assignments(conn, member_id)
     member["branch"] = next((r["branch_id"] for r in member["roles"] if r["branch_id"]), None) or member["home_branch_id"]
+    member["is_staff"] = member["account_kind"] == "company_staff" and member["managed_by_org_id"] == org_id
     return member
 
 
+def held_grants(conn, member_id):
+    """What a member holds through live roles and allow overrides, also while suspended."""
+    return conn.execute(f"""
+        SELECT p.key, rp.scope::text AS scope, mr.branch_id, rp.condition_key,
+               rp.requires_flag::text AS requires_flag, rp.limit_kind::text AS limit_kind
+        FROM org_member_roles mr JOIN org_roles r ON r.id=mr.role_id AND r.archived_at IS NULL
+        JOIN org_role_permissions rp ON rp.role_id=r.id JOIN permissions p ON p.id=rp.permission_id
+        WHERE mr.member_id=%s AND {ACTIVE_ROLE} AND p.module IS NOT NULL
+        UNION ALL
+        SELECT p.key, x.scope::text, x.branch_id, NULL, NULL, NULL
+        FROM org_member_permission_overrides x JOIN permissions p ON p.id=x.permission_id
+        WHERE x.member_id=%s AND x.effect='allow' AND x.revoked_at IS NULL
+          AND (x.valid_until IS NULL OR x.valid_until>now()) AND p.module IS NOT NULL
+        """, (member_id, member_id)).fetchall()
+
+
 def check_manageable(conn, uid, org_id, target):
-    """The subset rule: the caller must hold everything the target holds."""
+    """The subset rule: the caller must hold everything the target holds (or would get back on reactivation)."""
     caller = effective_permissions(conn, uid, org_id) or {"owner": False, "permissions": []}
-    theirs = effective_permissions(conn, target["user_id"], org_id) or {"owner": False, "permissions": []}
-    if not is_subset(caller, theirs):
+    theirs = effective_permissions(conn, target["user_id"], org_id)
+    if theirs is None:
+        theirs = {"owner": bool(target.get("is_owner")), "permissions": held_grants(conn, target["id"])}
+    if theirs.get("owner") and not caller.get("owner") or not is_subset(caller, theirs):
         raise conflict("You cannot change someone who holds permissions you do not hold.")
 
 
@@ -144,42 +153,6 @@ def check_role_grant(conn, uid, org_id, role, branch_id):
         raise conflict("You can grant only permissions you hold, at the same or a narrower scope.")
 
 
-@router.post("/team/invites", status_code=201)
-def invite_member(org_id: UUID, data: Invite, ctx: Context):
-    conn, uid = ctx
-    caller = membership(conn, uid, org_id)
-    grant = manage_grant(conn, uid, org_id, data.branch_id, k.ORG_TEAM_STAFF_CREATE)
-    if grant is None:
-        raise missing()
-    require_proof(data)
-    role, branch_id = role_for_assignment(conn, org_id, data.role_id, data.branch_id)
-    check_role_grant(conn, uid, org_id, role, branch_id)
-    if conn.execute("""
-        SELECT 1 FROM org_members m JOIN users u ON u.id=m.user_id
-        WHERE m.org_id=%s AND m.status<>'removed' AND (u.email=%s::citext OR m.work_email=%s::citext)
-        """, (org_id, data.email, data.email)).fetchone():
-        raise conflict("This person is already a member.")
-    conn.execute("""
-        UPDATE org_member_invites SET status='expired' WHERE org_id=%s AND status='pending' AND expires_at<=now()
-        """, (org_id,))
-    if conn.execute("""
-        SELECT 1 FROM org_member_invites WHERE org_id=%s AND email=%s::citext AND role_id=%s
-          AND branch_id IS NOT DISTINCT FROM %s AND status='pending'
-        """, (org_id, data.email, role["id"], branch_id)).fetchone():
-        raise conflict("An invite is already pending for this email and role.")
-    proof_row = consume_step_up(conn, uid, data.step_up_event_id, "role_change", "organization", org_id)
-    # Only the hash is stored. The token travels in the invite email, which this demo does not send.
-    token = secrets.token_urlsafe(32)
-    invite_id = conn.execute("""
-        INSERT INTO org_member_invites(org_id,email,role_id,branch_id,invited_by_member_id,token_hash,expires_at)
-        VALUES (%s,%s,%s,%s,%s,%s,now()+interval '7 days') RETURNING id
-        """, (org_id, data.email, role["id"], branch_id, caller["id"],
-              hashlib.sha256(token.encode()).digest())).fetchone()["id"]
-    audit(conn, uid, "member.invited", "org_member_invite", invite_id, org_id=org_id,
-          metadata={"role_id": str(role["id"]), "role": role["name"], "branch_id": str(branch_id) if branch_id else None})
-    return read_invite(conn, invite_id)
-
-
 @router.post("/team/members/{member_id}/role")
 def change_role(org_id: UUID, member_id: UUID, data: RoleChange, ctx: Context):
     """Compatibility wrapper around PUT /members/{member}/roles for one role."""
@@ -189,8 +162,91 @@ def change_role(org_id: UUID, member_id: UUID, data: RoleChange, ctx: Context):
         step_up_event_id=data.step_up_event_id), ctx)
 
 
+def relationship_owner(conn, org_id, member_id):
+    """The member and the grant that lets them own creator relationships and deals, or (None, None)."""
+    target = conn.execute("""
+        SELECT m.id,m.user_id FROM org_members m JOIN users u ON u.id=m.user_id
+        WHERE m.org_id=%s AND m.id=%s AND m.status='active' AND u.status='active' AND u.deleted_at IS NULL
+        """, (org_id, member_id)).fetchone()
+    grant = target and org_grant(conn, target["user_id"], org_id, k.ORG_OUTREACH_CLAIM_TAKE, collection=True,
+                                  owners=(target["id"],))
+    return (target, grant) if grant else (None, None)
+
+
+def move_deal_owner(conn, uid, deal_id, previous, target):
+    """Make target the brand owner of a live deal, in the deal row and the participant list."""
+    moved = conn.execute(f"UPDATE deals SET owner_member_id=%s WHERE id=%s AND {LIVE_DEAL}",
+                         (target["id"], deal_id)).rowcount
+    conn.execute("""
+        UPDATE deal_participants SET removed_at=now() WHERE deal_id=%s AND party='brand'
+          AND participant_role='owner' AND org_member_id=%s AND removed_at IS NULL
+        """, (deal_id, previous))
+    conn.execute("""
+        INSERT INTO deal_participants(deal_id,user_id,party,participant_role,org_member_id,added_by_user_id)
+        VALUES (%s,%s,'brand','owner',%s,%s)
+        ON CONFLICT (deal_id,user_id,participant_role) WHERE removed_at IS NULL DO NOTHING
+        """, (deal_id, target["user_id"], target["id"], uid))
+    return moved
+
+
+def resolve_queue(conn, org_id, caller_member_id, target_id, subjects):
+    """Mark queued items for these (subject_type, subject_id) pairs as assigned."""
+    for subject_type, subject_id in subjects:
+        conn.execute("""
+            UPDATE reassignment_queue SET status='assigned',assigned_to_member_id=%s,assigned_by_member_id=%s,
+                resolved_at=now()
+            WHERE org_id=%s AND status='queued' AND subject_type=%s AND subject_id=%s
+            """, (target_id, caller_member_id, org_id, subject_type, subject_id))
+
+
+def move_relationship(conn, uid, caller_member_id, org_id, creator_id, claim, target, grant, reason):
+    """Forced reassignment of a live claim and the previous owner's open deals with this creator."""
+    previous, branch = claim["owner_member_id"], grant["role_branch_id"] or grant["home_branch_id"]
+    conn.execute("""
+        UPDATE outreach_claims SET owner_member_id=%s,branch_id=%s,last_owner_activity_at=now(),
+            inactivity_warning_sent_at=NULL WHERE id=%s
+        """, (target["id"], branch, claim["id"]))
+    conn.execute("""
+        INSERT INTO outreach_claim_transfers(org_id,claim_id,from_member_id,to_member_id,kind,decided_by_member_id,reason)
+        VALUES (%s,%s,%s,%s,'forced_reassignment',%s,%s)
+        """, (org_id, claim["id"], previous, target["id"], caller_member_id, reason))
+    conn.execute("""
+        UPDATE brand_creator_relationships SET last_owner_member_id=%s,last_owner_branch_id=%s,updated_at=now()
+        WHERE org_id=%s AND creator_id=%s
+        """, (previous, claim["branch_id"], org_id, creator_id))
+    make_primary_contact(conn, org_id, creator_id, target, branch, uid)
+    deals = [row["id"] for row in conn.execute(f"""
+        SELECT id FROM deals WHERE org_id=%s AND creator_id=%s AND owner_member_id=%s AND {LIVE_DEAL}
+        """, (org_id, creator_id, previous)).fetchall()]
+    for deal_id in deals:
+        move_deal_owner(conn, uid, deal_id, previous, target)
+    resolve_queue(conn, org_id, caller_member_id, target["id"],
+                  [("outreach_claim", claim["id"]), *(("deal", deal_id) for deal_id in deals)])
+    # Brand-internal: the creator's activity never shows who owns the relationship inside the brand.
+    audit(conn, uid, "outreach.reassigned", "outreach_claim", claim["id"], org_id=org_id,
+          metadata={"creator_id": str(creator_id), "from_member_id": str(previous), "to_member_id": str(target["id"]),
+                    "deal_ids": [str(deal_id) for deal_id in deals], "reason": reason})
+    return deals
+
+
+def may_reassign(conn, uid, org_id, branch_id):
+    """The caller may hand this branch's relationships and deals to someone else. The offboarding step-up
+    proof covers it, so the grant is checked with step_up=True."""
+    return org_grant(conn, uid, org_id, REASSIGN, branch=branch_id, step_up=True) is not None
+
+
+def queue(conn, org_id, branch_id, subject_type, subject_id, from_member_id, reason="offboarding"):
+    return conn.execute("""
+        INSERT INTO reassignment_queue(org_id,branch_id,subject_type,subject_id,from_member_id,reason)
+        SELECT %s,%s,%s,%s,%s,%s WHERE NOT EXISTS (
+            SELECT 1 FROM reassignment_queue q WHERE q.subject_type=%s AND q.subject_id=%s AND q.status='queued')
+        """, (org_id, branch_id, subject_type, subject_id, from_member_id, reason, subject_type, subject_id)).rowcount
+
+
+@router.post("/members/{member_id}/offboard")
 @router.post("/team/members/{member_id}/offboard")
 def offboard(org_id: UUID, member_id: UUID, data: Offboarding, ctx: Context):
+    """Offboarding (flow v3, 14.5). The account is kept: audit entries and chat history point at it."""
     conn, uid = ctx
     caller = membership(conn, uid, org_id)
     lock_team(conn, org_id)
@@ -203,33 +259,110 @@ def offboard(org_id: UUID, member_id: UUID, data: Offboarding, ctx: Context):
         raise conflict("You cannot offboard yourself.")
     if target["is_owner"]:
         raise conflict("Owners cannot be offboarded here. Transfer ownership or close the company first.")
-    if target["status"] != "active":
+    if target["status"] not in ("active", "suspended"):
         raise conflict("This member is already offboarded.")
     check_manageable(conn, uid, org_id, target)
+    backup = None
+    if data.backup_member_id is not None:
+        if data.backup_member_id == member_id or not conn.execute(
+                "SELECT 1 FROM org_members WHERE org_id=%s AND id=%s AND status='active'",
+                (org_id, data.backup_member_id)).fetchone():
+            raise HTTPException(422, "The backup must be another active member of this company.")
+        backup, backup_grant = relationship_owner(conn, org_id, data.backup_member_id)
     consume_step_up(conn, uid, data.step_up_event_id, "role_change", "org_member", member_id)
-    conn.execute("UPDATE org_members SET status='suspended',suspended_at=now() WHERE id=%s", (member_id,))
-    # Their live relationships and open deals wait in the queue until an Owner or Brand Manager reassigns them.
-    queued = conn.execute("""
-        INSERT INTO reassignment_queue(org_id,branch_id,subject_type,subject_id,from_member_id,reason)
-        SELECT oc.org_id,oc.branch_id,'outreach_claim',oc.id,oc.owner_member_id,'offboarding' FROM outreach_claims oc
-        WHERE oc.org_id=%s AND oc.owner_member_id=%s AND oc.released_at IS NULL
-          AND NOT (oc.state='claimed' AND oc.claim_expires_at<=now())
-          AND NOT EXISTS (SELECT 1 FROM reassignment_queue q WHERE q.subject_type='outreach_claim'
-                          AND q.subject_id=oc.id AND q.status='queued')
-        """, (org_id, member_id)).rowcount
-    queued += conn.execute("""
-        INSERT INTO reassignment_queue(org_id,branch_id,subject_type,subject_id,from_member_id,reason)
-        SELECT d.org_id,d.branch_id,'deal',d.id,d.owner_member_id,'offboarding' FROM deals d
-        WHERE d.org_id=%s AND d.owner_member_id=%s AND d.status NOT IN ('completed','cancelled')
-          AND NOT EXISTS (SELECT 1 FROM reassignment_queue q WHERE q.subject_type='deal'
-                          AND q.subject_id=d.id AND q.status='queued')
-        """, (org_id, member_id)).rowcount
-    conn.execute("""
+    steps = {}
+
+    # 1. Sessions end and a company-managed account can no longer sign in.
+    steps["sessions_revoked"] = conn.execute("""
         UPDATE user_sessions SET revoked_at=now(),revoked_reason='offboarding' WHERE user_id=%s AND revoked_at IS NULL
-        """, (target["user_id"],))
-    audit(conn, uid, "member.suspended", "org_member", member_id, org_id=org_id,
-          metadata={"queued": queued, "reason": data.reason})
-    return {"member": member_row(conn, org_id, member_id), "queued": queued}
+        """, (target["user_id"],)).rowcount
+    steps["sign_in_blocked"] = bool(target["is_staff"]) and conn.execute(
+        "UPDATE users SET status='deactivated' WHERE id=%s", (target["user_id"],)).rowcount > 0
+
+    # 2. Access ends.
+    steps["roles_revoked"] = conn.execute(
+        "UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s AND revoked_at IS NULL", (member_id,)).rowcount
+    steps["overrides_revoked"] = conn.execute("""
+        UPDATE org_member_permission_overrides SET revoked_at=now() WHERE member_id=%s AND revoked_at IS NULL
+        """, (member_id,)).rowcount
+
+    # 3. Claims that are only a soft lock are released. Live relationships go to the backup, together with
+    #    their deals, when the caller may reassign at that branch; otherwise they wait in the queue.
+    released = queued_claims = moved_claims = 0
+    for claim in conn.execute("""
+            SELECT id,creator_id,owner_member_id,branch_id,state::text AS state,claim_expires_at<=now() AS lock_expired
+            FROM outreach_claims WHERE org_id=%s AND owner_member_id=%s AND released_at IS NULL ORDER BY claimed_at,id
+            """, (org_id, member_id)).fetchall():
+        if claim["state"] == "claimed" and claim["lock_expired"]:
+            continue
+        if claim["state"] == "claimed" and conn.execute("SELECT fn_release_claim_if_idle(%s,'owner_removed')",
+                                                        (claim["id"],)).fetchone()["fn_release_claim_if_idle"]:
+            released += 1
+            continue
+        if backup is not None and may_reassign(conn, uid, org_id, claim["branch_id"]):
+            move_relationship(conn, uid, caller["id"], org_id, claim["creator_id"], claim, backup, backup_grant,
+                              data.reason)
+            moved_claims += 1
+            continue
+        queued_claims += queue(conn, org_id, claim["branch_id"], "outreach_claim", claim["id"], member_id)
+    steps["claims_released"], steps["claims_queued"] = released, queued_claims
+    steps["claims_reassigned"] = moved_claims
+
+    # 4. Remaining live deals go to the backup under the same rule, otherwise to the queue.
+    moved = queued_deals = 0
+    for deal in conn.execute(f"""
+            SELECT id,branch_id FROM deals WHERE org_id=%s AND owner_member_id=%s AND {LIVE_DEAL} ORDER BY created_at,id
+            """, (org_id, member_id)).fetchall():
+        if backup is not None and may_reassign(conn, uid, org_id, deal["branch_id"]):
+            moved += move_deal_owner(conn, uid, deal["id"], member_id, backup)
+        else:
+            queued_deals += queue(conn, org_id, deal["branch_id"], "deal", deal["id"], member_id)
+    steps["deals_reassigned"], steps["deals_queued"] = moved, queued_deals
+
+    # 5. Their pending requests and the staff invites they sent are cancelled.
+    steps["approvals_cancelled"] = conn.execute("""
+        UPDATE approval_requests SET status='cancelled' WHERE org_id=%s AND requested_by_member_id=%s AND status='pending'
+        """, (org_id, member_id)).rowcount
+    steps["invites_revoked"] = conn.execute("""
+        UPDATE org_member_invites SET status='revoked' WHERE org_id=%s AND invited_by_member_id=%s AND status='pending'
+        """, (org_id, member_id)).rowcount
+
+    # 6. A company staff account loses the creator access it held for this company; each creator is told.
+    steps["creator_access_revoked"] = steps["creators_notified"] = 0
+    if target["is_staff"]:
+        org_name = conn.execute("SELECT name FROM organizations WHERE id=%s", (org_id,)).fetchone()["name"]
+        for row in conn.execute("""
+                UPDATE creator_managers cm SET status='revoked',revoked_at=now(),revoked_reason=%s
+                FROM creators c WHERE c.id=cm.creator_id AND cm.manager_user_id=%s AND cm.revoked_at IS NULL
+                RETURNING cm.id,cm.creator_id,c.owner_user_id
+                """, (f"Offboarded by {org_name}", target["user_id"])).fetchall():
+            steps["creator_access_revoked"] += 1
+            # Their queued Ask me first actions and access requests for this creator end with the access.
+            conn.execute("""
+                UPDATE creator_manager_actions SET status='cancelled' WHERE manager_id=%s AND status='pending'
+                """, (row["id"],))
+            conn.execute("""
+                UPDATE access_requests SET status='revoked' WHERE party='creator' AND creator_id=%s
+                  AND requested_by_user_id=%s AND status='pending'
+                """, (row["creator_id"], target["user_id"]))
+            conn.execute("""
+                INSERT INTO notifications(recipient_user_id,context_party,creator_id,type,title,body,entity_type,entity_id)
+                VALUES (%s,'creator',%s,'manager.revoked',%s,%s,'creator_manager',%s)
+                """, (row["owner_user_id"], row["creator_id"], f"{target['name']} no longer manages your account",
+                      f"{org_name} offboarded {target['name']}, so their access to your account has ended.", row["id"]))
+            steps["creators_notified"] += 1
+
+    # 7. Chat history stays: participants keep their rows and labels.
+    conn.execute("""
+        UPDATE org_members SET status='removed',removed_at=now(),removal_reason=%s WHERE id=%s
+        """, (data.reason or "offboarded", member_id))
+    queued = queued_claims + queued_deals
+    audit(conn, uid, "member.offboarded", "org_member", member_id, org_id=org_id,
+          metadata={"queued": queued, "reason": data.reason, "steps": steps,
+                    "backup_member_id": str(backup["id"]) if backup else None})
+    return {"member": member_row(conn, org_id, member_id), "queued": queued, "steps": steps,
+            "backup_member_id": backup["id"] if backup else None,
+            "backup_used": backup is not None and (moved + moved_claims) > 0}
 
 
 @router.post("/team/roles", status_code=201)
@@ -305,53 +438,122 @@ def reassign(org_id: UUID, creator_id: UUID, data: Reassignment, ctx: Context):
         raise missing()
     require_org(conn, uid, org_id, REASSIGN, branch=claim["branch_id"], step_up=True)
     require_proof(data)
-    target = conn.execute("""
-        SELECT m.id,m.user_id FROM org_members m JOIN users u ON u.id=m.user_id
-        WHERE m.org_id=%s AND m.id=%s AND m.status='active' AND u.status='active' AND u.deleted_at IS NULL
-        """, (org_id, data.to_member_id)).fetchone()
-    grant = target and org_grant(conn, target["user_id"], org_id, k.ORG_OUTREACH_CLAIM_TAKE, collection=True,
-                                  owners=(target["id"],))
+    target, grant = relationship_owner(conn, org_id, data.to_member_id)
     if not grant:
         raise conflict("This person cannot own creator relationships.")
     if target["id"] == claim["owner_member_id"]:
         raise conflict("This person already owns the relationship.")
     consume_step_up(conn, uid, data.step_up_event_id, "owner_change", "creator", creator_id)
-    previous, branch = claim["owner_member_id"], grant["role_branch_id"] or grant["home_branch_id"]
-    conn.execute("""
-        UPDATE outreach_claims SET owner_member_id=%s,branch_id=%s,last_owner_activity_at=now(),
-            inactivity_warning_sent_at=NULL WHERE id=%s
-        """, (target["id"], branch, claim["id"]))
-    conn.execute("""
-        INSERT INTO outreach_claim_transfers(org_id,claim_id,from_member_id,to_member_id,kind,decided_by_member_id,reason)
-        VALUES (%s,%s,%s,%s,'forced_reassignment',%s,%s)
-        """, (org_id, claim["id"], previous, target["id"], caller["id"], data.reason))
-    conn.execute("""
-        UPDATE brand_creator_relationships SET last_owner_member_id=%s,last_owner_branch_id=%s,updated_at=now()
-        WHERE org_id=%s AND creator_id=%s
-        """, (previous, claim["branch_id"], org_id, creator_id))
-    make_primary_contact(conn, org_id, creator_id, target, branch, uid)
-    deals = [row["id"] for row in conn.execute("""
-        UPDATE deals SET owner_member_id=%s WHERE org_id=%s AND creator_id=%s AND owner_member_id=%s
-          AND status NOT IN ('completed','cancelled') RETURNING id
-        """, (target["id"], org_id, creator_id, previous)).fetchall()]
-    for deal_id in deals:
-        conn.execute("""
-            UPDATE deal_participants SET removed_at=now() WHERE deal_id=%s AND party='brand'
-              AND participant_role='owner' AND org_member_id=%s AND removed_at IS NULL
-            """, (deal_id, previous))
-        conn.execute("""
-            INSERT INTO deal_participants(deal_id,user_id,party,participant_role,org_member_id,added_by_user_id)
-            VALUES (%s,%s,'brand','owner',%s,%s)
-            ON CONFLICT (deal_id,user_id,participant_role) WHERE removed_at IS NULL DO NOTHING
-            """, (deal_id, target["user_id"], target["id"], uid))
-    conn.execute("""
-        UPDATE reassignment_queue SET status='assigned',assigned_to_member_id=%s,assigned_by_member_id=%s,
-            resolved_at=now()
-        WHERE org_id=%s AND status='queued' AND ((subject_type='outreach_claim' AND subject_id=%s)
-           OR (subject_type='deal' AND subject_id=ANY(%s::uuid[])))
-        """, (target["id"], caller["id"], org_id, claim["id"], deals))
-    # Brand-internal: the creator's activity never shows who owns the relationship inside the brand.
-    audit(conn, uid, "outreach.reassigned", "outreach_claim", claim["id"], org_id=org_id,
-          metadata={"creator_id": str(creator_id), "from_member_id": str(previous), "to_member_id": str(target["id"]),
-                    "deal_ids": [str(deal_id) for deal_id in deals], "reason": data.reason})
+    move_relationship(conn, uid, caller["id"], org_id, creator_id, claim, target, grant, data.reason)
     return read_claim(conn, claim["id"])
+
+
+# -------------------------------------------------------------------------------- reassignment queue
+QUEUE_ITEM = """
+SELECT q.id,q.subject_type,q.subject_id,q.status::text AS status,q.reason::text AS reason,q.branch_id,b.name AS branch,
+    q.from_member_id,fu.full_name AS from_name,c.id AS creator_id,c.display_name AS creator_name,
+    d.id AS deal_id,d.title AS deal_title,d.status::text AS deal_status,oc.state::text AS claim_state,
+    q.assigned_to_member_id,au.full_name AS assigned_to_name,q.created_at,q.resolved_at
+FROM reassignment_queue q JOIN org_members fm ON fm.id=q.from_member_id JOIN users fu ON fu.id=fm.user_id
+LEFT JOIN outreach_claims oc ON q.subject_type='outreach_claim' AND oc.id=q.subject_id
+LEFT JOIN deals d ON q.subject_type='deal' AND d.id=q.subject_id
+LEFT JOIN creators c ON c.id=COALESCE(oc.creator_id,d.creator_id)
+LEFT JOIN org_branches b ON b.id=q.branch_id
+LEFT JOIN org_members am ON am.id=q.assigned_to_member_id LEFT JOIN users au ON au.id=am.user_id"""
+
+
+class Dismissal(Input):
+    reason: Note | None = None
+
+
+def read_item(conn, org_id, item_id):
+    row = conn.execute(QUEUE_ITEM + " WHERE q.org_id=%s AND q.id=%s", (org_id, item_id)).fetchone()
+    if row is None:
+        raise missing()
+    return row
+
+
+def decidable_item(conn, uid, org_id, item_id):
+    item = conn.execute("SELECT id FROM reassignment_queue WHERE org_id=%s AND id=%s FOR UPDATE",
+                        (org_id, item_id)).fetchone()
+    if item is None:
+        raise missing()
+    item = read_item(conn, org_id, item_id)
+    require_org(conn, uid, org_id, k.ORG_TEAM_REASSIGNMENT_DECIDE, branch=item["branch_id"])
+    return item
+
+
+@router.get("/reassignments")
+def reassignments(org_id: UUID, ctx: Context, status: str = "queued"):
+    conn, uid = ctx
+    require_org(conn, uid, org_id, k.ORG_TEAM_REASSIGNMENT_DECIDE, collection=True)
+    if status not in ("queued", "assigned", "dismissed", "all"):
+        raise HTTPException(422, "Use queued, assigned, dismissed or all.")
+    rows = conn.execute(QUEUE_ITEM + """
+        WHERE q.org_id=%s AND (%s='all' OR q.status::text=%s) ORDER BY q.created_at,q.id
+        """, (org_id, status, status)).fetchall()
+    return {"reassignments": [r for r in rows if org_grant(conn, uid, org_id, k.ORG_TEAM_REASSIGNMENT_DECIDE,
+                                                           branch=r["branch_id"])]}
+
+
+@router.post("/reassignments/{item_id}/assign")
+def assign_item(org_id: UUID, item_id: UUID, data: Reassignment, ctx: Context):
+    conn, uid = ctx
+    caller = membership(conn, uid, org_id)
+    item = decidable_item(conn, uid, org_id, item_id)
+    require_proof(data)
+    if item["status"] != "queued":
+        raise conflict("This item is no longer waiting for a new owner.")
+    if item["subject_type"] not in ("outreach_claim", "deal"):
+        raise HTTPException(422, "This item cannot be assigned here.")
+    target, grant = relationship_owner(conn, org_id, data.to_member_id)
+    if not grant:
+        raise conflict("This person cannot own creator relationships.")
+    creator_id = item["creator_id"]
+    lock_pair(conn, org_id, creator_id)
+    result = {}
+    if item["subject_type"] == "outreach_claim":
+        claim = conn.execute("""
+            SELECT id,owner_member_id,branch_id FROM outreach_claims WHERE id=%s AND released_at IS NULL
+            """, (item["subject_id"],)).fetchone()
+        if claim is None:
+            raise conflict("This relationship has ended. Dismiss the item instead.")
+        if target["id"] == claim["owner_member_id"]:
+            raise conflict("This person already owns the relationship.")
+        consume_step_up(conn, uid, data.step_up_event_id, "owner_change", "creator", creator_id)
+        move_relationship(conn, uid, caller["id"], org_id, creator_id, claim, target, grant, data.reason)
+        result["claim"] = read_claim(conn, claim["id"])
+    else:
+        deal = conn.execute(f"SELECT id,owner_member_id FROM deals WHERE id=%s AND org_id=%s AND {LIVE_DEAL}",
+                            (item["subject_id"], org_id)).fetchone()
+        if deal is None:
+            raise conflict("This deal is closed. Dismiss the item instead.")
+        if target["id"] == deal["owner_member_id"]:
+            raise conflict("This person already owns the deal.")
+        consume_step_up(conn, uid, data.step_up_event_id, "owner_change", "creator", creator_id)
+        move_deal_owner(conn, uid, deal["id"], deal["owner_member_id"], target)
+        resolve_queue(conn, org_id, caller["id"], target["id"], [("deal", deal["id"])])
+        # Brand-internal: no deal_id, so the creator's activity never shows who owns the deal inside the brand.
+        audit(conn, uid, "deal.owner_reassigned", "deal", deal["id"], org_id=org_id,
+              metadata={"from_member_id": str(deal["owner_member_id"]), "to_member_id": str(target["id"]),
+                        "reason": data.reason, "queue_item_id": str(item_id)})
+        result["deal"] = conn.execute("""
+            SELECT d.id,d.title,d.status::text AS status,d.owner_member_id,u.full_name AS owner_name
+            FROM deals d JOIN org_members m ON m.id=d.owner_member_id JOIN users u ON u.id=m.user_id WHERE d.id=%s
+            """, (deal["id"],)).fetchone()
+    return {"item": read_item(conn, org_id, item_id), **result}
+
+
+@router.post("/reassignments/{item_id}/dismiss")
+def dismiss_item(org_id: UUID, item_id: UUID, data: Dismissal, ctx: Context):
+    conn, uid = ctx
+    caller = membership(conn, uid, org_id)
+    item = decidable_item(conn, uid, org_id, item_id)
+    if item["status"] != "queued":
+        raise conflict("This item is no longer waiting for a new owner.")
+    conn.execute("""
+        UPDATE reassignment_queue SET status='dismissed',assigned_by_member_id=%s,resolved_at=now() WHERE id=%s
+        """, (caller["id"], item_id))
+    audit(conn, uid, "reassignment.dismissed", "reassignment_queue", item_id, org_id=org_id,
+          metadata={"subject_type": item["subject_type"], "subject_id": str(item["subject_id"]), "reason": data.reason})
+    return read_item(conn, org_id, item_id)

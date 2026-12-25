@@ -185,58 +185,67 @@ def test_payout_change_is_creator_only_verified_and_starts_a_cooling_off(demo):
 
 
 # ---------------------------------------------------------------- C4 access requests
-def test_managers_ask_for_locked_items_and_only_the_creator_sees_every_request(demo):
+def test_managers_ask_for_locked_permissions_and_only_the_creator_sees_every_request(demo):
     path = BASE + "/access-requests"
     with psycopg.connect(demo.url) as conn:
         assert seed_creator_admin.seeded(conn)
     tanvi = demo("GET", path, "scheduler")["requests"]
-    assert [(r["item"], r["deal_id"], r["deal_title"], r["status"], r["requested_by_name"]) for r in tanvi] == [
-        ("Contract terms", SUMMER, "Summer Cooler Reel deal", "pending", "Tanvi Rao")]
+    assert [(r["permission_key"], r["label"], r["deal_id"], r["deal_title"], r["status"], r["requested_by_name"])
+            for r in tanvi] == [("creator.contracts.terms.view", "Clauses and dates", SUMMER,
+                                 "Summer Cooler Reel deal", "pending", "Tanvi Rao")]
     assert tanvi[0]["decided_at"] is None and tanvi[0]["valid_until"] is None
     assert datetime.now(timezone.utc) - datetime.fromisoformat(tanvi[0]["created_at"]) > timedelta(hours=23)
 
-    assert demo("POST", path, "cara", 409, json={"item": "Chat"})["detail"] == "You already have full access."
-    demo("POST", path, "dev", 404, json={"item": "Chat"})
+    amounts = "creator.money.amounts.view"
+    assert demo("POST", path, "cara", 409, json={"permission_key": amounts})["detail"] == "You already have full access."
+    demo("POST", path, "dev", 404, json={"permission_key": amounts})
     demo("GET", path, "dev", 404)
     for deal in (sid("deal:street"), uuid4()):  # another creator's deal, and no deal at all
-        demo("POST", path, "max", 404, json={"item": "Chat", "deal_id": str(deal)})
-    for bad in ({"item": ""}, {"item": "x" * 241}, {"item": "Chat", "reason": "please"}):
+        demo("POST", path, "max", 404, json={"permission_key": amounts, "deal_id": str(deal)})
+    for bad in ({"permission_key": ""}, {"permission_key": "creator.money.payout.change"},
+                {"permission_key": "org.team.staff.create"}, {"permission_key": "creator.nothing.here.view"},
+                {"permission_key": amounts, "item": "Chat"}, {"permission_key": amounts, "reason": "x" * 5001}):
         demo("POST", path, "max", 422, json=bad)
+    assert demo("POST", path, "max", 409, json={"permission_key": "creator.contracts.terms.view"})["detail"] == (
+        "You already have this access.")
 
-    asked = [("Payments", SUMMER), ("Deliverables", SUMMER), ("Chat", None), ("Contract terms", None),
-             ("Find Work", None)]
-    made = [demo("POST", path, "max", 201, json={"item": item, "deal_id": deal}) for item, deal in asked]
-    assert made[0]["deal_title"] == "Summer Cooler Reel deal" and made[0]["requested_by_name"] == "Max Manager"
-    assert (made[4]["deal_id"], made[4]["deal_title"], made[4]["status"]) == (None, None, "pending")
-    assert demo("POST", path, "max", 409, json={"item": "Payments", "deal_id": SUMMER})["detail"] == (
+    locked = [item["key"] for item in demo("GET", BASE + "/manager-context", "max")["locked"]]
+    assert {amounts, "creator.disputes.details.view"} <= set(locked)
+    other = next(key for key in locked if key not in (amounts, "creator.disputes.details.view"))
+    asked = [(amounts, SUMMER), ("creator.disputes.details.view", SUMMER), (other, None)]
+    made = [demo("POST", path, "max", 201, json={"permission_key": key, "deal_id": deal, "reason": "For the shoot"})
+            for key, deal in asked]
+    assert (made[0]["deal_title"], made[0]["requested_by_name"], made[0]["label"], made[0]["module"]) == (
+        "Summer Cooler Reel deal", "Max Manager", "Amounts", "money")
+    assert (made[2]["deal_id"], made[2]["deal_title"], made[2]["status"], made[2]["reason"]) == (
+        None, None, "pending", "For the shoot")
+    assert demo("POST", path, "max", 409, json={"permission_key": amounts, "deal_id": SUMMER})["detail"] == (
         "You already asked for access to this.")
-    demo("POST", path, "scheduler", 201, json={"item": "Payments", "deal_id": SUMMER})  # per requester
+    demo("POST", path, "max", 201, json={"permission_key": amounts})  # workspace-wide is a different request
+    demo("POST", path, "scheduler", 201, json={"permission_key": amounts, "deal_id": SUMMER})  # per requester
     stored = sql(demo, """
-        SELECT r.reason, p.key, r.resource_type, r.resource_id::text, r.party::text, r.org_id
-        FROM access_requests r LEFT JOIN permissions p ON p.id=r.permission_id
+        SELECT p.key, r.resource_type, r.resource_id::text, r.party::text, r.org_id
+        FROM access_requests r JOIN permissions p ON p.id=r.permission_id
         WHERE r.requested_by_user_id=%s ORDER BY r.created_at""", sid("user:max"))
-    assert stored == [
-        ("Payments", "creator.payments.view_status", "deal", SUMMER, "creator", None),
-        ("Deliverables", "creator.payments.view_status", "deal", SUMMER, "creator", None),
-        ("Chat", "creator.chat.read", "workspace", None, "creator", None),
-        ("Contract terms", "creator.contracts.view_terms", "workspace", None, "creator", None),
-        ("Find Work", None, "workspace", None, "creator", None)]
+    assert stored == [(amounts, "deal", SUMMER, "creator", None),
+                      ("creator.disputes.details.view", "deal", SUMMER, "creator", None),
+                      (other, "workspace", None, "creator", None),
+                      (amounts, "workspace", None, "creator", None)]
 
     everything = demo("GET", path, "cara")["requests"]  # newest first
-    assert len(everything) == 7 and everything[-1]["id"] == tanvi[0]["id"]
-    assert [r["id"] for r in everything[1:6]] == [r["id"] for r in reversed(made)]
-    assert [r["id"] for r in demo("GET", path, "max")["requests"]] == [r["id"] for r in reversed(made)]
+    assert len(everything) == 6 and everything[-1]["id"] == tanvi[0]["id"]
+    assert len(demo("GET", path, "max")["requests"]) == 4
     assert len(demo("GET", path, "scheduler")["requests"]) == 2
     assert demo("GET", path, "negotiator")["requests"] == []
 
     logged = sql(demo, """SELECT actor_capacity::text, creator_manager_id, on_behalf_of_creator_id, deal_id,
-        metadata->>'item', metadata->>'deal_id' FROM audit_log WHERE action='access.requested' AND actor_user_id=%s
-        ORDER BY id""", sid("user:max"))
-    assert len(logged) == 5 and logged[0] == ("manager_on_behalf", sid("manager:cara:max"), CARA, None, "Payments",
+        metadata->>'permission_key', metadata->>'deal_id' FROM audit_log WHERE action='access.requested'
+        AND actor_user_id=%s ORDER BY id""", sid("user:max"))
+    assert len(logged) == 4 and logged[0] == ("manager_on_behalf", sid("manager:cara:max"), CARA, None, amounts,
                                               SUMMER)
     assert any(e["action"] == "access.requested" for e in demo("GET", BASE + "/activity", "max")["entries"])
     assert all(e["action"] != "access.requested" for e in demo("GET", ORG + "/audit", "olivia")["entries"])
 
     demo("POST", BASE + f"/managers/{sid('manager:cara:negotiator')}/revoke", "cara")
-    demo("POST", path, "negotiator", 404, json={"item": "Chat"})
+    demo("POST", path, "negotiator", 404, json={"permission_key": amounts})
     demo("GET", path, "negotiator", 404)

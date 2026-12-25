@@ -44,15 +44,15 @@ def seed(conn, now) -> None:
     )
     insert(conn, "access_requests", id=REQUEST, party="creator", creator_id=cara,
            requested_by_user_id=sid("user:scheduler"),
-           permission_id=lookup(conn, "SELECT id FROM permissions WHERE key = %s", "creator.contracts.view_terms"),
-           resource_type="deal", resource_id=sid("deal:summer"), reason="Contract terms",
+           permission_id=lookup(conn, "SELECT id FROM permissions WHERE key = %s", "creator.contracts.terms.view"),
+           resource_type="deal", resource_id=sid("deal:summer"), reason="To check the usage rights before the shoot",
            created_at=now - timedelta(days=1))
 
     for actor, manager, action, entity_type, entity_id, metadata, at in (
             (cara_user, None, "manager.updated", "creator_manager", negotiator, {"sees_amounts": "True"},
              now - timedelta(days=2)),
             (sid("user:scheduler"), scheduler, "access.requested", "access_request", REQUEST,
-             {"item": "Contract terms", "deal_id": str(sid("deal:summer"))}, now - timedelta(days=1)),
+             {"permission_key": "creator.contracts.terms.view", "deal_id": str(sid("deal:summer"))}, now - timedelta(days=1)),
             (cara_user, None, "manager.invited", "creator_manager", invite,
              {"role_id": str(sid("creator-role:cara:operator")), "role": "Operator"}, now)):
         conn.execute(

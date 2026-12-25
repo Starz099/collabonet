@@ -1,11 +1,9 @@
 """Demo brand team administration data, loaded with the extras by db.seed (python -m db.seed).
 
-A custom "Social Lead" role, a pending invite, and a former Mumbai marketer (Neha Joshi) who was offboarded
+A custom "Social Lead" role and a former Mumbai marketer (Neha Joshi) who was offboarded
 while she owned an engaged relationship with Vikram Sen. Her claim waits in the reassignment queue, so the
 Roster shows it as unassigned and an Owner or Brand Manager can reassign it.
 """
-import hashlib
-import secrets
 from datetime import timedelta
 
 from psycopg.types.json import Jsonb
@@ -24,19 +22,12 @@ def seeded(conn) -> bool:
 def seed(conn, now) -> None:
     org = sid("org")
     seed_social_lead(conn, now, org)
-    marketing = sid("role:lumen:marketing-employee")
-    insert(conn, "org_member_invites", id=sid("invite:kiran"), org_id=org, email="kiran@lumen.example",
-           role_id=marketing, branch_id=sid("branch:del"),
-           invited_by_member_id=sid("member:bela"), token_hash=hashlib.sha256(secrets.token_bytes(32)).digest(),
-           created_at=now - timedelta(days=1), expires_at=now + timedelta(days=6))
     seed_vikram(conn, now)
     seed_neha(conn, now, org)
     for actor, action, entity, entity_id, days_ago, metadata in (
             ("olivia", "role.created", "org_role", sid("role:social-lead"), 6,
              {"name": "Social Lead", "permissions": ["org.discover.search.run"]}),
-            ("branch-manager", "member.suspended", "org_member", sid("member:neha"), 2, {"queued": 1}),
-            ("bela", "member.invited", "org_member_invite", sid("invite:kiran"), 1,
-             {"role_id": str(marketing), "branch_id": str(sid("branch:del"))})):
+            ("branch-manager", "member.offboarded", "org_member", sid("member:neha"), 2, {"queued": 1})):
         conn.execute(
             """INSERT INTO audit_log(occurred_at, actor_user_id, actor_capacity, on_behalf_of_party, on_behalf_of_org_id,
                                      action, entity_type, entity_id, metadata)
@@ -103,7 +94,9 @@ def seed_neha(conn, now, org):
            last_engaged_at=now - timedelta(days=3))
 
     offboarded = now - timedelta(days=2)
-    conn.execute("UPDATE org_members SET status = 'suspended', suspended_at = %s WHERE id = %s", (offboarded, member))
+    conn.execute("UPDATE org_member_roles SET revoked_at = %s WHERE member_id = %s", (offboarded, member))
+    conn.execute("UPDATE org_members SET status = 'removed', removed_at = %s, removal_reason = 'Left the company' "
+                 "WHERE id = %s", (offboarded, member))
     insert(conn, "reassignment_queue", id=sid("reassignment:neha:vikram"), org_id=org, branch_id=mumbai,
            subject_type="outreach_claim", subject_id=claim, from_member_id=member, reason="offboarding",
            created_at=offboarded)
