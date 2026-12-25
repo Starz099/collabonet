@@ -4,8 +4,10 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from pydantic import AnyHttpUrl
 
+from modules.rbac import keys as k
+
 from .access import Context, conflict, missing, require_creator
-from .deals import brand_deal_grant, deal_access, load_deal
+from .deals import deal_access, load_deal, org_deal_grant
 from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1/deals/{deal_id}/deliverables", tags=["deliverables"])
@@ -33,7 +35,7 @@ def load_item(conn, deal_id, item_id, *, lock=False):
 @router.get("")
 def deliverables(deal_id: UUID, ctx: Context):
     conn, uid = ctx
-    deal_access(conn, uid, load_deal(conn, deal_id))
+    deal_access(conn, uid, load_deal(conn, deal_id), k.CREATOR_DELIVERABLES_LIST_VIEW, k.ORG_DELIVERABLES_LIST_VIEW)
     return {"deliverables": conn.execute("""
         SELECT id,milestone_id,position,title,description,platform,quantity,due_at,status,
             acceptance_criteria,rounds_included,revisions_used,submitted_at,approved_at
@@ -45,7 +47,7 @@ def deliverables(deal_id: UUID, ctx: Context):
 def submissions(deal_id: UUID, deliverable_id: UUID, ctx: Context,
                 limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0)):
     conn, uid = ctx
-    deal_access(conn, uid, load_deal(conn, deal_id), "creator.contracts.view_terms")
+    deal_access(conn, uid, load_deal(conn, deal_id), k.CREATOR_CONTRACTS_TERMS_VIEW, k.ORG_DELIVERABLES_FILES_VIEW)
     load_item(conn, deal_id, deliverable_id)
     return {"submissions": conn.execute("""
         SELECT s.id,s.submission_no,s.link_url,s.note,s.submitted_by_user_id,
@@ -59,7 +61,7 @@ def submissions(deal_id: UUID, deliverable_id: UUID, ctx: Context,
 def submit(deal_id: UUID, deliverable_id: UUID, data: Submission, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    creator = require_creator(conn, uid, deal["creator_id"], "creator.deliverables.submit",
+    creator = require_creator(conn, uid, deal["creator_id"], k.CREATOR_DELIVERABLES_WORK_SUBMIT,
                               deal_id=deal_id, item_key=str(deliverable_id))
     item = load_item(conn, deal_id, deliverable_id, lock=True)
     if deal["status"] != "active" or item["status"] not in ("not_started", "in_progress", "changes_requested"):
@@ -80,7 +82,8 @@ def submit(deal_id: UUID, deliverable_id: UUID, data: Submission, ctx: Context):
 def review(deal_id: UUID, deliverable_id: UUID, submission_id: UUID, data: Review, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    brand = brand_deal_grant(conn, uid, deal, "brand.deliverables.approve", conditions=("own_deals",))
+    key = k.ORG_DELIVERABLES_REVIEW_APPROVE if data.decision == "approved" else k.ORG_DELIVERABLES_REVIEW_REQUEST_CHANGES
+    brand = org_deal_grant(conn, uid, deal, key, conditions=("own_deals",))
     if not brand or (brand["member_id"] != deal["owner_member_id"] and not conn.execute("""
         SELECT 1 FROM deal_participants WHERE deal_id=%s AND org_member_id=%s AND user_id=%s
         AND party='brand' AND participant_role='approver' AND removed_at IS NULL

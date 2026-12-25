@@ -4,13 +4,14 @@ from uuid import UUID
 from fastapi import APIRouter
 from pydantic import AwareDatetime
 
-from .access import Context, brand_grant, missing, require_brand
+from modules.rbac import keys as k
+
+from .access import Context, missing, org_grant, require_org
 from .common import membership
 from .schemas import Input, Name, Note
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["brand workspace"])
-MANAGE = "brand.members.manage"
-# Brand Manager and Branch Manager hold brand.members.manage with these conditions; team_admin enforces them.
+# Old Brand Manager and Branch Manager grants carry these conditions; team_admin enforces them.
 MANAGE_RULES = ("cannot_touch_owners_or_grant_above_own_role", "marketing_and_viewer_members_of_own_branch_only")
 ROLE = """
 SELECT DISTINCT ON (m.id) m.id AS member_id,u.full_name AS name,u.email,m.job_title,m.status::text AS status,
@@ -61,9 +62,9 @@ class Task(Input):
     all_day: bool = True
 
 
-def manage_grant(conn, uid, org_id, branch, conditions=MANAGE_RULES):
-    """brand.members.manage for a branch. It requires step-up; callers consume the proof themselves."""
-    return brand_grant(conn, uid, org_id, MANAGE, branch=branch, step_up=True, conditions=conditions)
+def manage_grant(conn, uid, org_id, branch, key=k.ORG_TEAM_MEMBERS_ASSIGN_ROLE, conditions=MANAGE_RULES):
+    """A team-management key (R3) for a branch. Callers consume the step-up proof themselves."""
+    return org_grant(conn, uid, org_id, key, branch=branch, step_up=True, conditions=conditions)
 
 
 def member_details(conn, org_id, row):
@@ -141,19 +142,19 @@ def my_membership(org_id: UUID, ctx: Context):
 @router.get("/team")
 def team(org_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.team.view", collection=True)
+    require_org(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, collection=True)
     rows = conn.execute(ROLE + " WHERE m.org_id=%s" + ROLE_ORDER, (org_id,)).fetchall()
-    visible = [r for r in rows if brand_grant(conn, uid, org_id, "brand.team.view", branch=r["branch_id"] or r["home_branch_id"])
-               or brand_grant(conn, uid, org_id, "brand.team.view", branch=None)]
+    visible = [r for r in rows if org_grant(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, branch=r["branch_id"] or r["home_branch_id"])
+               or org_grant(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, branch=None)]
     for row in visible:
         member_details(conn, org_id, row)
     # Pending invites are for people who can manage members, and Branch Managers see their branch only.
     invites = [row for row in conn.execute(INVITE + """
         WHERE i.org_id=%s AND i.status='pending' AND i.expires_at>now() ORDER BY i.created_at DESC,i.id
-        """, (org_id,)).fetchall() if manage_grant(conn, uid, org_id, row["branch_id"])]
+        """, (org_id,)).fetchall() if manage_grant(conn, uid, org_id, row["branch_id"], k.ORG_TEAM_STAFF_CREATE)]
     roles = conn.execute(CUSTOM_ROLE + " AND r.org_id=%s ORDER BY r.name,r.id", (org_id,)).fetchall()
     queue = [row for row in conn.execute(QUEUE, (org_id,)).fetchall()
-             if brand_grant(conn, uid, org_id, "brand.team.view", branch=row["branch_id"])]
+             if org_grant(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, branch=row["branch_id"])]
     return {"members": sorted(visible, key=lambda r: r["name"]), "invites": invites, "custom_roles": roles,
             "reassignments": queue}
 
@@ -162,7 +163,7 @@ def team(org_id: UUID, ctx: Context):
 def relationships(org_id: UUID, ctx: Context):
     """Who owns each creator relationship right now: the data behind outreach chips and the roster."""
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.creators.discover", collection=True, conditions=("view_only",))
+    require_org(conn, uid, org_id, k.ORG_OUTREACH_STATUS_VIEW, collection=True, conditions=("view_only",))
     claims = [claim_details(conn, claim) for claim in conn.execute(CLAIM + """
         WHERE oc.org_id=%s AND oc.released_at IS NULL AND NOT (oc.state='claimed' AND oc.claim_expires_at<=now())
         """, (org_id,)).fetchall()]
@@ -189,8 +190,8 @@ def relationships(org_id: UUID, ctx: Context):
 @router.get("/audit")
 def audit_log(org_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.audit.view", collection=True,
-                  conditions=("own_branch", "payments_only", "view_only"))
+    require_org(conn, uid, org_id, k.ORG_AUDIT_ACTIVITY_VIEW, collection=True,
+                conditions=("own_branch", "payments_only", "view_only"))
     return {"entries": conn.execute("""
         SELECT a.id,a.occurred_at,a.action,a.entity_type,a.entity_id,a.deal_id,u.full_name AS actor_name,
             a.actor_capacity::text AS actor_capacity,c.display_name AS on_behalf_of_creator

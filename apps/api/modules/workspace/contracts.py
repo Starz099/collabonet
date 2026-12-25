@@ -9,16 +9,23 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import AwareDatetime, Field, JsonValue, model_validator
 from psycopg.types.json import Jsonb
 
+from modules.rbac import keys as k
+
 from .access import Context, conflict, creator_grant, missing
 from .creators import Amount
-from .deals import brand_deal_grant, deal_access, load_deal
+from .deals import deal_access, load_deal, org_deal_grant
 from .schemas import Input, Name, Note, Platform, ShortText
 
 router = APIRouter(prefix="/api/v1/deals/{deal_id}/contracts", tags=["contracts"])
 VERSION = """id,deal_id,version_no,status,authored_by_party,total_amount,currency,revision_rounds_included,
     response_window_hours,ai_mediation_clause,dispute_clause_text,usage_rights_text,starts_on,ends_on,
     payee_payout_account_id,supersedes_version_id,sent_at,accepted_at,signed_at"""
-DRAFT_CONDITION = ("up_to_approval_limit_else_internal_approval",)
+DRAFT_CONDITION = ("up_to_approval_limit_else_internal_approval", "within_approval_limit")
+ORG_KEYS = {"draft": k.ORG_CONTRACTS_DRAFT_CREATE, "send": k.ORG_CONTRACTS_VERSION_SEND,
+            "withdraw": k.ORG_CONTRACTS_VERSION_WITHDRAW, "changes": k.ORG_CONTRACTS_CHANGES_REQUEST}
+CREATOR_KEYS = {"draft": k.CREATOR_CONTRACTS_VERSION_PROPOSE, "send": k.CREATOR_CONTRACTS_VERSION_PROPOSE,
+                "withdraw": k.CREATOR_CONTRACTS_VERSION_PROPOSE, "changes": k.CREATOR_CONTRACTS_CHANGES_REQUEST,
+                "accept": k.CREATOR_CONTRACTS_VERSION_ACCEPT, "sign": k.CREATOR_CONTRACTS_SIGNATURE_SIGN_DELEGATED}
 
 
 class Milestone(Input):
@@ -96,16 +103,16 @@ class Approval(Input):
 def party_grant(conn, uid, deal, party, action):
     if party == "brand":
         if action in ("accept", "sign"):
-            grant = brand_deal_grant(conn, uid, deal, "brand.contracts.sign",
+            grant = org_deal_grant(conn, uid, deal, k.ORG_CONTRACTS_SIGNATURE_SIGN,
                 conditions=("within_signing_limit",), flag="authorized_signatory", limit="signing", step_up=True)
             if grant and not grant["is_authorized_signatory"]:
                 grant = None
         else:
-            grant = brand_deal_grant(conn, uid, deal, "brand.contracts.draft_send",
-                                      conditions=DRAFT_CONDITION, limit="approval")
+            grant = org_deal_grant(conn, uid, deal, ORG_KEYS[action], conditions=DRAFT_CONDITION, limit="approval")
     else:
-        permission = "creator.contracts.sign_delegated" if action == "sign" else "creator.contracts.propose"
-        grant = creator_grant(conn, uid, deal["creator_id"], permission, deal_id=deal["id"], step_up=action == "sign")
+        # accept and sign verify a step-up proof (check_proof) before anything is recorded.
+        grant = creator_grant(conn, uid, deal["creator_id"], CREATOR_KEYS[action], deal_id=deal["id"],
+                              step_up=action in ("accept", "sign"))
         if grant and grant["manager_id"]:
             if action == "accept" or (action == "sign" and grant["ask_me_first"]):
                 grant = None
@@ -180,7 +187,7 @@ def contracts(deal_id: UUID, ctx: Context, limit: int = Query(30, ge=1, le=100),
               offset: int = Query(0, ge=0)):
     conn, uid = ctx
     deal = load_deal(conn, deal_id)
-    party, _ = deal_access(conn, uid, deal, "creator.contracts.view_terms")
+    party, _ = deal_access(conn, uid, deal, k.CREATOR_CONTRACTS_TERMS_VIEW, k.ORG_CONTRACTS_TERMS_VIEW)
     return {"contracts": conn.execute("SELECT " + VERSION + """
         FROM contract_versions WHERE deal_id=%s AND (authored_by_party=%s OR sent_at IS NOT NULL)
         ORDER BY version_no DESC LIMIT %s OFFSET %s
@@ -191,7 +198,7 @@ def contracts(deal_id: UUID, ctx: Context, limit: int = Query(30, ge=1, le=100),
 def contract(deal_id: UUID, version_id: UUID, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id)
-    party, _ = deal_access(conn, uid, deal, "creator.contracts.view_terms")
+    party, _ = deal_access(conn, uid, deal, k.CREATOR_CONTRACTS_TERMS_VIEW, k.ORG_CONTRACTS_TERMS_VIEW)
     version = load_version(conn, deal, version_id)
     if version["authored_by_party"] != party and not version["sent_at"]:
         raise missing()
@@ -266,7 +273,7 @@ def send_contract(deal_id: UUID, version_id: UUID, ctx: Context):
     deal = load_deal(conn, deal_id, lock=True)
     version = load_version(conn, deal, version_id, current=True)
     party = version["authored_by_party"]
-    grant = party_grant(conn, uid, deal, party, "draft")
+    grant = party_grant(conn, uid, deal, party, "send")
     if version["authored_by_user_id"] != uid:
         raise missing()
     if deal["status"] != "negotiating" or version["status"] not in ("draft", "pending_internal_approval"):
@@ -300,7 +307,7 @@ def withdraw_contract(deal_id: UUID, version_id: UUID, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
     version = load_version(conn, deal, version_id, current=True)
-    party_grant(conn, uid, deal, version["authored_by_party"], "draft")
+    party_grant(conn, uid, deal, version["authored_by_party"], "withdraw")
     if version["authored_by_user_id"] != uid:
         raise missing()
     if version["status"] == "withdrawn":
@@ -326,8 +333,8 @@ def withdraw_contract(deal_id: UUID, version_id: UUID, ctx: Context):
 def decide_approval(deal_id: UUID, version_id: UUID, data: Approval, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    grant = brand_deal_grant(conn, uid, deal, "brand.approvals.decide")
-    if not grant or grant["system_key"] not in ("owner", "brand_manager", "branch_manager"):
+    grant = org_deal_grant(conn, uid, deal, k.ORG_APPROVALS_CONTRACT_SEND_DECIDE)
+    if not grant:
         raise missing()
     version = load_version(conn, deal, version_id, current=True)
     if deal["status"] != "negotiating" or version["status"] != "pending_internal_approval":
@@ -336,10 +343,10 @@ def decide_approval(deal_id: UUID, version_id: UUID, data: Approval, ctx: Contex
         UPDATE approval_requests SET status=%s,decided_by_member_id=%s,decided_at=now(),decision_note=%s
         WHERE id=%s AND org_id=%s AND subject_type='contract_version' AND subject_id=%s
           AND status='pending' AND requested_by_member_id<>%s
-          AND (expires_at IS NULL OR expires_at>now()) AND %s=ANY(required_role_keys)
+          AND (expires_at IS NULL OR expires_at>now())
         RETURNING id
         """, (data.decision, grant["member_id"], data.note, version["approval_request_id"], deal["org_id"],
-              version_id, grant["member_id"], grant["system_key"])).fetchone()
+              version_id, grant["member_id"])).fetchone()
     if not updated:
         raise conflict("A different authorized member must decide this pending request")
     status = "sent" if data.decision == "approved" else "internal_rejected"
@@ -353,7 +360,7 @@ def request_changes(deal_id: UUID, version_id: UUID, data: ChangeRequest, ctx: C
     deal = load_deal(conn, deal_id, lock=True)
     version = load_version(conn, deal, version_id, current=True)
     party = "creator" if version["authored_by_party"] == "brand" else "brand"
-    grant = party_grant(conn, uid, deal, party, "draft")
+    grant = party_grant(conn, uid, deal, party, "changes")
     if deal["status"] != "negotiating" or version["status"] != "sent":
         raise conflict("Changes can only be requested on a sent version")
     change = conn.execute("""
@@ -444,7 +451,9 @@ def sign(deal_id: UUID, version_id: UUID, data: Proof, ctx: Context):
     content, digest, proof = check_proof(conn, uid, version_id, data, "contract_signature")
     if any(bytes(row["content_hash"]) != digest for row in previous_signatures):
         raise conflict("The signed terms no longer match this version")
-    authority = {"role": grant.get("system_key") or capacity}
+    # The brand signer's authority: "owner" or the name of the role that allowed it (section 24.2).
+    role = ("owner" if grant["owner"] else grant.get("role_name")) if data.party == "brand" else None
+    authority = {"role": role or capacity}
     conn.execute("""
         INSERT INTO contract_signatures(deal_id,version_id,signer_user_id,party,capacity,org_id,org_member_id,
           creator_id,creator_manager_id,delegated_cap_amount,authority_snapshot,content_hash,step_up_event_id,auth_method)

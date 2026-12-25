@@ -18,22 +18,22 @@ def test_discover_orders_versions():
 
 
 def test_up_installs_the_full_design(empty_db_url):
-    assert migrate.up(empty_db_url) == ["0001", "0002", "0003", "0004"]
+    assert migrate.up(empty_db_url) == ["0001", "0002", "0003", "0004", "0005", "0006"]
     q = lambda s: scalar(empty_db_url, s)
-    assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 118  # 111 + schema_migrations + 6 messaging tables
+    assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 121  # 111 + schema_migrations + 6 messaging + 3 catalog tables
     assert q("select count(*) from information_schema.views where table_schema='public'") == 11
-    assert q("select count(*) from pg_type where typtype='e' and typnamespace='public'::regnamespace") == 87
+    assert q("select count(*) from pg_type where typtype='e' and typnamespace='public'::regnamespace") == 88  # + org_kind
     assert q("select count(*) from pg_trigger where not tgisinternal") == 66
-    assert q("select count(*) from schema_migrations") == 4
+    assert q("select count(*) from schema_migrations") == 6
 
 
 def test_up_is_idempotent(db_url):
     assert migrate.up(db_url) == []
-    assert [s for *_, s in migrate.status(db_url)] == ["applied", "applied", "applied", "applied"]
+    assert [s for *_, s in migrate.status(db_url)] == ["applied"] * 6
 
 
 def test_status_before_anything_is_pending(empty_db_url):
-    assert [s for *_, s in migrate.status(empty_db_url)] == ["pending", "pending", "pending", "pending"]
+    assert [s for *_, s in migrate.status(empty_db_url)] == ["pending"] * 6
 
 
 def test_failed_migration_rolls_everything_back(empty_db_url):
@@ -57,8 +57,8 @@ def test_unknown_applied_version_is_rejected(db_url):
 
 
 def test_new_migration_applies_after_existing_ones(db_url):
-    extra = migrate.Migration("0005", "extra", (("0005_extra.sql", "CREATE TABLE extra_t(id int);"),))
-    assert migrate.up(db_url, migrate.discover() + [extra]) == ["0005"]
+    extra = migrate.Migration("9999", "extra", (("9999_extra.sql", "CREATE TABLE extra_t(id int);"),))
+    assert migrate.up(db_url, migrate.discover() + [extra]) == ["9999"]
     assert scalar(db_url, "select to_regclass('public.extra_t') is not null")
 
 
@@ -70,7 +70,7 @@ def test_hand_installed_schema_needs_baseline(empty_db_url):
     with pytest.raises(migrate.MigrationError, match="baseline"):
         migrate.up(empty_db_url)
     migrate.baseline(empty_db_url)
-    assert migrate.up(empty_db_url) == ["0002", "0003", "0004"]
+    assert migrate.up(empty_db_url) == ["0002", "0003", "0004", "0005", "0006"]
     with pytest.raises(migrate.MigrationError):
         migrate.baseline(empty_db_url)  # already has rows
 

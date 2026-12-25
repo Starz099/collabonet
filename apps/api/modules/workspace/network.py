@@ -6,6 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field
 
+from modules.rbac import keys as k
+from modules.rbac.legacy import OLD_FOR
+
 from .access import Context, conflict, missing, require_creator
 from .common import audit
 from .schemas import Input, Name, Note
@@ -23,8 +26,9 @@ SELECT r.id,r.from_creator_id,fc.display_name AS from_name,r.to_creator_id,tc.di
 FROM collab_requests r JOIN creators fc ON fc.id=r.from_creator_id JOIN creators tc ON tc.id=r.to_creator_id
 LEFT JOIN chat_thread_origins o ON o.collab_request_id=r.id"""
 # Optional manager toggles, each backed by an allow override of one delegable permission.
-TOGGLES = {"sees_amounts": "creator.payments.view_amounts", "sees_earnings": "creator.earnings.view",
-           "sees_disputes": "creator.disputes.view_details"}
+# The overrides are written on the old key, which the engine counts for the new one (modules/rbac/legacy.py).
+TOGGLES = {"sees_amounts": OLD_FOR[k.CREATOR_MONEY_AMOUNTS_VIEW], "sees_earnings": OLD_FOR[k.CREATOR_MONEY_EARNINGS_VIEW],
+           "sees_disputes": OLD_FOR[k.CREATOR_DISPUTES_DETAILS_VIEW]}
 
 
 class CollabRequest(Input):
@@ -58,15 +62,10 @@ class Task(Input):
     all_day: bool = True
 
 
-def owner_only(actor):
-    if actor["manager_id"]:
-        raise HTTPException(403, "Only the creator can do this")
-
-
 @router.get("/network")
 def network(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_creator(conn, uid, creator_id, "creator.collab.draft")
+    require_creator(conn, uid, creator_id, k.CREATOR_NETWORK_CONNECTIONS_VIEW)
     connections = conn.execute(SUMMARY + """
         WHERE c.status='active' AND c.id IN (
             SELECT CASE WHEN requester_creator_id=%s THEN addressee_creator_id ELSE requester_creator_id END
@@ -91,7 +90,7 @@ def network(creator_id: UUID, ctx: Context):
 @router.post("/collab-requests", status_code=201)
 def send_collab_request(creator_id: UUID, data: CollabRequest, ctx: Context):
     conn, uid = ctx
-    owner_only(require_creator(conn, uid, creator_id, "creator.collab.draft"))
+    require_creator(conn, uid, creator_id, k.CREATOR_NETWORK_REQUESTS_SEND)
     if data.to_creator_id == creator_id:
         raise HTTPException(422, "Choose another creator")
     if not conn.execute("SELECT 1 FROM creators WHERE id=%s AND status='active' AND is_discoverable",
@@ -115,7 +114,7 @@ def send_collab_request(creator_id: UUID, data: CollabRequest, ctx: Context):
 @router.post("/collab-requests/{request_id}/decision")
 def decide_collab_request(creator_id: UUID, request_id: UUID, data: CollabDecision, ctx: Context):
     conn, uid = ctx
-    owner_only(require_creator(conn, uid, creator_id, "creator.collab.draft"))
+    require_creator(conn, uid, creator_id, k.CREATOR_NETWORK_REQUESTS_DECIDE)
     request = conn.execute("SELECT * FROM collab_requests WHERE id=%s AND to_creator_id=%s FOR UPDATE",
                            (request_id, creator_id)).fetchone()
     if request is None:
@@ -165,7 +164,7 @@ def decide_collab_request(creator_id: UUID, request_id: UUID, data: CollabDecisi
 def team(creator_id: UUID, ctx: Context):
     """Managers and routing. A manager sees only their own entry, never payout details."""
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.calendar.view")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_TEAM_LIST_VIEW)
     managers = conn.execute("""
         SELECT cm.id,cm.manager_user_id,u.full_name AS name,cm.invited_email,cm.status::text AS status,
             cm.preset::text AS preset,cm.agency_name,cm.ask_me_first,cm.delegated_signing_enabled,
@@ -199,7 +198,7 @@ def team(creator_id: UUID, ctx: Context):
 @router.patch("/managers/{manager_id}")
 def update_manager(creator_id: UUID, manager_id: UUID, data: ManagerSettings, ctx: Context):
     conn, uid = ctx
-    owner_only(require_creator(conn, uid, creator_id, "creator.calendar.view"))
+    require_creator(conn, uid, creator_id, k.CREATOR_TEAM_MANAGERS_MANAGE, step_up_gap=True)
     manager = conn.execute("SELECT * FROM creator_managers WHERE id=%s AND creator_id=%s FOR UPDATE",
                            (manager_id, creator_id)).fetchone()
     if manager is None:
@@ -248,7 +247,7 @@ def update_manager(creator_id: UUID, manager_id: UUID, data: ManagerSettings, ct
 @router.post("/managers/{manager_id}/revoke")
 def revoke_manager(creator_id: UUID, manager_id: UUID, ctx: Context):
     conn, uid = ctx
-    owner_only(require_creator(conn, uid, creator_id, "creator.calendar.view"))
+    require_creator(conn, uid, creator_id, k.CREATOR_TEAM_MANAGERS_MANAGE, step_up_gap=True)
     updated = conn.execute("""
         UPDATE creator_managers SET status='revoked',revoked_at=now(),revoked_reason='Revoked by the creator'
         WHERE id=%s AND creator_id=%s AND status<>'revoked'
@@ -265,7 +264,7 @@ def revoke_manager(creator_id: UUID, manager_id: UUID, ctx: Context):
 @router.patch("/settings")
 def update_settings(creator_id: UUID, data: Settings, ctx: Context):
     conn, uid = ctx
-    owner_only(require_creator(conn, uid, creator_id, "creator.calendar.view"))
+    require_creator(conn, uid, creator_id, k.CREATOR_SETTINGS_ROUTING_EDIT)
     conn.execute("""
         INSERT INTO creator_private_settings(creator_id,routing_mode) VALUES (%s,%s)
         ON CONFLICT (creator_id) DO UPDATE SET routing_mode=excluded.routing_mode,updated_at=now()
@@ -276,7 +275,7 @@ def update_settings(creator_id: UUID, data: Settings, ctx: Context):
 @router.get("/activity")
 def activity(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.calendar.view")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_ACTIVITY_OWN_VIEW)
     return {"entries": conn.execute("""
         SELECT a.id,a.occurred_at,a.action,a.entity_type,a.entity_id,a.deal_id,u.full_name AS actor_name,
             a.actor_capacity::text AS actor_capacity,(a.creator_manager_id IS NOT NULL) AS by_manager
@@ -291,7 +290,7 @@ def activity(creator_id: UUID, ctx: Context):
 @router.get("/calendar")
 def calendar(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_creator(conn, uid, creator_id, "creator.calendar.view")
+    require_creator(conn, uid, creator_id, k.CREATOR_CALENDAR_ENTRIES_VIEW)
     return {"entries": conn.execute("""
         SELECT id,kind::text AS kind,title,description,starts_at,ends_at,all_day,created_by_user_id
         FROM calendar_entries WHERE creator_id=%s AND party='creator' AND kind='manual' ORDER BY starts_at,id
@@ -301,7 +300,7 @@ def calendar(creator_id: UUID, ctx: Context):
 @router.post("/calendar", status_code=201)
 def add_task(creator_id: UUID, data: Task, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.calendar.add_manual")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_CALENDAR_ENTRIES_CREATE)
     return conn.execute("""
         INSERT INTO calendar_entries(party,creator_id,kind,title,description,starts_at,all_day,created_by_user_id,
             created_via_manager_id)
@@ -314,7 +313,7 @@ def add_task(creator_id: UUID, data: Task, ctx: Context):
 @router.delete("/calendar/{entry_id}")
 def delete_task(creator_id: UUID, entry_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_creator(conn, uid, creator_id, "creator.calendar.add_manual")
+    require_creator(conn, uid, creator_id, k.CREATOR_CALENDAR_ENTRIES_EDIT)
     if not conn.execute("""
         DELETE FROM calendar_entries WHERE id=%s AND creator_id=%s AND kind='manual'
         """, (entry_id, creator_id)).rowcount:

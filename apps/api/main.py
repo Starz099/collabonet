@@ -74,6 +74,9 @@ app.include_router(account_router)
 from modules.demo.router import router as demo_router
 app.include_router(demo_router)
 
+from modules.rbac.router import router as rbac_router
+app.include_router(rbac_router)
+
 from modules.workspace import (approvals, campaigns, contracts, creator_admin, creators, deals, deliverables, disputes,
                                handoffs, identity, network, outreach, payments, team, team_admin)
 

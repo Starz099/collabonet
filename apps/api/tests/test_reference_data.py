@@ -6,8 +6,8 @@ def one(conn, query):
 
 
 def test_permission_catalog(conn):
-    assert one(conn, "select count(*) from permissions where side='brand'") == 33
-    assert one(conn, "select count(*) from permissions where side='creator'") == 35
+    assert one(conn, "select count(*) from permissions where side='org' and module is null") == 33
+    assert one(conn, "select count(*) from permissions where side='creator' and module is null") == 35
     assert one(conn, "select requires_step_up from permissions where key='brand.contracts.sign'") is True
 
 

@@ -5,10 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
+from modules.rbac import keys as k
+
 from .access import Context, conflict, creator_grant, missing
 from .common import audit, consume_step_up, membership
 from .contracts import render_version
-from .deals import brand_deal_grant, deal_access, deal_summary, load_deal
+from .deals import deal_access, deal_summary, load_deal, org_deal_grant
 from .schemas import Input
 
 router = APIRouter(prefix="/api/v1/deals/{deal_id}", tags=["payments"])
@@ -45,9 +47,9 @@ def workspace(deal_id: UUID, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id)
     party, grant = deal_access(conn, uid, deal)
-    terms = party == "brand" or creator_grant(conn, uid, deal["creator_id"], "creator.contracts.view_terms",
+    terms = party == "brand" or creator_grant(conn, uid, deal["creator_id"], k.CREATOR_CONTRACTS_TERMS_VIEW,
                                               deal_id=deal_id) is not None
-    payments = party == "brand" or creator_grant(conn, uid, deal["creator_id"], "creator.payments.view_status",
+    payments = party == "brand" or creator_grant(conn, uid, deal["creator_id"], k.CREATOR_MONEY_STATUS_VIEW,
                                                  deal_id=deal_id) is not None
     out = {**deal_summary(deal), **deal_names(conn, deal), "party": party,
            "manager_id": grant.get("manager_id") if party == "creator" else None,
@@ -114,7 +116,7 @@ def workspace(deal_id: UUID, ctx: Context):
 
 
 def funder_grant(conn, uid, deal):
-    grant = brand_deal_grant(conn, uid, deal, "brand.payments.hold", flag="funder", step_up=True)
+    grant = org_deal_grant(conn, uid, deal, k.ORG_PAYMENTS_HOLD_PLACE, flag="funder", step_up=True)
     if grant is None:
         raise missing()
     if grant["requires_flag"] == "funder" and not membership(conn, uid, deal["org_id"])["is_funder"]:
@@ -196,7 +198,7 @@ def settle_release(conn, deal, release_id):
 def release(deal_id: UUID, milestone_id: UUID, data: Release, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    grant = brand_deal_grant(conn, uid, deal, "brand.payments.release", limit="release", step_up=True,
+    grant = org_deal_grant(conn, uid, deal, k.ORG_PAYMENTS_RELEASE_EXECUTE, limit="release", step_up=True,
                              conditions=("above_limit_needs_second_approver",))
     if grant is None:
         raise missing()
@@ -257,10 +259,10 @@ def second_approval(conn, uid, request, approve):
         raise missing()
     deal = load_deal(conn, release_row["deal_id"], lock=True)
     member = membership(conn, uid, deal["org_id"])
-    grant = (brand_deal_grant(conn, uid, deal, "brand.approvals.decide", conditions=("payment_related_only",))
-             or brand_deal_grant(conn, uid, deal, "brand.payments.release", limit="release",
-                                 conditions=("second_approver", "above_limit_needs_second_approver"), step_up=True))
-    if grant is None or grant["system_key"] not in request["required_role_keys"]:
+    # R3 in the catalog, but the approvals queue sends no step-up proof yet (step_up_gap).
+    grant = org_deal_grant(conn, uid, deal, k.ORG_APPROVALS_RELEASE_DECIDE, conditions=("payment_related_only",),
+                           step_up_gap=True)
+    if grant is None:
         raise missing()
     if member["id"] in (release_row["requested_by_member_id"], release_row["approved_deliverable_by_member_id"]):
         raise conflict("A different person must give the second approval")
@@ -281,7 +283,7 @@ def second_approval(conn, uid, request, approve):
 def complete(deal_id: UUID, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    if brand_deal_grant(conn, uid, deal, "brand.deliverables.approve", conditions=("own_deals",)) is None:
+    if org_deal_grant(conn, uid, deal, k.ORG_DEALS_DEAL_COMPLETE, conditions=("own_deals",)) is None:
         raise missing()
     if deal["status"] != "active":
         raise conflict("Only an active deal can be completed")

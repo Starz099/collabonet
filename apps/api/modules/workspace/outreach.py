@@ -5,11 +5,12 @@ from fastapi import APIRouter, HTTPException, Query
 from psycopg.types.json import Jsonb
 
 from modules.messaging.repository import event
-from .access import Context, brand_grant, conflict, creator_grant, missing, require_brand, require_creator
+from modules.rbac import keys as k
+
+from .access import Context, conflict, creator_grant, missing, org_grant, require_creator, require_org
 from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1", tags=["outreach and invitations"])
-OUTREACH = "brand.outreach.claim_invite"
 CAMPAIGNS = {"brief": "briefs", "event": "events"}
 INVITE_COLUMNS = """
     SELECT i.id,i.org_id,i.creator_id,i.target,i.brief_id,i.event_id,i.message,
@@ -79,7 +80,7 @@ def claim_for(conn, org_id, creator_id, member, branch, brief=None, event_id=Non
 @router.get("/organizations/{org_id}/outreach/{creator_id}")
 def outreach_status(org_id: UUID, creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.creators.discover", collection=True, conditions=("view_only",))
+    require_org(conn, uid, org_id, k.ORG_OUTREACH_STATUS_VIEW, collection=True, conditions=("view_only",))
     active_target(conn, creator_id)
     row = conn.execute("""
         SELECT chip,owner_member_id,branch_id,until_at FROM v_outreach_chip
@@ -92,15 +93,15 @@ def outreach_status(org_id: UUID, creator_id: UUID, ctx: Context):
 def claim(org_id: UUID, creator_id: UUID, data: Claim, ctx: Context):
     conn, uid = ctx
     member = member_id(conn, uid, org_id)
-    grant = require_brand(conn, uid, org_id, OUTREACH, branch=data.branch_id, owners=(member,),
-                          collection=data.branch_id is None)
+    grant = require_org(conn, uid, org_id, k.ORG_OUTREACH_CLAIM_TAKE, branch=data.branch_id, owners=(member,),
+                        collection=data.branch_id is None)
     branch = data.branch_id or grant["role_branch_id"] or grant["home_branch_id"]
     if branch and not conn.execute("""
         SELECT 1 FROM org_branches WHERE id=%s AND org_id=%s AND status='active'
         """, (branch, org_id)).fetchone():
         raise missing()
     if branch is not None and data.branch_id is None:
-        require_brand(conn, uid, org_id, OUTREACH, branch=branch, owners=(member,))
+        require_org(conn, uid, org_id, k.ORG_OUTREACH_CLAIM_TAKE, branch=branch, owners=(member,))
     active_target(conn, creator_id)
     lock_pair(conn, org_id, creator_id)
     row = claim_for(conn, org_id, creator_id, member, branch)
@@ -120,7 +121,7 @@ def release(org_id: UUID, creator_id: UUID, ctx: Context):
         """, (org_id, creator_id, member)).fetchone()
     if not claim_row:
         raise missing()
-    require_brand(conn, uid, org_id, OUTREACH, branch=claim_row["branch_id"], owners=(member,))
+    require_org(conn, uid, org_id, k.ORG_OUTREACH_CLAIM_RELEASE, branch=claim_row["branch_id"], owners=(member,))
     if not conn.execute("SELECT fn_release_claim_if_idle(%s,'draft_abandoned') AS released",
                         (claim_row["id"],)).fetchone()["released"]:
         raise conflict("The relationship has an active invitation or engagement")
@@ -142,7 +143,7 @@ def invite(org_id: UUID, data: Invitation, ctx: Context):
         (data.campaign_id, org_id)).fetchone()
     if campaign is None:
         raise missing()
-    require_brand(conn, uid, org_id, OUTREACH, branch=campaign["branch_id"], owners=(member,))
+    require_org(conn, uid, org_id, k.ORG_OUTREACH_INVITE_SEND, branch=campaign["branch_id"], owners=(member,))
     active_target(conn, data.creator_id)
     lock_pair(conn, org_id, data.creator_id)
     brief = data.campaign_id if data.target == "brief" else None
@@ -170,7 +171,7 @@ def brand_invitations(org_id: UUID, ctx: Context, limit: int = Query(50, ge=1, l
                       offset: int = Query(0, ge=0)):
     conn, uid = ctx
     member = member_id(conn, uid, org_id)
-    require_brand(conn, uid, org_id, OUTREACH, owners=(member,), collection=True)
+    require_org(conn, uid, org_id, k.ORG_BRIEFS_INVITEES_VIEW, owners=(member,), collection=True)
     rows = []
     with conn.cursor(name="workspace_invitations") as cursor:
         # Scope invitations to the campaign branch, which can differ from the claim's branch.
@@ -182,7 +183,7 @@ def brand_invitations(org_id: UUID, ctx: Context, limit: int = Query(50, ge=1, l
             """, (org_id,))
         for row in cursor:
             owners = (row.pop("sent_by_member_id"), row.pop("owner_member_id"))
-            if not brand_grant(conn, uid, org_id, OUTREACH, branch=row.pop("campaign_branch"), owners=owners):
+            if not org_grant(conn, uid, org_id, k.ORG_BRIEFS_INVITEES_VIEW, branch=row.pop("campaign_branch"), owners=owners):
                 continue
             if offset:
                 offset -= 1
@@ -197,12 +198,12 @@ def brand_invitations(org_id: UUID, ctx: Context, limit: int = Query(50, ge=1, l
 def creator_invitations(creator_id: UUID, ctx: Context, limit: int = Query(50, ge=1, le=100),
                         offset: int = Query(0, ge=0)):
     conn, uid = ctx
-    grant = require_creator(conn, uid, creator_id, "creator.invites.view")
+    grant = require_creator(conn, uid, creator_id, k.CREATOR_INVITES_LIST_VIEW)
     rows = conn.execute(INVITE + """
         WHERE i.creator_id=%s AND i.sent_at IS NOT NULL AND o.status='active'
         ORDER BY i.created_at DESC,i.id LIMIT %s OFFSET %s
         """, (creator_id, limit, offset)).fetchall()
-    if grant["manager_id"] and not creator_grant(conn, uid, creator_id, "creator.invites.respond"):
+    if grant["manager_id"] and not creator_grant(conn, uid, creator_id, k.CREATOR_INVITES_DETAILS_VIEW):
         for row in rows:
             row.pop("message")
             row.pop("decline_reason")
@@ -234,7 +235,7 @@ def withdraw(org_id: UUID, invitation_id: UUID, ctx: Context):
     invitation = lock_invitation(conn, invitation_id, org_id=org_id)
     if invitation is None or member not in (invitation["sent_by_member_id"], invitation["owner_member_id"]):
         raise missing()
-    require_brand(conn, uid, org_id, OUTREACH, branch=invitation["campaign_branch"], owners=(member,))
+    require_org(conn, uid, org_id, k.ORG_OUTREACH_INVITE_WITHDRAW, branch=invitation["campaign_branch"], owners=(member,))
     if invitation["status"] == "withdrawn":
         return read_invite(conn, invitation_id)
     if invitation["status"] not in ("invited", "held") or invitation["expired"]:
@@ -281,9 +282,8 @@ def open_chat(conn, inv, actor, uid):
 @router.post("/creators/{creator_id}/invitations/{invitation_id}/respond")
 def respond(creator_id: UUID, invitation_id: UUID, data: Response, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.invites.respond")
-    if actor["ask_me_first"]:
-        raise HTTPException(403, "The creator must respond to this invitation")
+    key = k.CREATOR_INVITES_INVITE_ACCEPT if data.decision == "accepted" else k.CREATOR_INVITES_INVITE_DECLINE
+    actor = require_creator(conn, uid, creator_id, key)  # binding: refuses a manager with Ask me first on
     if data.decision == "accepted" and data.reason is not None:
         raise HTTPException(422, "A reason is only supported for declining")
     inv = lock_invitation(conn, invitation_id, creator_id=creator_id)

@@ -12,6 +12,7 @@ from psycopg.rows import dict_row
 
 from db import seed_creator_admin
 from db.seed import sid
+from modules.rbac import keys as k
 from modules.workspace.access import creator_grant
 from tests.test_demo_workspace import demo, sql, step_up  # noqa: F401 - demo fixture and helpers
 
@@ -79,8 +80,8 @@ def test_visibility_toggles_are_idempotent_overrides_that_the_permission_check_h
     scheduler, negotiator = sid("manager:cara:scheduler"), sid("manager:cara:negotiator")
     seeded = by_id(demo("GET", BASE + "/team", "cara"))
     assert seeded[str(negotiator)]["sees_amounts"] is True and seeded[str(negotiator)]["sees_disputes"] is False
-    assert grant(demo, "negotiator", "creator.payments.view_amounts") == negotiator
-    assert grant(demo, "scheduler", "creator.payments.view_amounts") is None
+    assert grant(demo, "negotiator", k.CREATOR_MONEY_AMOUNTS_VIEW) == negotiator
+    assert grant(demo, "scheduler", k.CREATOR_MONEY_AMOUNTS_VIEW) is None
 
     path = BASE + f"/managers/{scheduler}"
     demo("PATCH", path, "scheduler", 403, json={"sees_amounts": True})
@@ -98,8 +99,8 @@ def test_visibility_toggles_are_idempotent_overrides_that_the_permission_check_h
                     scheduler)
     assert overrides == [("creator.disputes.view_details", None, None, None, None),
                          ("creator.payments.view_amounts", None, None, None, None)]
-    assert grant(demo, "scheduler", "creator.payments.view_amounts") == scheduler
-    assert grant(demo, "scheduler", "creator.disputes.view_details") == scheduler
+    assert grant(demo, "scheduler", k.CREATOR_MONEY_AMOUNTS_VIEW) == scheduler
+    assert grant(demo, "scheduler", k.CREATOR_DISPUTES_DETAILS_VIEW) == scheduler
     effective = {row[0] for row in sql(
         demo, "SELECT permission_key FROM v_creator_manager_permissions WHERE manager_id=%s", scheduler)}
     assert {"creator.payments.view_amounts", "creator.disputes.view_details"} <= effective
@@ -108,16 +109,16 @@ def test_visibility_toggles_are_idempotent_overrides_that_the_permission_check_h
     entry = by_id(demo("PATCH", path, "cara", json={"sees_amounts": False, "sees_earnings": True,
                                                      "sees_disputes": None}))[str(scheduler)]
     assert (entry["sees_amounts"], entry["sees_earnings"], entry["sees_disputes"]) == (False, True, True)
-    assert grant(demo, "scheduler", "creator.payments.view_amounts") is None
-    assert grant(demo, "scheduler", "creator.earnings.view") == scheduler
-    assert grant(demo, "scheduler", "creator.payout.view") is None  # creator-only data is never delegable
+    assert grant(demo, "scheduler", k.CREATOR_MONEY_AMOUNTS_VIEW) is None
+    assert grant(demo, "scheduler", k.CREATOR_MONEY_EARNINGS_VIEW) == scheduler
+    assert grant(demo, "scheduler", k.CREATOR_MONEY_PAYOUT_VIEW) is None  # creator-only data is never delegable
     assert sql(demo, """SELECT metadata->>'sees_amounts' FROM audit_log WHERE action='manager.updated'
         AND entity_id=%s ORDER BY id DESC LIMIT 1""", scheduler) == [("False",)]
     assert by_id(demo("GET", BASE + "/team", "cara"))[str(negotiator)]["sees_amounts"] is True  # others untouched
 
     demo("POST", BASE + f"/managers/{scheduler}/revoke", "cara")
     assert demo("PATCH", path, "cara", 409, json={"sees_amounts": True})["detail"] == "This manager was revoked"
-    assert grant(demo, "scheduler", "creator.earnings.view") is None
+    assert grant(demo, "scheduler", k.CREATOR_MONEY_EARNINGS_VIEW) is None
 
 
 # ---------------------------------------------------------------- C3 payout account change

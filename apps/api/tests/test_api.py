@@ -38,7 +38,7 @@ def test_health_db_without_url(client, monkeypatch):
 def test_health_db_reports_installed_schema(client, monkeypatch, migrated_url):
     monkeypatch.setenv("DATABASE_URL", migrated_url)
     body = client.get("/health/db").json()
-    assert body["schema_installed"] is True and body["public_tables"] == 118
+    assert body["schema_installed"] is True and body["public_tables"] == 121
 
 
 def test_health_db_on_empty_database(client, monkeypatch, empty_db_url):

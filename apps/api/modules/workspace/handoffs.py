@@ -5,8 +5,10 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import model_validator
 
 from modules.messaging.repository import event
-from .access import Context, conflict, missing, require_brand
-from .outreach import CAMPAIGNS, OUTREACH, active_target, lock_pair, member_id
+from modules.rbac import keys as k
+
+from .access import Context, conflict, missing, require_org
+from .outreach import CAMPAIGNS, active_target, lock_pair, member_id
 from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}/outreach", tags=["outreach and invitations"])
@@ -44,13 +46,13 @@ def live_claim(conn, org_id, creator_id):
 
 def request_scope(conn, uid, org_id, member, target=None, campaign_id=None):
     if not target:
-        return require_brand(conn, uid, org_id, OUTREACH, collection=True, owners=(member,))
+        return require_org(conn, uid, org_id, k.ORG_OUTREACH_HANDOFF_REQUEST, collection=True, owners=(member,))
     table = CAMPAIGNS[target]
     campaign = conn.execute(f"SELECT branch_id FROM {table} WHERE id=%s AND org_id=%s",
                             (campaign_id, org_id)).fetchone()
     if not campaign:
         raise missing()
-    return require_brand(conn, uid, org_id, OUTREACH, branch=campaign["branch_id"], owners=(member,))
+    return require_org(conn, uid, org_id, k.ORG_OUTREACH_HANDOFF_REQUEST, branch=campaign["branch_id"], owners=(member,))
 
 
 @router.post("/{creator_id}/handoff-requests", status_code=201)
@@ -146,7 +148,7 @@ def decide_handoff(org_id: UUID, creator_id: UUID, request_id: UUID, data: Hando
     claim = live_claim(conn, org_id, creator_id)
     if not claim or claim["owner_member_id"] != member:
         raise missing()
-    require_brand(conn, uid, org_id, OUTREACH, branch=claim["branch_id"], owners=(member,))
+    require_org(conn, uid, org_id, k.ORG_OUTREACH_HANDOFF_RESPOND, branch=claim["branch_id"], owners=(member,))
     handoff = conn.execute("""
         SELECT * FROM outreach_handoff_requests WHERE id=%s AND org_id=%s AND creator_id=%s
             AND claim_id=%s AND kind<>'notify_when_free' FOR UPDATE
