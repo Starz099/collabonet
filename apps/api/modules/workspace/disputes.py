@@ -8,9 +8,11 @@ from psycopg.types.json import Jsonb
 from pydantic import Field
 
 from modules.demo.router import require_demo
-from .access import Context, brand_grant, conflict, creator_grant, missing
+from modules.rbac import keys as k
+
+from .access import Context, conflict, creator_grant, missing, org_grant
 from .common import audit, consume_step_up
-from .deals import brand_deal_grant, deal_access, load_deal
+from .deals import deal_access, load_deal, org_deal_grant
 from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1", tags=["disputes and reviews"])
@@ -104,7 +106,7 @@ def render(conn, dispute_id, details):
 
 
 def sees_details(conn, uid, deal, manager_id):
-    return manager_id is None or creator_grant(conn, uid, deal["creator_id"], "creator.disputes.view_details",
+    return manager_id is None or creator_grant(conn, uid, deal["creator_id"], k.CREATOR_DISPUTES_DETAILS_VIEW,
                                                deal_id=deal["id"]) is not None
 
 
@@ -200,9 +202,10 @@ def confirm(conn, uid, dispute_id, proof_id, statement):
 
 
 def request_decider(conn, uid, org_id, request):
-    """Only an Owner or Brand Manager (raise without a condition) confirms a requested dispute."""
-    grant = brand_grant(conn, uid, org_id, "brand.disputes.raise", branch=request["branch_id"], step_up=True)
-    if grant is None or grant["condition_key"] is not None or grant["system_key"] not in request["required_role_keys"]:
+    """Whoever may raise the dispute outright confirms it. No condition is accepted, so a grant that only lets
+    someone request a dispute (request_then_confirm) cannot confirm one."""
+    grant = org_grant(conn, uid, org_id, k.ORG_DISPUTES_DISPUTE_RAISE, branch=request["branch_id"], step_up=True)
+    if grant is None:
         return None
     return grant
 
@@ -361,15 +364,15 @@ def resolve(conn, uid, deal, dispute, outcome, share, via, assessment_id, audit_
 # ---------------------------------------------------------------- disputes
 def raiser(conn, uid, deal):
     """Who opens the dispute, whether it is confirmed at once and whether that needs a fresh verification."""
-    grant = brand_deal_grant(conn, uid, deal, "brand.disputes.raise", conditions=("request_then_confirm",),
+    grant = org_deal_grant(conn, uid, deal, k.ORG_DISPUTES_DISPUTE_RAISE, conditions=("request_then_confirm",),
                              step_up=True)
     if grant:
         return {"party": "brand", "member_id": grant["member_id"], "direct": grant["condition_key"] is None,
                 "proof": True}
-    grant = brand_deal_grant(conn, uid, deal, "brand.disputes.request", conditions=("request_only",))
+    grant = org_deal_grant(conn, uid, deal, k.ORG_DISPUTES_DISPUTE_REQUEST, conditions=("request_only",))
     if grant:
         return {"party": "brand", "member_id": grant["member_id"], "direct": False, "proof": False}
-    creator = creator_grant(conn, uid, deal["creator_id"], "creator.calendar.view", deal_id=deal["id"])
+    creator = creator_grant(conn, uid, deal["creator_id"], k.CREATOR_DEALS_OVERVIEW_VIEW, deal_id=deal["id"])
     if creator is None:
         raise missing()
     if creator["manager_id"]:
@@ -411,9 +414,9 @@ def raise_dispute(deal_id: UUID, data: DisputeInput, ctx: Context):
 
 def participant(conn, uid, deal):
     """Brand members who work the deal (not view-only), the creator, or a manager who prepares evidence."""
-    if brand_deal_grant(conn, uid, deal, "brand.deals.view", conditions=("own_deals",)):
+    if org_deal_grant(conn, uid, deal, k.ORG_DISPUTES_EVIDENCE_UPLOAD, conditions=("own_deals",)):
         return "brand", None
-    creator = creator_grant(conn, uid, deal["creator_id"], "creator.disputes.prepare", deal_id=deal["id"])
+    creator = creator_grant(conn, uid, deal["creator_id"], k.CREATOR_DISPUTES_EVIDENCE_PREPARE, deal_id=deal["id"])
     if creator is None:
         raise missing()
     return "creator", creator["manager_id"]
@@ -453,7 +456,7 @@ def close_evidence(deal_id: UUID, dispute_id: UUID, ctx: Context):
 
 
 def answerer(conn, uid, deal, dispute):
-    grant = brand_deal_grant(conn, uid, deal, "brand.disputes.decide_outcome", conditions=("within_branch_limit",),
+    grant = org_deal_grant(conn, uid, deal, k.ORG_DISPUTES_OUTCOME_DECIDE, conditions=("within_branch_limit",),
                              limit="budget", step_up=True)
     if grant:
         if grant["condition_key"] == "within_branch_limit":
@@ -461,7 +464,7 @@ def answerer(conn, uid, deal, dispute):
             if limit is not None and (dispute["amount_in_dispute"] or 0) > limit:
                 return "brand", "over_limit"
         return "brand", None
-    creator = creator_grant(conn, uid, deal["creator_id"], "creator.calendar.view", deal_id=deal["id"])
+    creator = creator_grant(conn, uid, deal["creator_id"], k.CREATOR_DEALS_OVERVIEW_VIEW, deal_id=deal["id"])
     if creator is None:
         raise missing()
     if creator["manager_id"]:
@@ -540,13 +543,13 @@ def submit_review(deal_id: UUID, data: ReviewInput, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
     member_id = None
-    grant = brand_deal_grant(conn, uid, deal, "brand.reviews.write", conditions=("only_if_deal_owner",))
+    grant = org_deal_grant(conn, uid, deal, k.ORG_REVIEWS_REVIEW_SUBMIT, conditions=("only_if_deal_owner",))
     if grant:
         if grant["condition_key"] == "only_if_deal_owner" and grant["member_id"] != deal["owner_member_id"]:
             raise missing()
         party, direction, member_id = "brand", "brand_to_creator", grant["member_id"]
     else:
-        creator = creator_grant(conn, uid, deal["creator_id"], "creator.calendar.view", deal_id=deal_id)
+        creator = creator_grant(conn, uid, deal["creator_id"], k.CREATOR_DEALS_OVERVIEW_VIEW, deal_id=deal_id)
         if creator is None:
             raise missing()
         if creator["manager_id"]:

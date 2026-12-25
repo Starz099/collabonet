@@ -2,7 +2,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from core.security import subject
 from . import schemas as s, service, attachments
-from .permissions import allowed, require
+from .permissions import allowed, attachment_action, require
 from .repository import connection, user, account, event, throttle
 
 router=APIRouter(prefix="/api/v1",tags=["messaging"])
@@ -100,7 +100,7 @@ def note(tid:UUID,data:s.Body,sub=Depends(subject)):
 @router.patch("/messages/{mid}")
 def edit(mid:UUID,data:s.Body,sub=Depends(subject)):
     with connection() as c:
-        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,True)
+        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,"edit_own")
         if m["sender_user_id"]!=uid or m["kind"]!="text" or m["deleted_at"]: raise HTTPException(403,"Cannot edit message")
         throttle(c,uid)
         c.execute("SELECT id FROM chat_messages WHERE id=%s FOR UPDATE",(mid,))
@@ -112,7 +112,7 @@ def edit(mid:UUID,data:s.Body,sub=Depends(subject)):
 @router.delete("/messages/{mid}")
 def delete(mid:UUID,sub=Depends(subject)):
     with connection() as c:
-        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,True)
+        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,"delete_own")
         if m["sender_user_id"]!=uid or m["kind"]=="system": raise HTTPException(403,"Cannot delete message")
         throttle(c,uid)
         c.execute("UPDATE chat_messages SET deleted_at=COALESCE(deleted_at,now()),pinned_at=NULL WHERE id=%s",(mid,))
@@ -122,7 +122,7 @@ def delete(mid:UUID,sub=Depends(subject)):
 @router.post("/messages/{mid}/reactions")
 def react(mid:UUID,data:s.Reaction,sub=Depends(subject)):
     with connection() as c:
-        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,True); throttle(c,uid)
+        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,"react"); throttle(c,uid)
         if m["deleted_at"]: raise HTTPException(422,"Deleted message")
         if data.active: c.execute("INSERT INTO chat_reactions VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",(mid,uid,data.emoji))
         else: c.execute("DELETE FROM chat_reactions WHERE message_id=%s AND user_id=%s AND emoji=%s",(mid,uid,data.emoji))
@@ -132,7 +132,7 @@ def react(mid:UUID,data:s.Reaction,sub=Depends(subject)):
 @router.post("/messages/{mid}/pin")
 def pin(mid:UUID,data:s.Typing,sub=Depends(subject)):
     with connection() as c:
-        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,True); throttle(c,uid)
+        uid=user(c,sub)["id"]; m=service.message_access(c,mid,uid,"pin"); throttle(c,uid)
         c.execute("SELECT id FROM chat_threads WHERE id=%s FOR UPDATE",(m["thread_id"],))
         if m["deleted_at"]: raise HTTPException(422,"Deleted message")
         if data.active and not m["pinned_at"] and c.execute("SELECT count(*) n FROM chat_messages WHERE thread_id=%s AND pinned_at IS NOT NULL",(m["thread_id"],)).fetchone()["n"]>=3:
@@ -178,8 +178,8 @@ def download(fid:UUID,inline:bool=False,sub=Depends(subject)):
 def upload_status(fid:UUID,sub=Depends(subject)):
     with connection() as c:
         uid=user(c,sub)["id"]
-        f=c.execute("""SELECT f.scan_status,u.thread_id FROM files f JOIN chat_uploads u ON u.file_id=f.id
+        f=c.execute("""SELECT f.scan_status,f.mime_type,u.thread_id FROM files f JOIN chat_uploads u ON u.file_id=f.id
             WHERE f.id=%s AND f.uploaded_by=%s AND u.expires_at>now()""",(fid,uid)).fetchone()
         if not f: raise HTTPException(404,"Upload unavailable")
-        require(c,f["thread_id"],uid,True)
+        require(c,f["thread_id"],uid,attachment_action(f["mime_type"]))
         return {"status":f["scan_status"]}

@@ -4,7 +4,9 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from .access import Context, brand_grant, conflict, missing, require_brand
+from modules.rbac import keys as k
+
+from .access import Context, conflict, missing, org_grant, require_org
 from .common import audit, membership
 from .contracts import Approval, decide_approval
 from .disputes import decide_request, request_decider
@@ -13,6 +15,10 @@ from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}/approvals", tags=["approvals"])
 PAYMENT_TYPES = ("release_second_approval",)
+# Who decides a request: a permission per request type (section 10.12), never a role name.
+DECIDE = {"brief_publish": k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, "event_publish": k.ORG_APPROVALS_EVENT_PUBLISH_DECIDE,
+          "contract_send": k.ORG_APPROVALS_CONTRACT_SEND_DECIDE, "release_second_approval": k.ORG_APPROVALS_RELEASE_DECIDE}
+GENERAL = (k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, k.ORG_APPROVALS_EVENT_PUBLISH_DECIDE, k.ORG_APPROVALS_CONTRACT_SEND_DECIDE)
 APPROVAL = """
 SELECT a.id,a.org_id,a.branch_id,br.name AS branch,a.approval_type::text AS type,a.subject_type,a.subject_id,
     a.requested_by_member_id,ru.full_name AS requested_by_name,a.amount,a.currency,a.reason,a.required_role_keys,
@@ -44,32 +50,30 @@ class Decision(Input):
 def decider(conn, uid, org_id, row):
     if row["subject_type"] == "dispute":
         return request_decider(conn, uid, org_id, row)
-    conditions = ("payment_related_only",) if row["type"] in PAYMENT_TYPES else ()
-    grant = brand_grant(conn, uid, org_id, "brand.approvals.decide", branch=row["branch_id"], conditions=conditions)
-    if grant is None or grant["system_key"] not in row["required_role_keys"]:
+    key = DECIDE.get(row["type"])
+    if key is None:
         return None
-    if grant["condition_key"] == "payment_related_only" and row["type"] not in PAYMENT_TYPES:
-        return None
-    return grant
+    # Release approvals are R3, but the queue sends no step-up proof yet (step_up_gap).
+    return org_grant(conn, uid, org_id, key, branch=row["branch_id"], step_up_gap=key == k.ORG_APPROVALS_RELEASE_DECIDE)
 
 
 @router.get("")
 def approvals(org_id: UUID, ctx: Context):
     conn, uid = ctx
     member = membership(conn, uid, org_id)
-    require_brand(conn, uid, org_id, "brand.approvals.view_queue", collection=True)
+    require_org(conn, uid, org_id, k.ORG_APPROVALS_QUEUE_VIEW, collection=True)
     rows = conn.execute(APPROVAL + " WHERE a.org_id=%s ORDER BY (a.status='pending') DESC,a.created_at DESC,a.id",
                         (org_id,)).fetchall()
     visible = []
     for row in rows:
-        grant = brand_grant(conn, uid, org_id, "brand.approvals.view_queue", branch=row["branch_id"])
+        # A member sees their own requests and, in scope, what they may decide. Members with general approval
+        # authority (briefs, events, contracts) see every request in scope, decidable or not.
         mine = row["requested_by_member_id"] == member["id"]
-        if grant is None and not mine:
+        can_decide = decider(conn, uid, org_id, row) is not None
+        if not mine and not (org_grant(conn, uid, org_id, k.ORG_APPROVALS_QUEUE_VIEW, branch=row["branch_id"]) and (
+                can_decide or any(org_grant(conn, uid, org_id, key, branch=row["branch_id"]) for key in GENERAL))):
             continue
-        if grant and grant["system_key"] == "finance" and row["type"] not in PAYMENT_TYPES and not mine:
-            continue
-        row["can_decide"] = (row["status"] == "pending" and not mine
-                             and decider(conn, uid, org_id, row) is not None)
+        row["can_decide"] = row["status"] == "pending" and not mine and can_decide
         visible.append(row)
     return {"approvals": visible}
 

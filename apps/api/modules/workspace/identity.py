@@ -4,7 +4,9 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import AnyHttpUrl
 
 from modules.messaging.repository import account
-from .access import Context, missing, require_brand
+from modules.rbac import keys as k
+
+from .access import Context, missing, require_org
 from .schemas import Name, Note, Patch, ShortText, patch_row
 
 router = APIRouter(prefix="/api/v1", tags=["users and organizations"])
@@ -78,7 +80,7 @@ def organization(org_id: UUID, ctx: Context):
 @router.patch("/organizations/{org_id}")
 def update_organization(org_id: UUID, data: OrganizationPatch, ctx: Context):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.portfolio.edit")
+    require_org(conn, uid, org_id, k.ORG_PORTFOLIO_BASICS_EDIT)
     return patch_row(conn, "organizations", org_id, data.model_dump(mode="json", exclude_unset=True), ORG)
 
 
@@ -97,7 +99,7 @@ def branches(org_id: UUID, ctx: Context):
 def members(org_id: UUID, ctx: Context, branch_id: UUID | None = None,
             limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0)):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.team.view", branch=branch_id)
+    require_org(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, branch=branch_id)
     return {"members": conn.execute("""
         SELECT m.id, u.full_name, m.job_title, m.home_branch_id
         FROM org_members m JOIN users u ON u.id=m.user_id

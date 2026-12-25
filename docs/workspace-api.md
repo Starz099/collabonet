@@ -16,6 +16,23 @@ FastAPI exposes request schemas and interactive endpoint documentation at `/docs
 | `GET /organizations/{org_id}/branches` | List branches visible to the member. |
 | `GET /organizations/{org_id}/members` | List active team members under the organization or selected branch scope. |
 
+## Permission catalog
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /permissions?side=org&kind=brand` | Any signed-in account. Return the catalog as a module → feature → action tree, in catalog order. `side` is `org` or `creator`. `kind` (`brand` or `agency`) is optional and only allowed with `side=org`; it keeps the keys valid for that company kind. Each action lists `risk` (0–4), `scopes`, `kinds`, `owner_only`, `requires_step_up` and the keys it `requires`. The old three-part keys (`brand.x.y`, `creator.x.y`) are not in the tree. |
+| `GET /me/permissions?workspace={id}` | The caller's effective permissions in one company or creator workspace, as new keys. A company entry has `scope`, `branch_id`, `condition_key`, `requires_flag`, `limit_kind`, `requires_step_up` and `via` (`owner`, `role` or `override`); a creator entry has `deal_id` for per-deal grants. The owner gets every key valid for the company kind. Deny overrides are applied. Use it for menus and locked buttons only: every action is still checked by the API. 404 when the caller has no access to the workspace. |
+
+The API checks permissions with `require_org()` and `require_creator()` in `modules/rbac/engine.py`, always with a
+constant from `modules/rbac/keys.py`. Until custom roles replace the system roles, grants on the old keys still count
+for the new keys listed in `modules/rbac/legacy.py`. Migration `0006` adds `organizations.kind` (`brand` by default);
+keys not valid for the company kind are refused, even for the owner.
+
+Migration `0005` holds the catalog. It renames the permission side `brand` to `org` (chat participant sides keep `brand`)
+and adds `permission_dependencies`, `permission_conflicts` (separation-of-duty warnings) and `permission_conditions`.
+`org_role_permissions.condition_key` is now a foreign key to `permission_conditions`. `org.passwords.*` keys are not
+seeded yet.
+
 ## Creator profiles and discovery
 
 | Method and path | Behavior |

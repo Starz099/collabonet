@@ -3,6 +3,8 @@ from contextlib import contextmanager
 import psycopg
 from psycopg.rows import dict_row
 from fastapi import HTTPException
+from modules.rbac import keys as k
+from modules.rbac.legacy import OLD_FOR
 
 @contextmanager
 def connection():
@@ -53,13 +55,13 @@ def account(conn, row):
                 AND NOT EXISTS(SELECT 1 FROM creator_manager_overrides x WHERE x.manager_id=v.manager_id
                     AND x.permission_id=p.id AND x.effect='deny' AND (x.valid_until IS NULL OR x.valid_until>now()))""",(w["manager_id"],)).fetchall()
         else:
-            grants=conn.execute("SELECT key AS permission_key,requires_step_up FROM permissions WHERE side='creator'").fetchall()
+            grants=conn.execute("SELECT key AS permission_key,requires_step_up FROM permissions WHERE side='creator' AND module IS NULL").fetchall()
         w.update(side="creator",permissions=grants)
     row["workspaces"]=brands+creators
     row["sides"]=list(dict.fromkeys(w["side"] for w in row["workspaces"]))
     for w in row["workspaces"]:
         w["can_inbox"]=any(
-            g["permission_key"]==("brand.chat.view" if w["side"]=="brand" else "creator.chat.read")
+            g["permission_key"]==(OLD_FOR[k.ORG_INBOX_THREADS_VIEW] if w["side"]=="brand" else OLD_FOR[k.CREATOR_INBOX_THREADS_VIEW])
             and not g.get("requires_flag") and not g.get("limit_kind") and not g.get("requires_step_up")
             and g.get("condition_key") in (None,"own_engagements","view_only")
             and (g.get("scope") in (None,"organization") or w.get("branch_id"))

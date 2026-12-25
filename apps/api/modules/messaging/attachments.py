@@ -5,7 +5,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
-from .permissions import require
+from .permissions import attachment_action, require
 from .repository import throttle
 
 LIMITS={"image/jpeg":10,"image/png":10,"image/webp":10,"image/gif":10,"application/pdf":25,
@@ -17,9 +17,10 @@ def storage():
                         region_name="auto",config=Config(signature_version="s3v4")),vals[3]
 
 def prepare(conn,tid,uid,data):
-    require(conn,tid,uid,True)
-    throttle(conn,uid)
     mime=data.mime_type.split(";")[0].lower()
+    # The upload needs the key for its type (document, media or voice), not just the right to write.
+    require(conn,tid,uid,attachment_action(mime))
+    throttle(conn,uid)
     if mime not in LIMITS or data.size_bytes>LIMITS[mime]*1024**2: raise HTTPException(422,"Unsupported file type or size")
     s3,bucket=storage()
     key=f"chat/quarantine/{uuid4()}"
@@ -33,7 +34,7 @@ def complete(conn,fid,uid):
     f=conn.execute("""SELECT f.*,up.thread_id,up.completed_at FROM files f JOIN chat_uploads up ON up.file_id=f.id
       WHERE f.id=%s AND f.uploaded_by=%s AND up.expires_at>now() AND up.consumed_at IS NULL FOR UPDATE OF up""",(fid,uid)).fetchone()
     if not f: raise HTTPException(404,"Upload unavailable")
-    require(conn,f["thread_id"],uid,True)
+    require(conn,f["thread_id"],uid,attachment_action(f["mime_type"]))
     if f["completed_at"]: return {"status":f["scan_status"]}
     s3,bucket=storage()
     try: h=s3.head_object(Bucket=bucket,Key=f["storage_key"])
@@ -50,7 +51,7 @@ def download(conn,fid,uid,inline=False):
     f=conn.execute("""SELECT f.storage_key,f.mime_type,a.message_id,m.thread_id FROM files f JOIN chat_message_attachments a ON a.file_id=f.id
         JOIN chat_messages m ON m.id=a.message_id WHERE f.id=%s AND f.scan_status='clean' AND m.deleted_at IS NULL""",(fid,)).fetchone()
     if not f: raise HTTPException(404,"File unavailable")
-    require(conn,f["thread_id"],uid)
+    require(conn,f["thread_id"],uid,"download")
     s3,bucket=storage()
     # Only allow inline rendering of the explicitly accepted passive media types.
     render_inline=inline and f["mime_type"] in LIMITS and f["mime_type"].startswith(("image/","audio/","video/"))

@@ -140,12 +140,15 @@ def test_claim_contention_release_and_revocation(auth):
     request(auth, "POST", path + "/claim", loser, json={})
     execute(auth, "UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s", (sid("member:" + loser),))
     request(auth, "DELETE", path + "/claim", loser, 404)
-    execute(auth, "UPDATE org_members SET home_branch_id=%s WHERE id=%s", (sid("branch:mum"), sid("member:olivia")))
+    # The loser holds the claim, so the winner gets 409, until a branch deny override refuses first with 404.
+    # The owner is exempt from overrides (section 8.4), so this uses a member who wins on a role grant.
+    request(auth, "POST", path + "/claim", winner, 409, json={})
+    execute(auth, "UPDATE org_members SET home_branch_id=%s WHERE id=%s", (sid("branch:mum"), sid("member:" + winner)))
     execute(auth, """
         INSERT INTO org_member_permission_overrides(org_id,member_id,permission_id,effect,branch_id,scope)
         SELECT %s,%s,id,'deny',%s,'branch' FROM permissions WHERE key='brand.outreach.claim_invite'
-        """, (sid("org"), sid("member:olivia"), sid("branch:mum")))
-    request(auth, "POST", path + "/claim", "olivia", 404, json={})
+        """, (sid("org"), sid("member:" + winner), sid("branch:mum")))
+    request(auth, "POST", path + "/claim", winner, 404, json={})
 
 
 def test_invite_acceptance_chat_reuse_deal_creation_and_branch_isolation(auth):

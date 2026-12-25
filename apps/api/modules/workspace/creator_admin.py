@@ -8,9 +8,12 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import StringConstraints
 
+from modules.rbac import keys as k
+from modules.rbac.legacy import OLD_FOR
+
 from .access import Context, conflict, missing, require_creator
 from .common import audit, consume_step_up
-from .network import owner_only, team
+from .network import team
 from .schemas import Input, Name, ShortText
 
 router = APIRouter(prefix="/api/v1/creators/{creator_id}", tags=["creator administration"])
@@ -19,8 +22,9 @@ Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, m
                                         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
 BankName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60, pattern=r"^[^\x00]+$")]
 # Locked items a manager can ask for, and the permission an approval would grant.
-ACCESS_ITEMS = {"Contract terms": "creator.contracts.view_terms", "Payments": "creator.payments.view_status",
-                "Deliverables": "creator.payments.view_status", "Chat": "creator.chat.read"}
+# Written as an allow override on the old key, which the engine counts for the new one (modules/rbac/legacy.py).
+ACCESS_ITEMS = {"Contract terms": OLD_FOR[k.CREATOR_CONTRACTS_TERMS_VIEW], "Payments": OLD_FOR[k.CREATOR_MONEY_STATUS_VIEW],
+                "Deliverables": OLD_FOR[k.CREATOR_MONEY_STATUS_VIEW], "Chat": OLD_FOR[k.CREATOR_INBOX_MESSAGES_READ]}
 ACCESS = """
 SELECT r.id,r.reason AS item,d.id AS deal_id,d.title AS deal_title,r.status::text AS status,
     u.full_name AS requested_by_name,r.created_at,r.decided_at,r.valid_until
@@ -52,7 +56,8 @@ def xact_lock(conn, key):
 @router.post("/managers", status_code=201)
 def invite_manager(creator_id: UUID, data: ManagerInvite, ctx: Context):
     conn, uid = ctx
-    owner_only(require_creator(conn, uid, creator_id, "creator.calendar.view"))
+    # Creator-only and step-up in the catalog; the invite endpoint does not ask for step-up yet.
+    require_creator(conn, uid, creator_id, k.CREATOR_TEAM_MANAGERS_MANAGE, step_up_gap=True)
     xact_lock(conn, f"managers:{creator_id}")
     if conn.execute("SELECT 1 FROM users WHERE id=%s AND email=%s::citext", (uid, data.email)).fetchone():
         raise conflict("You cannot invite yourself.")
@@ -77,8 +82,7 @@ def invite_manager(creator_id: UUID, data: ManagerInvite, ctx: Context):
 @router.post("/payout-account", status_code=201)
 def change_payout_account(creator_id: UUID, data: PayoutChange, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.calendar.view")
-    owner_only(actor)
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_MONEY_PAYOUT_CHANGE, step_up=True)  # proof consumed below
     if data.step_up_event_id is None:
         raise HTTPException(403, "A fresh verification for this action is required")
     xact_lock(conn, f"payout:{creator_id}")
@@ -117,7 +121,7 @@ def change_payout_account(creator_id: UUID, data: PayoutChange, ctx: Context):
 @router.post("/access-requests", status_code=201)
 def request_access(creator_id: UUID, data: AccessRequest, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.calendar.view")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_DEALS_OVERVIEW_VIEW)
     if actor["manager_id"] is None:
         raise conflict("You already have full access.")
     if data.deal_id and not conn.execute("SELECT 1 FROM deals WHERE id=%s AND creator_id=%s",
@@ -145,7 +149,7 @@ def request_access(creator_id: UUID, data: AccessRequest, ctx: Context):
 def access_requests(creator_id: UUID, ctx: Context):
     """The creator sees every request; a manager sees only their own."""
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.calendar.view")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_DEALS_OVERVIEW_VIEW)
     return {"requests": conn.execute(ACCESS + """
         WHERE r.party='creator' AND r.creator_id=%s AND (%s::uuid IS NULL OR r.requested_by_user_id=%s)
         ORDER BY r.created_at DESC,r.id DESC

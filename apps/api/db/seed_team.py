@@ -24,7 +24,7 @@ LEFT JOIN LATERAL (
     JOIN org_roles r ON r.id = rp.role_id AND r.is_system
     WHERE rp.permission_id = p.id
     ORDER BY (r.system_key = 'brand_manager') DESC, (r.system_key = 'owner') DESC, r.rank DESC LIMIT 1) src ON true
-WHERE p.side = 'brand' AND p.key = ANY(%s)"""
+WHERE p.side = 'org' AND p.module IS NULL AND p.key = ANY(%s)"""
 
 
 def seeded(conn) -> bool:

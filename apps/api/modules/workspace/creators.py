@@ -5,7 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import AnyHttpUrl, Field
 
-from .access import Context, brand_grant, missing, require_brand, require_creator
+from modules.rbac import keys as k
+
+from .access import Context, missing, org_grant, require_creator, require_org
 from .schemas import Currency, Input, Name, Note, Patch, Platform, ShortText, patch_row
 
 router = APIRouter(prefix="/api/v1", tags=["creators"])
@@ -97,14 +99,14 @@ def genres(ctx: Context):
 @router.get("/creators/{creator_id}/profile")
 def profile(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.mediakit.edit")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_PROFILE_MEDIAKIT_VIEW)
     return public_profile(conn, creator_id, private=actor["manager_id"] is None)
 
 
 @router.patch("/creators/{creator_id}/profile")
 def update_profile(creator_id: UUID, data: MediaKitPatch, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.mediakit.edit")
+    actor = require_creator(conn, uid, creator_id, k.CREATOR_PROFILE_MEDIAKIT_EDIT_BIO)
     changes = data.changes()
     if "is_discoverable" in changes and actor["manager_id"]:
         raise HTTPException(403, "Only the creator can change profile visibility")
@@ -148,9 +150,7 @@ def update_profile(creator_id: UUID, data: MediaKitPatch, ctx: Context):
 @router.patch("/creators/{creator_id}/rates")
 def update_rates(creator_id: UUID, data: RatePatch, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, "creator.mediakit.edit")
-    if actor["manager_id"]:
-        raise HTTPException(403, "Only the creator can edit rates")
+    require_creator(conn, uid, creator_id, k.CREATOR_PROFILE_RATES_EDIT)  # creator-only: a manager gets 403
     conn.execute("SELECT id FROM creators WHERE id=%s FOR UPDATE", (creator_id,))
     if "rates" in data.model_fields_set:
         keys = {(r.platform, r.deliverable_type, r.currency) for r in data.rates}
@@ -188,7 +188,7 @@ def discover(org_id: UUID, ctx: Context, q: str = Query("", max_length=120),
              city: str = Query("", max_length=120), min_followers: int = Query(0, ge=0, le=2147483647),
              limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.creators.discover", collection=True, conditions=("view_only",))
+    require_org(conn, uid, org_id, k.ORG_DISCOVER_SEARCH_RUN, collection=True, conditions=("view_only",))
     rows = conn.execute("SELECT result.*,COALESCE(chip.chip,'available') AS outreach_status FROM (" + PROFILE + """
         WHERE c.status='active' AND c.is_discoverable
           AND (%s='' OR position(lower(%s) in lower(concat_ws(' ',c.display_name,c.handle,c.headline,c.city,c.bio)))>0)
@@ -211,9 +211,9 @@ def discover(org_id: UUID, ctx: Context, q: str = Query("", max_length=120),
 @router.get("/organizations/{org_id}/creators/{creator_id}")
 def media_kit(org_id: UUID, creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_brand(conn, uid, org_id, "brand.creators.discover", collection=True, conditions=("view_only",))
+    require_org(conn, uid, org_id, k.ORG_DISCOVER_MEDIAKIT_VIEW, collection=True, conditions=("view_only",))
     row = public_profile(conn, creator_id, discoverable=True)
-    rate_grant = brand_grant(conn, uid, org_id, "brand.creators.discover", collection=True)
+    rate_grant = org_grant(conn, uid, org_id, k.ORG_DISCOVER_MEDIAKIT_VIEW_RATES, collection=True)
     if rate_grant:
         row["rate_bands"] = conn.execute("""
             WITH starting AS (
@@ -231,8 +231,8 @@ def media_kit(org_id: UUID, creator_id: UUID, ctx: Context):
               AND state='engaged' AND released_at IS NULL
             """, (org_id, creator_id)).fetchone()
         if engagement:
-            grant = brand_grant(conn, uid, org_id, "brand.creators.discover", branch=engagement["branch_id"])
-            if grant and (grant["system_key"] in ("owner", "brand_manager", "branch_manager")
-                          or grant["member_id"] == engagement["owner_member_id"]):
+            # The relationship owner, or anyone whose outreach reaches beyond their own relationships.
+            if org_grant(conn, uid, org_id, k.ORG_DISCOVER_MEDIAKIT_VIEW_HISTORY, branch=engagement["branch_id"],
+                         owners=(engagement["owner_member_id"],)):
                 row["rates"] = profile_rates(conn, creator_id)
     return row

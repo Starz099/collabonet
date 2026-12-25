@@ -6,13 +6,16 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field, model_validator
 
-from .access import Context, brand_grant, conflict, missing, require_brand, require_creator
+from modules.rbac import keys as k
+
+from .access import Context, conflict, missing, org_grant, require_creator, require_org
 from .common import audit, engage_relationship, membership, open_brand_thread
 from .schemas import Input, Name, Note, Platform, ShortText
 
 router = APIRouter(prefix="/api/v1", tags=["briefs and events"])
 Money = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
-MANAGERS = ("owner", "brand_manager", "branch_manager")
+VIEW = {"briefs": k.ORG_BRIEFS_LIST_VIEW, "events": k.ORG_EVENTS_LIST_VIEW, "applications": k.ORG_BRIEFS_APPLICANTS_VIEW}
+BUDGET_CAP = ("within_brief_budget_cap", "within_budget_cap")
 
 BRIEF = """
 SELECT b.id,b.org_id,o.name AS organization_name,b.branch_id,br.name AS branch,b.owner_member_id,
@@ -120,26 +123,25 @@ class ApplicationInput(Input):
 
 # ---------------------------------------------------------------- visibility
 def campaign_grant(conn, uid, org_id, kind, branch_id, owner_member_id):
-    return (brand_grant(conn, uid, org_id, f"brand.{kind}.draft", branch=branch_id, owners=(owner_member_id,))
-            or brand_grant(conn, uid, org_id, "brand.creators.discover", branch=branch_id, conditions=("view_only",)))
+    return org_grant(conn, uid, org_id, VIEW[kind], branch=branch_id, owners=(owner_member_id,),
+                     conditions=("view_only",))
 
 
 def require_campaign_collection(conn, uid, org_id, kind):
-    if not (brand_grant(conn, uid, org_id, f"brand.{kind}.draft", collection=True)
-            or brand_grant(conn, uid, org_id, "brand.creators.discover", collection=True, conditions=("view_only",))):
+    if not org_grant(conn, uid, org_id, VIEW[kind], collection=True, conditions=("view_only",)):
         raise missing()
 
 
 def branch_for(conn, uid, org_id, grant_key, requested):
     member = membership(conn, uid, org_id)
-    collection = brand_grant(conn, uid, org_id, grant_key, collection=True)
+    collection = org_grant(conn, uid, org_id, grant_key, collection=True)
     if collection is None:
         raise missing()
     branch = requested or collection["role_branch_id"] or member["home_branch_id"]
     if branch and not conn.execute("SELECT 1 FROM org_branches WHERE id=%s AND org_id=%s AND status='active'",
                                    (branch, org_id)).fetchone():
         raise missing()
-    require_brand(conn, uid, org_id, grant_key, branch=branch, owners=(member["id"],))
+    require_org(conn, uid, org_id, grant_key, branch=branch, owners=(member["id"],))
     return member, branch
 
 
@@ -206,7 +208,7 @@ def briefs(org_id: UUID, ctx: Context):
 @router.post("/organizations/{org_id}/briefs", status_code=201)
 def create_brief(org_id: UUID, data: BriefInput, ctx: Context):
     conn, uid = ctx
-    member, branch = branch_for(conn, uid, org_id, "brand.briefs.draft", data.branch_id)
+    member, branch = branch_for(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_CREATE, data.branch_id)
     currency = conn.execute("SELECT base_currency FROM organizations WHERE id=%s", (org_id,)).fetchone()["base_currency"]
     # The drafter's approval limit is the brief's cap. Above it, publishing needs a manager's approval.
     cap = member["approval_limit"] if member["approval_limit"] is not None else data.budget_amount
@@ -239,9 +241,7 @@ def write_brief_children(conn, brief_id, data):
 def editable_brief(conn, uid, org_id, brief_id):
     brief = load_brief(conn, org_id, brief_id, lock=True)
     member = membership(conn, uid, org_id)
-    grant = require_brand(conn, uid, org_id, "brand.briefs.draft", branch=brief["branch_id"], owners=(member["id"],))
-    if brief["owner_member_id"] != member["id"] and grant["system_key"] not in MANAGERS:
-        raise missing()
+    require_org(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_EDIT, branch=brief["branch_id"], owners=(brief["owner_member_id"],))
     return brief, member
 
 
@@ -268,13 +268,13 @@ def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
     conn, uid = ctx
     brief = load_brief(conn, org_id, brief_id, lock=True)
     member = membership(conn, uid, org_id)
-    grant = require_brand(conn, uid, org_id, "brand.briefs.publish", branch=brief["branch_id"],
-                          owners=(brief["owner_member_id"],), conditions=("within_brief_budget_cap",))
+    grant = require_org(conn, uid, org_id, k.ORG_BRIEFS_BRIEF_PUBLISH, branch=brief["branch_id"],
+                        owners=(brief["owner_member_id"],), conditions=BUDGET_CAP)
     if brief["status"] != "draft":
         raise conflict("Only a draft brief can be published")
     if brief["budget_amount"] > brief["budget_cap"]:
-        decider = brand_grant(conn, uid, org_id, "brand.approvals.decide", branch=brief["branch_id"])
-        if decider is None or decider["system_key"] not in MANAGERS or brief["owner_member_id"] == member["id"]:
+        decider = org_grant(conn, uid, org_id, k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, branch=brief["branch_id"])
+        if decider is None or brief["owner_member_id"] == member["id"]:
             request = approval_request(conn, org_id, brief["branch_id"], "brief_publish", "brief", brief_id,
                                        member["id"], brief["budget_amount"], brief["currency"],
                                        "Budget is above the drafter's cap")
@@ -290,7 +290,7 @@ def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
             """, (org_id, brief["branch_id"], brief_id, brief["owner_member_id"], brief["budget_amount"],
                   brief["currency"], member["id"])).fetchone()["id"]
         conn.execute("UPDATE briefs SET approval_request_id=%s WHERE id=%s", (request, brief_id))
-    elif grant["condition_key"] == "within_brief_budget_cap" and brief["owner_member_id"] != member["id"]:
+    elif grant["condition_key"] in BUDGET_CAP and brief["owner_member_id"] != member["id"]:
         raise missing()
     conn.execute("UPDATE briefs SET status='open',published_at=now() WHERE id=%s", (brief_id,))
     audit(conn, uid, "brief.published", "brief", brief_id, org_id=org_id)
@@ -302,9 +302,7 @@ def close_brief(org_id: UUID, brief_id: UUID, ctx: Context):
     conn, uid = ctx
     brief = load_brief(conn, org_id, brief_id, lock=True)
     member = membership(conn, uid, org_id)
-    grant = require_brand(conn, uid, org_id, "brand.briefs.publish", branch=brief["branch_id"])
-    if grant["system_key"] not in MANAGERS:
-        raise missing()
+    require_org(conn, uid, org_id, k.ORG_BRIEFS_BRIEF_CLOSE, branch=brief["branch_id"])
     if brief["status"] not in ("open", "filled"):
         raise conflict("Only an open or filled brief can be closed")
     conn.execute("UPDATE briefs SET status='closed',closed_at=now(),closed_by_member_id=%s WHERE id=%s",
@@ -317,10 +315,10 @@ def close_brief(org_id: UUID, brief_id: UUID, ctx: Context):
 @router.get("/organizations/{org_id}/applications")
 def organization_applications(org_id: UUID, ctx: Context):
     conn, uid = ctx
-    require_campaign_collection(conn, uid, org_id, "briefs")
+    require_campaign_collection(conn, uid, org_id, "applications")
     rows = conn.execute(APPLICATION + " WHERE a.org_id=%s ORDER BY a.created_at DESC,a.id", (org_id,)).fetchall()
     return {"applications": [r for r in rows
-                             if campaign_grant(conn, uid, org_id, "briefs", r["branch_id"], r["owner_member_id"])]}
+                             if campaign_grant(conn, uid, org_id, "applications", r["branch_id"], r["owner_member_id"])]}
 
 
 @router.post("/organizations/{org_id}/applications/{application_id}/decision")
@@ -333,8 +331,9 @@ def decide_application(org_id: UUID, application_id: UUID, data: Decision, ctx: 
     if application is None:
         raise missing()
     member = membership(conn, uid, org_id)
-    require_brand(conn, uid, org_id, "brand.applications.decide", branch=application["branch_id"],
-                  owners=(application["owner_member_id"],), conditions=("own_briefs",))
+    key = k.ORG_BRIEFS_APPLICANTS_ACCEPT if data.decision == "accepted" else k.ORG_BRIEFS_APPLICANTS_REJECT
+    require_org(conn, uid, org_id, key, branch=application["branch_id"],
+                owners=(application["owner_member_id"],), conditions=("own_briefs",))
     if application["status"] != "applied":
         raise conflict("This application was already decided or withdrawn")
     conn.execute("""
@@ -371,7 +370,7 @@ def events(org_id: UUID, ctx: Context):
 @router.post("/organizations/{org_id}/events", status_code=201)
 def create_event(org_id: UUID, data: EventInput, ctx: Context):
     conn, uid = ctx
-    member, branch = branch_for(conn, uid, org_id, "brand.events.draft", data.branch_id)
+    member, branch = branch_for(conn, uid, org_id, k.ORG_EVENTS_DRAFT_CREATE, data.branch_id)
     event_id = conn.execute("""
         INSERT INTO events(org_id,branch_id,owner_member_id,mode,title,description,venue_name,city,starts_at,ends_at,
             capacity,requires_approval,is_paid)
@@ -391,10 +390,11 @@ def publish_event(org_id: UUID, event_id: UUID, ctx: Context):
     member = membership(conn, uid, org_id)
     if event["status"] != "draft":
         raise conflict("Only a draft event can be published")
-    host = brand_grant(conn, uid, org_id, "brand.events.publish", branch=event["branch_id"])
+    host = org_grant(conn, uid, org_id, k.ORG_EVENTS_EVENT_PUBLISH, branch=event["branch_id"])
     if host is None:
         # Marketing drafts events. A Branch Manager or above publishes them.
-        require_brand(conn, uid, org_id, "brand.events.draft", branch=event["branch_id"], owners=(member["id"],))
+        require_org(conn, uid, org_id, k.ORG_EVENTS_DRAFT_EDIT, branch=event["branch_id"],
+                    owners=(event["owner_member_id"],))
         if event["owner_member_id"] != member["id"]:
             raise missing()
         request = approval_request(conn, org_id, event["branch_id"], "event_publish", "event", event_id, member["id"],
@@ -411,7 +411,7 @@ def publish_event(org_id: UUID, event_id: UUID, ctx: Context):
 def cancel_event(org_id: UUID, event_id: UUID, ctx: Context):
     conn, uid = ctx
     event = load_event(conn, org_id, event_id, lock=True)
-    require_brand(conn, uid, org_id, "brand.events.publish", branch=event["branch_id"])
+    require_org(conn, uid, org_id, k.ORG_EVENTS_EVENT_CANCEL, branch=event["branch_id"])
     if event["status"] not in ("published", "full"):
         raise conflict("Only a published event can be cancelled")
     conn.execute("UPDATE events SET status='cancelled',cancelled_at=now() WHERE id=%s", (event_id,))
@@ -424,8 +424,8 @@ def decide_registration(org_id: UUID, event_id: UUID, registration_id: UUID, dat
     conn, uid = ctx
     event = load_event(conn, org_id, event_id, lock=True)
     member = membership(conn, uid, org_id)
-    require_brand(conn, uid, org_id, "brand.applications.decide", branch=event["branch_id"],
-                  owners=(event["owner_member_id"],), conditions=("own_briefs",))
+    require_org(conn, uid, org_id, k.ORG_EVENTS_WALKINS_DECIDE, branch=event["branch_id"],
+                owners=(event["owner_member_id"],), conditions=("own_briefs",))
     registration = conn.execute("""
         SELECT * FROM event_registrations WHERE id=%s AND event_id=%s FOR UPDATE
         """, (registration_id, event_id)).fetchone()
@@ -446,17 +446,15 @@ def decide_registration(org_id: UUID, event_id: UUID, registration_id: UUID, dat
 
 
 # ---------------------------------------------------------------- creator side
-def creator_actor(conn, uid, creator_id, key, *, binding=False):
-    actor = require_creator(conn, uid, creator_id, key)
-    if binding and actor["manager_id"] and actor["ask_me_first"]:
-        raise HTTPException(403, "The creator must confirm this action")
-    return actor
+def creator_actor(conn, uid, creator_id, key):
+    """Binding keys refuse a manager with Ask me first on (the engine checks keys.BINDING)."""
+    return require_creator(conn, uid, creator_id, key)
 
 
 @router.get("/creators/{creator_id}/opportunities")
 def opportunities(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    creator_actor(conn, uid, creator_id, "creator.briefs.apply")
+    creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_VIEW)
     open_briefs = conn.execute(BRIEF + """
         WHERE b.status='open' ORDER BY b.published_at DESC,b.id
         """).fetchall()
@@ -475,7 +473,7 @@ def opportunities(creator_id: UUID, ctx: Context):
 @router.get("/creators/{creator_id}/applications")
 def creator_applications(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    creator_actor(conn, uid, creator_id, "creator.invites.view")
+    creator_actor(conn, uid, creator_id, k.CREATOR_INVITES_APPLICATIONS_VIEW)
     return {"applications": conn.execute(APPLICATION + " WHERE a.creator_id=%s ORDER BY a.created_at DESC,a.id",
                                          (creator_id,)).fetchall()}
 
@@ -483,7 +481,7 @@ def creator_applications(creator_id: UUID, ctx: Context):
 @router.post("/creators/{creator_id}/applications", status_code=201)
 def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
     conn, uid = ctx
-    actor = creator_actor(conn, uid, creator_id, "creator.briefs.apply", binding=True)
+    actor = creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_APPLY)
     brief = conn.execute("""
         SELECT b.id,b.org_id,b.status,b.currency FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
         WHERE b.id=%s FOR SHARE OF b
@@ -509,7 +507,7 @@ def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
 @router.post("/creators/{creator_id}/applications/{application_id}/withdraw")
 def withdraw_application(creator_id: UUID, application_id: UUID, ctx: Context):
     conn, uid = ctx
-    actor = creator_actor(conn, uid, creator_id, "creator.briefs.apply", binding=True)
+    actor = creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_APPLICATIONS_WITHDRAW)
     row = conn.execute("SELECT status FROM applications WHERE id=%s AND creator_id=%s FOR UPDATE",
                        (application_id, creator_id)).fetchone()
     if row is None:
@@ -525,7 +523,7 @@ def withdraw_application(creator_id: UUID, application_id: UUID, ctx: Context):
 @router.get("/creators/{creator_id}/registrations")
 def creator_registrations(creator_id: UUID, ctx: Context):
     conn, uid = ctx
-    creator_actor(conn, uid, creator_id, "creator.invites.view")
+    creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_EVENTS_VIEW)
     return {"registrations": conn.execute("""
         SELECT r.id,r.event_id,e.title AS event_title,e.org_id,o.name AS organization_name,e.starts_at,
             r.status::text AS status,CASE WHEN r.invitation_id IS NULL THEN 'walk_in' ELSE 'invite' END AS via
@@ -537,7 +535,7 @@ def creator_registrations(creator_id: UUID, ctx: Context):
 @router.post("/creators/{creator_id}/events/{event_id}/join", status_code=201)
 def join_event(creator_id: UUID, event_id: UUID, ctx: Context):
     conn, uid = ctx
-    actor = creator_actor(conn, uid, creator_id, "creator.events.join", binding=True)
+    actor = creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_EVENTS_JOIN)
     event = conn.execute("""
         SELECT e.* FROM events e JOIN organizations o ON o.id=e.org_id AND o.status='active'
         WHERE e.id=%s FOR UPDATE OF e

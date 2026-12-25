@@ -9,15 +9,17 @@ from psycopg.types.json import Jsonb
 from pydantic import Field, StringConstraints, model_validator
 
 from modules.messaging.repository import event
-from .access import Context, brand_grant, conflict, missing, require_brand
+from modules.rbac import keys as k
+
+from .access import Context, conflict, missing, org_grant, require_org
 from .common import audit, consume_step_up, membership
 from .handoffs import live_claim
-from .outreach import OUTREACH, lock_pair
+from .outreach import lock_pair
 from .schemas import Input, Name, Note
 from .team import MANAGE_RULES, manage_grant, member_row, read_claim, read_custom_role, read_invite
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["team administration"])
-REASSIGN = "brand.outreach.reassign"
+REASSIGN = k.ORG_OUTREACH_OWNER_REASSIGN
 BRANCH_MANAGER_RULE = MANAGE_RULES[1]
 BRANCH_MANAGER_ROLES = {"marketing", "viewer"}
 BRANCH_MANAGER_ONLY = "A Branch Manager manages only Marketing and Viewer members of their own branch."
@@ -38,7 +40,7 @@ LEFT JOIN LATERAL (
     JOIN org_roles r ON r.id=rp.role_id AND r.is_system
     WHERE rp.permission_id=p.id
     ORDER BY (r.system_key='brand_manager') DESC,(r.system_key='owner') DESC,r.rank DESC LIMIT 1) src ON true
-WHERE p.side='brand' AND p.key=ANY(%s)"""
+WHERE p.side='org' AND p.module IS NULL AND p.key=ANY(%s)"""  # old brand.x.y keys until the role builder
 
 
 class Invite(Input):
@@ -171,7 +173,7 @@ def new_roles(conn, org_id, target, data):
 def invite_member(org_id: UUID, data: Invite, ctx: Context):
     conn, uid = ctx
     caller = membership(conn, uid, org_id)
-    grant = manage_grant(conn, uid, org_id, data.branch_id)
+    grant = manage_grant(conn, uid, org_id, data.branch_id, k.ORG_TEAM_STAFF_CREATE)
     if grant is None:
         raise missing()
     require_proof(data)
@@ -274,7 +276,7 @@ def offboard(org_id: UUID, member_id: UUID, data: Offboarding, ctx: Context):
     caller = membership(conn, uid, org_id)
     lock_team(conn, org_id)
     target = target_member(conn, org_id, member_id)
-    grant = manage_grant(conn, uid, org_id, target["branch"])
+    grant = manage_grant(conn, uid, org_id, target["branch"], k.ORG_TEAM_MEMBERS_OFFBOARD)
     if grant is None:
         raise missing()
     require_proof(data)
@@ -318,12 +320,12 @@ def create_custom_role(org_id: UUID, data: CustomRole, ctx: Context):
     conn, uid = ctx
     caller = membership(conn, uid, org_id)
     # Organization-wide managers only: a Branch Manager's grant is tied to their branch.
-    if manage_grant(conn, uid, org_id, None) is None:
+    if manage_grant(conn, uid, org_id, None, k.ORG_TEAM_ROLES_CREATE) is None:
         raise missing()
     require_proof(data)
     keys = list(dict.fromkeys(data.permissions))
-    known = {row["key"] for row in conn.execute("SELECT key FROM permissions WHERE side='brand' AND key=ANY(%s)",
-                                                (keys,))}
+    known = {row["key"] for row in conn.execute(
+        "SELECT key FROM permissions WHERE side='org' AND module IS NULL AND key=ANY(%s)", (keys,))}
     unknown = [key for key in keys if key not in known]
     if unknown:
         raise HTTPException(422, "Unknown brand permission: " + ", ".join(unknown))
@@ -368,18 +370,19 @@ def make_primary_contact(conn, org_id, creator_id, target, branch, uid):
 def reassign(org_id: UUID, creator_id: UUID, data: Reassignment, ctx: Context):
     conn, uid = ctx
     caller = membership(conn, uid, org_id)
-    require_brand(conn, uid, org_id, REASSIGN, collection=True, step_up=True)
+    require_org(conn, uid, org_id, REASSIGN, collection=True, step_up=True)
     lock_pair(conn, org_id, creator_id)
     claim = live_claim(conn, org_id, creator_id)
     if claim is None:
         raise missing()
-    require_brand(conn, uid, org_id, REASSIGN, branch=claim["branch_id"], step_up=True)
+    require_org(conn, uid, org_id, REASSIGN, branch=claim["branch_id"], step_up=True)
     require_proof(data)
     target = conn.execute("""
         SELECT m.id,m.user_id FROM org_members m JOIN users u ON u.id=m.user_id
         WHERE m.org_id=%s AND m.id=%s AND m.status='active' AND u.status='active' AND u.deleted_at IS NULL
         """, (org_id, data.to_member_id)).fetchone()
-    grant = target and brand_grant(conn, target["user_id"], org_id, OUTREACH, collection=True, owners=(target["id"],))
+    grant = target and org_grant(conn, target["user_id"], org_id, k.ORG_OUTREACH_CLAIM_TAKE, collection=True,
+                                  owners=(target["id"],))
     if not grant:
         raise conflict("This person cannot own creator relationships.")
     if target["id"] == claim["owner_member_id"]:

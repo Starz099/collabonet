@@ -1,5 +1,5 @@
 from fastapi import HTTPException
-from .permissions import allowed, require
+from .permissions import allowed, message_actions, require
 from .repository import event, throttle
 
 def conversations(conn, uid):
@@ -60,7 +60,7 @@ def message_rows(conn, thread_id, uid, before=None, limit=50, q=None, pinned=Fal
 def send(conn, thread_id, uid, data):
     # Serialize writes per thread: ordered commits, retries, attachment consumption and pin limit.
     conn.execute("SELECT id FROM chat_threads WHERE id=%s FOR UPDATE",(thread_id,))
-    p=require(conn,thread_id,uid,True)
+    p=require(conn,thread_id,uid,"read")
     existing=conn.execute("SELECT id FROM chat_messages WHERE thread_id=%s AND sender_user_id=%s AND client_id=%s",(thread_id,uid,data.client_id)).fetchone()
     if existing: return existing
     throttle(conn,uid)
@@ -75,6 +75,9 @@ def send(conn, thread_id, uid, data):
           AND up.consumed_at IS NULL AND up.expires_at>now() AND f.scan_status='clean' FOR UPDATE OF up""",(fid,uid,thread_id)).fetchone()
         if not f: raise HTTPException(422,"Attachment unavailable or awaiting scan")
         files.append(f)
+    # One key per part of the message: text, links, documents, media and voice notes (section 10.7).
+    for action in sorted(message_actions(data.body,[f["mime_type"] for f in files])):
+        require(conn,thread_id,uid,action)
     kind="voice_note" if len(files)==1 and files[0]["mime_type"].startswith("audio/") else "attachment" if files else "text"
     capacity="brand_member" if p["side"]=="brand" else "manager_on_behalf" if p["creator_manager_id"] else "self"
     row=conn.execute("""INSERT INTO chat_messages(thread_id,sender_participant_id,sender_user_id,capacity,kind,body,reply_to_message_id,client_id,created_at)
@@ -93,12 +96,13 @@ def send(conn, thread_id, uid, data):
     return row
 
 def note_access(conn, tid, uid, write=False):
-    p=require(conn,tid,uid,write)
+    p=require(conn,tid,uid,"notes_write" if write else "notes_read")
     # Both parties have side=creator in creator-creator chats; no private notes there.
     if p["thread_type"]!="brand_creator": raise HTTPException(403,"Private notes unavailable")
     return p
 
 def message_access(conn, mid, uid, write=False):
+    """write: False to read, or the action key (react, pin, edit_own, delete_own)."""
     m=conn.execute("SELECT * FROM chat_messages WHERE id=%s",(mid,)).fetchone()
     if not m: raise HTTPException(404,"Message unavailable")
     require(conn,m["thread_id"],uid,write)

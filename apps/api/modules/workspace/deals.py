@@ -3,7 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 from pydantic import model_validator
 
-from .access import Context, brand_grant, conflict, creator_grant, missing, require_brand, require_creator
+from modules.rbac import keys as k
+
+from .access import Context, conflict, creator_grant, missing, org_grant, require_creator, require_org
 from .outreach import lock_pair
 from .schemas import Input, Name
 
@@ -64,13 +66,13 @@ def deal_origin(conn, org_id, data):
         """, (org_id, data.registration_id)).fetchone()
 
 
-def brand_deal_grant(conn, uid, deal, key="brand.deals.view", **options):
-    return brand_grant(conn, uid, deal["org_id"], key, branch=deal["branch_id"],
+def org_deal_grant(conn, uid, deal, key=k.ORG_DEALS_OVERVIEW_VIEW, **options):
+    return org_grant(conn, uid, deal["org_id"], key, branch=deal["branch_id"],
                        owners=(deal["owner_member_id"], deal["backup_owner_member_id"]), **options)
 
 
-def deal_access(conn, uid, deal, creator_permission="creator.calendar.view"):
-    brand = brand_deal_grant(conn, uid, deal, conditions=("own_deals", "view_only"))
+def deal_access(conn, uid, deal, creator_permission=k.CREATOR_DEALS_OVERVIEW_VIEW, org_permission=k.ORG_DEALS_OVERVIEW_VIEW):
+    brand = org_deal_grant(conn, uid, deal, org_permission, conditions=("own_deals", "view_only"))
     if brand:
         return "brand", brand
     creator = creator_grant(conn, uid, deal["creator_id"], creator_permission, deal_id=deal["id"])
@@ -107,14 +109,14 @@ def organization_deals(org_id: UUID, ctx: Context, limit: int = Query(30, ge=1, 
                           (org_id, uid)).fetchone()
     if not member:
         raise missing()
-    require_brand(conn, uid, org_id, "brand.deals.view", collection=True, owners=(member["id"],),
-                  conditions=("own_deals", "view_only"))
+    require_org(conn, uid, org_id, k.ORG_DEALS_LIST_VIEW, collection=True, owners=(member["id"],),
+                conditions=("own_deals", "view_only"))
     visible = []
     # Inspect candidates in stable order and stop as soon as the visible page is full.
     with conn.cursor(name="workspace_deals") as cursor:
         cursor.execute(DEAL + " WHERE d.org_id=%s ORDER BY d.created_at DESC,d.id", (org_id,))
         for row in cursor:
-            if not brand_deal_grant(conn, uid, row, conditions=("own_deals", "view_only")):
+            if not org_deal_grant(conn, uid, row, k.ORG_DEALS_LIST_VIEW, conditions=("own_deals", "view_only")):
                 continue
             if offset:
                 offset -= 1
@@ -129,12 +131,12 @@ def organization_deals(org_id: UUID, ctx: Context, limit: int = Query(30, ge=1, 
 def creator_deals(creator_id: UUID, ctx: Context, limit: int = Query(30, ge=1, le=100),
                   offset: int = Query(0, ge=0)):
     conn, uid = ctx
-    require_creator(conn, uid, creator_id, "creator.calendar.view")
+    require_creator(conn, uid, creator_id, k.CREATOR_DEALS_LIST_VIEW)
     rows = conn.execute(DEAL + """
         WHERE d.creator_id=%s ORDER BY d.created_at DESC,d.id LIMIT %s OFFSET %s
         """, (creator_id, limit, offset)).fetchall()
     return {"deals": [deal_summary(row) for row in rows
-                      if creator_grant(conn, uid, creator_id, "creator.calendar.view", deal_id=row["id"])]}
+                      if creator_grant(conn, uid, creator_id, k.CREATOR_DEALS_LIST_VIEW, deal_id=row["id"])]}
 
 
 @router.post("/organizations/{org_id}/deals", status_code=201)
@@ -144,9 +146,9 @@ def create_deal(org_id: UUID, data: DealInput, ctx: Context):
     if invitation is None:
         raise missing()
     origin_id = invitation["id"]
-    grant = require_brand(conn, uid, org_id, "brand.contracts.draft_send", branch=invitation["branch_id"],
-                          owners=(invitation["owner_member_id"],),
-                          conditions=("up_to_approval_limit_else_internal_approval",), limit="approval")
+    require_org(conn, uid, org_id, k.ORG_DEALS_DEAL_CREATE, branch=invitation["branch_id"],
+                owners=(invitation["owner_member_id"],),
+                conditions=("up_to_approval_limit_else_internal_approval", "within_approval_limit"), limit="approval")
     lock_pair(conn, org_id, invitation["creator_id"])
     existing = conn.execute("""
         SELECT id,source_invitation_id,source_application_id,source_registration_id FROM deals
