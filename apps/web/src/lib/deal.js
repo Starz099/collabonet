@@ -84,7 +84,7 @@ export function nextAction(deal) {
     case "disputed":
       return { who: "both", text: "Funds are frozen while the dispute is resolved." };
     case "completed":
-      return { who: "both", text: deal.reviews.brand && deal.reviews.creator ? "Reviews revealed." : "Both sides leave feedback. Reviews are revealed together." };
+      return { who: "both", text: deal.reviews.revealed ? "Reviews revealed." : "Both sides leave feedback. Reviews are revealed together." };
     default:
       return { who: "both", text: "Closed." };
   }

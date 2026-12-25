@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Landing from "./pages/Landing.jsx";
 import Shell from "./components/Shell.jsx";
@@ -24,9 +24,7 @@ import Network from "./pages/creator/Network.jsx";
 import Profile from "./pages/creator/Profile.jsx";
 import CreatorTeam from "./pages/creator/Team.jsx";
 import Activity from "./pages/creator/Activity.jsx";
-import {demoMode} from "./auth.js";
 import {useApp} from "./store.jsx";
-import { LiveDiscovery, LiveProfile } from "./features/creators/LiveCreators.jsx";
 
 
 
@@ -34,31 +32,27 @@ const Inbox = lazy(() => import("./pages/shared/Inbox.jsx"));
 
 const ROLES_ALL = ["owner", "brand_manager", "branch_manager", "marketing", "viewer"];
 
+// Signed in (a Neon account, or a seeded persona in local demo mode) with a workspace on this side:
+// load that workspace from the API and render the shell. The API enforces every permission again.
 function RequirePersona({ persona }) {
   const loc = useLocation();
   const auth=useAuth();
   const app=useApp();
-  if(demoMode){
-    if(!app.session||app.session.persona!==persona)return <Navigate to={"/start?next="+encodeURIComponent(loc.pathname)} replace/>;
-    return <Shell/>;
-  }
+  const {setSide}=app;
+  useEffect(()=>{setSide(persona);},[persona,setSide]);
   if(auth.status==="loading")return <p className="p-6">Checking account…</p>;
   if(auth.status!=="ready")return <Navigate to={"/start?next="+encodeURIComponent(loc.pathname)} replace/>;
+  if(!auth.account.sides?.includes(persona))return <Navigate to="/workspace" replace/>;
   const section=loc.pathname.split("/")[2]||"";
   const decision=routeDecision(auth.account,persona,section==="dashboard"?"":section);
-  if(decision==="workspace")return <Navigate to="/workspace" replace/>;
-  if(decision==="allowed" && persona==="brand" && section==="discover")return <LiveDiscovery/>;
-  if(decision==="allowed" && persona==="creator" && section==="profile")return <LiveProfile/>;
-  return <div className="p-8"><h1 className="text-xl font-semibold">{decision==="denied"?"Access denied":"This module is not connected to the live API"}</h1><p className="mt-2">{decision==="denied"?"Your account does not have permission to access this workspace.":"This feature has no authenticated API yet, so it is unavailable to real accounts."}</p><Link className="mt-4 inline-block text-accent" to="/workspace">Back to your workspaces</Link></div>;
+  if(decision==="denied")return <div className="p-8"><h1 className="text-xl font-semibold">Access denied</h1><p className="mt-2">Your role does not include this part of the workspace.</p><Link className="mt-4 inline-block text-accent" to={`/${persona}/dashboard`}>Back to the dashboard</Link></div>;
+  if(app.status==="error"&&!app.ready)return <div className="p-8"><h1 className="text-xl font-semibold">Could not load the workspace</h1><p className="mt-2 text-sm text-muted">{app.error}</p><button className="mt-4 rounded bg-ink px-3 py-2 text-white" onClick={app.reload}>Retry</button></div>;
+  if(!app.ready||!app.session||app.session.persona!==persona)return <p className="p-6">Loading workspace…</p>;
+  return <Shell/>;
 }
 
 const B = ({ roles, name, children }) => <Gate persona="brand" roles={roles} name={name}>{children}</Gate>;
 const C = ({ min, name, creatorOnly, children }) => <Gate persona="creator" min={min} creatorOnly={creatorOnly} name={name}>{children}</Gate>;
-
-function DemoInboxRedirect(){
-  const {session}=useApp();
-  return <Navigate replace to={session?.persona==="creator"?"/creator/dashboard":"/brand/dashboard"}/>;
-}
 
 export default function App() {
   return (
@@ -67,9 +61,9 @@ export default function App() {
       <Route path="/start" element={<AccountPage />} />
       <Route path="/workspace" element={<AccountPage workspace />} />
       <Route path="/demo" element={<Navigate to="/start" replace />} />
-      <Route path="/messages/:threadId?" element={demoMode?<DemoInboxRedirect/>:<Suspense fallback={<p>Loading inbox…</p>}><Inbox /></Suspense>} />
-      <Route path="/brand/inbox/:threadId?" element={demoMode?<DemoInboxRedirect/>:<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="brand" /></Suspense>} />
-      <Route path="/creator/inbox/:threadId?" element={demoMode?<DemoInboxRedirect/>:<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="creator" /></Suspense>} />
+      <Route path="/messages/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox /></Suspense>} />
+      <Route path="/brand/inbox/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="brand" /></Suspense>} />
+      <Route path="/creator/inbox/:threadId?" element={<Suspense fallback={<p>Loading inbox…</p>}><Inbox side="creator" /></Suspense>} />
 
       <Route path="/brand" element={<RequirePersona persona="brand" />}>
         <Route index element={<Navigate to="dashboard" replace />} />

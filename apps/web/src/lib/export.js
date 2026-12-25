@@ -33,7 +33,7 @@ export function exportDealPack(state, deal) {
   const invs = state.invites.filter((i) => i.creatorId === deal.creatorId && i.refId === deal.source.refId);
   const sigs = [deal.contract.signatures.creator && `${deal.contract.signatures.creator.by} (${deal.contract.signatures.creator.capacity}) at ${stamp(deal.contract.signatures.creator.at)}`, ...deal.contract.signatures.brand.map((s) => `${s.by} (${s.capacity}) at ${stamp(s.at)}`)].filter(Boolean);
   const body = `
-    <h1>${esc(deal.title)}</h1><p class="m">Deal ${deal.id} · Lumen Beverages (${esc(deal.branch)}) and ${esc(cr.name)} · Exported ${stamp(new Date())}</p>
+    <h1>${esc(deal.title)}</h1><p class="m">Deal ${esc(deal.number || deal.id)} · ${esc(deal.orgName)} (${esc(deal.branch)}) and ${esc(cr.name)} · Exported ${stamp(new Date())}</p>
     <h2>Connection and request history</h2>
     <table>${invs.map((i) => `<tr><td>Invite sent by ${esc(i.fromName)}</td><td>${stamp(i.sentAt)}</td><td>${esc(i.status)}</td></tr>`).join("")}${apps.map((a) => `<tr><td>Application sent</td><td>${stamp(a.at)}</td><td>${esc(a.status)}</td></tr>`).join("")}<tr><td>Deal opened from ${esc(deal.source.kind)} "${esc(deal.source.title)}"</td><td></td><td></td></tr></table>
     <h2>Contract, version ${v.v}</h2>

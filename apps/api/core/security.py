@@ -1,6 +1,12 @@
-"""Verify Neon-issued JWTs. Never trust demo or client-supplied actor identities."""
+"""Verify API JWTs. Never trust client-supplied actor identities.
+
+Neon Auth tokens are the normal path. For local development only, DEMO_AUTH=true lets the API sign
+short-lived HS256 tokens for seeded demo users (subjects starting with "demo:"). Demo tokens are
+rejected whenever DEMO_AUTH is off or APP_ENV=production, so they can never reach a deployed API.
+"""
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -8,6 +14,53 @@ import jwt
 from fastapi import Header, HTTPException
 
 logger = logging.getLogger(__name__)
+DEMO_ISSUER = "collabonet-demo"
+DEMO_PREFIX = "demo:"
+DEMO_TOKEN_MINUTES = 60
+
+
+def demo_enabled() -> bool:
+    return (os.getenv("DEMO_AUTH", "").strip().lower() == "true"
+            and os.getenv("APP_ENV", "").strip().lower() != "production")
+
+
+def demo_secret() -> str:
+    secret = os.getenv("DEMO_AUTH_SECRET", "")
+    if len(secret) < 32:
+        raise auth_failure(503, "auth_configuration", "DEMO_AUTH_SECRET must be set to at least 32 characters.")
+    return secret
+
+
+def issue_demo_token(sub: str) -> tuple[str, datetime]:
+    if not demo_enabled():
+        raise auth_failure(404, "demo_disabled", "Demo sign-in is not enabled.")
+    if not sub.startswith(DEMO_PREFIX):
+        raise ValueError("demo subjects must use the demo prefix")
+    expires = datetime.now(timezone.utc) + timedelta(minutes=DEMO_TOKEN_MINUTES)
+    token = jwt.encode({"sub": sub, "iss": DEMO_ISSUER, "aud": DEMO_ISSUER, "exp": expires,
+                        "iat": datetime.now(timezone.utc)}, demo_secret(), algorithm="HS256")
+    return token, expires
+
+
+def verify_demo_token(token: str) -> str:
+    try:
+        claims = jwt.decode(token, demo_secret(), algorithms=["HS256"], issuer=DEMO_ISSUER, audience=DEMO_ISSUER,
+                            options={"require": ["exp", "sub", "iss", "aud"]})
+    except jwt.ExpiredSignatureError:
+        raise auth_failure(401, "token_expired", "API token expired. Retry account access.") from None
+    except jwt.PyJWTError:
+        raise auth_failure(401, "token_invalid", "Invalid API token.") from None
+    sub = claims["sub"]
+    if not isinstance(sub, str) or not sub.startswith(DEMO_PREFIX) or len(sub) <= len(DEMO_PREFIX):
+        raise auth_failure(401, "token_invalid", "Invalid API token.")
+    return sub
+
+
+def is_demo_token(token: str) -> bool:
+    try:
+        return jwt.decode(token, options={"verify_signature": False}).get("iss") == DEMO_ISSUER
+    except jwt.PyJWTError:
+        return False
 
 
 @lru_cache(maxsize=4)
@@ -45,13 +98,17 @@ def settings():
 
 
 def verify_token(token: str) -> str:
+    # The unverified issuer only selects the verifier. Demo tokens are then fully verified with
+    # HS256 and the local secret, and Neon tokens only ever accept asymmetric algorithms.
+    if demo_enabled() and is_demo_token(token):
+        return verify_demo_token(token)
     issuer, audience, url = settings()
     try:
         key = jwks(url).get_signing_key_from_jwt(token)
         claims = jwt.decode(token, key.key, algorithms=["RS256", "ES256", "EdDSA"],
                             issuer=issuer, audience=audience,
                             options={"require": ["exp", "sub", "iss", "aud"]})
-        if not isinstance(claims["sub"], str) or not claims["sub"]:
+        if not isinstance(claims["sub"], str) or not claims["sub"] or claims["sub"].startswith(DEMO_PREFIX):
             raise ValueError("invalid subject")
         return claims["sub"]
     except jwt.PyJWKClientConnectionError:

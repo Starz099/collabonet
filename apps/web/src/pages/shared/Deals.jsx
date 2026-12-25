@@ -30,7 +30,7 @@ export default function Deals() {
             const na = nextAction(d);
             return (
               <Link key={d.id} to={`${base}/deals/${d.id}`} className="grid items-center gap-3 px-5 py-4 transition-colors hover:bg-soft md:grid-cols-[1.4fr_1fr_6rem_8rem]">
-                <div className="min-w-0"><p className="truncate text-sm font-medium">{d.title}</p><p className="truncate text-xs text-muted">{d.id} · {isBrand ? `${cr.name} · ${d.branch} · owner ${d.ownerName}` : `Lumen Beverages, ${d.branch} · contact ${d.ownerName}`}</p></div>
+                <div className="min-w-0"><p className="truncate text-sm font-medium">{d.title}</p><p className="truncate text-xs text-muted">{d.number || d.id} · {isBrand ? `${cr.name} · ${d.branch} · owner ${d.ownerName}` : `${d.orgName}, ${d.branch} · contact ${d.ownerName}`}</p></div>
                 <p className="truncate text-xs text-muted">Stage {stageOf(d) + 1}/6 · {STAGES[stageOf(d)]}. {na.text}</p>
                 <p className="text-sm text-muted">{showAmount ? inr(dealTotal(d)) : <span className="flex items-center gap-1 text-xs"><Lock size={11} />Hidden</span>}</p>
                 <div className="md:text-right"><DealChip status={d.status} /></div>

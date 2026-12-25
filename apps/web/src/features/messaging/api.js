@@ -1,7 +1,10 @@
-import { authClient } from "../../auth.js";
+import { authClient, demoMode } from "../../auth.js";
 import {authError,createTokenManager} from "../account/token-manager.js";
+import {demoToken} from "../account/demo-session.js";
 const base = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/$/, "");
 const tokens=createTokenManager(()=>{
+  // Local demo: the API signs a token for the chosen seeded persona. Same checks as Neon tokens.
+  if(demoMode)return demoToken();
   if(!authClient)throw authError("Authentication is not configured.",503,"configuration");
   // Neon 0.9.0 token() uses the JWT endpoint, not session.token (which
   // can contain the opaque cookie credential). No manual cookie handling.

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { UserPlus } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { ORG, PEOPLE_LIST, ROLE_LABEL, fmtDate, inr } from "../../lib/data.js";
-import { BRAND_MATRIX, brandCan, brandMay } from "../../lib/perms.js";
+import { BRAND_MATRIX, authorize, brandCan, brandMay } from "../../lib/perms.js";
 import { Avatar, Biometric, Button, Card, CardHead, Chip, Field, Input, Modal, PageHeader, Select, Tabs } from "../../components/ui.jsx";
 
 const PERM_LABEL = {
@@ -13,16 +13,19 @@ const PERM_LABEL = {
 };
 const SYMBOL = { y: "Yes", c: "Condition", v: "View", n: "No" };
 const TONE = { y: "ok", c: "warn", v: "info", n: "muted" };
+const ORG_WIDE = ["owner", "brand_manager"];
+const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
 export default function Team() {
   const { state, session, act } = useApp();
   const p = session.person;
   const [tab, setTab] = useState("members");
   const [add, setAdd] = useState(false);
-  const [nm, setNm] = useState({ name: "", role: "marketing", branch: p.branch || "Mumbai" });
+  const [nm, setNm] = useState({ email: "", role: "marketing", branch: p.branch || ORG.branches[0] || "All branches" });
   const [role, setRole] = useState({ name: "", perms: [] });
   const [bio, setBio] = useState(null);
   const members = state.members.filter((m) => p.role !== "branch_manager" || m.branch === p.branch);
+  const roleCheck = authorize(state, session, { type: "CUSTOM_ROLE_SAVE" });
   const person = (id) => PEOPLE_LIST.find((x) => x.id === id);
   const audit = state.audit.filter((a) => {
     if (p.role !== "branch_manager") return true;
@@ -39,19 +42,19 @@ export default function Team() {
           {members.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center gap-4 px-5 py-3.5">
               <Avatar name={m.name} />
-              <div className="min-w-0 flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted">{m.branch}</p></div>
+              <div className="min-w-0 flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted">{m.branch}{m.invite ? ` · invited${m.invitedBy ? ` by ${m.invitedBy}` : ""}${m.expires ? `, expires ${fmtDate(m.expires)}` : ""}` : ""}</p></div>
               <Chip tone={m.status === "active" ? "ok" : m.status === "invited" ? "info" : "bad"}>{m.status}</Chip>
-              <Select className="h-8 w-48 text-[13px]" value={m.customRole ? `custom:${m.customRole}` : m.role} disabled={m.status === "suspended"} onChange={(e) => {
+              <Select className="h-8 w-48 text-[13px]" value={m.customRoleId ? `custom:${m.customRoleId}` : m.role} disabled={m.status !== "active"} onChange={(e) => {
                 const v = e.target.value;
-                if (v.startsWith("custom:")) setBio({ memberId: m.id, role: "viewer", customRole: v.slice(7) }); else setBio({ memberId: m.id, role: v });
+                if (v.startsWith("custom:")) setBio({ memberId: m.id, role: "viewer", customRoleId: v.slice(7) }); else setBio({ memberId: m.id, role: v });
               }}>
                 {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                {state.customRoles.map((r) => <option key={r.id} value={`custom:${r.name}`}>{r.name} (custom)</option>)}
+                {state.customRoles.map((r) => <option key={r.id} value={`custom:${r.id}`}>{r.name} (custom)</option>)}
               </Select>
-              <Button size="sm" variant="ghost" disabled={m.status === "suspended" || m.role === "owner"} onClick={() => act("TEAM_OFFBOARD", { memberId: m.id })}>Offboard</Button>
+              <Button size="sm" variant="ghost" disabled={m.status !== "active" || m.role === "owner"} onClick={() => act("TEAM_OFFBOARD", { memberId: m.id })}>Offboard</Button>
             </div>
           ))}
-          <p className="px-5 py-3 text-xs text-muted">Nobody grants above their own role. Only Owners change Owners, and at least two Owners must remain. Role changes need 2FA, alert the Owners and are logged. Offboarding suspends the person, ends sessions and queues their engagements for reassignment.</p>
+          <p className="px-5 py-3 text-xs text-muted">Nobody grants above their own role. Only Owners change Owners, and another active Owner must remain. Role changes need 2FA, alert the Owners and are logged. Offboarding suspends the person, ends sessions and queues their engagements for reassignment.</p>
         </Card>
       )}
 
@@ -75,10 +78,10 @@ export default function Team() {
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
                   {Object.keys(PERM_LABEL).map((k) => <label key={k} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="accent-[#0f6b5c]" checked={role.perms.includes(k)} onChange={(e) => setRole({ ...role, perms: e.target.checked ? [...role.perms, k] : role.perms.filter((x) => x !== k) })} />{PERM_LABEL[k]}</label>)}
                 </div>
-                <Button disabled={!brandMay(p, "manageTeam")} onClick={() => { if (act("CUSTOM_ROLE_SAVE", { name: role.name, perms: role.perms })) setRole({ name: "", perms: [] }); }}>Create role</Button>
+                <Button disabled={!roleCheck.ok} title={roleCheck.ok ? "" : roleCheck.reason} onClick={async () => { if (await act("CUSTOM_ROLE_SAVE", { name: role.name, perms: role.perms })) setRole({ name: "", perms: [] }); }}>Create role</Button>
               </div>
               <ul className="space-y-2">
-                {state.customRoles.map((r) => <li key={r.id} className="rounded-lg border border-line p-3"><p className="text-sm font-medium">{r.name}</p><p className="mt-1 text-xs text-muted">{r.perms.map((k) => PERM_LABEL[k]).join(", ") || "No permissions"}</p></li>)}
+                {state.customRoles.map((r) => <li key={r.id} className="rounded-lg border border-line p-3"><p className="text-sm font-medium">{r.name}</p>{r.description && <p className="mt-0.5 text-xs text-muted">{r.description}</p>}<p className="mt-1 text-xs text-muted">{r.perms.map((k) => PERM_LABEL[k]).join(", ") || "No permissions"}</p></li>)}
               </ul>
             </div>
           </Card>
@@ -118,11 +121,11 @@ export default function Team() {
         </Card>
       )}
 
-      <Modal open={add} onClose={() => setAdd(false)} title="Add a member" footer={<><Button variant="secondary" onClick={() => setAdd(false)}>Cancel</Button><Button disabled={!nm.name.trim()} onClick={() => { if (act("TEAM_ADD_MEMBER", nm)) setAdd(false); }}>Send invite</Button></>}>
+      <Modal open={add} onClose={() => setAdd(false)} title="Add a member" footer={<><Button variant="secondary" onClick={() => setAdd(false)}>Cancel</Button><Button disabled={!isEmail(nm.email)} onClick={async () => { if (await act("TEAM_ADD_MEMBER", nm)) { setAdd(false); setNm({ ...nm, email: "" }); } }}>Send invite</Button></>}>
         <div className="space-y-3">
-          <Field label="Name"><Input value={nm.name} onChange={(e) => setNm({ ...nm, name: e.target.value })} /></Field>
+          <Field label="Work email"><Input type="email" required autoComplete="off" value={nm.email} onChange={(e) => setNm({ ...nm, email: e.target.value })} placeholder="name@company.com" /></Field>
           <Field label="Role"><Select value={nm.role} onChange={(e) => setNm({ ...nm, role: e.target.value })}>{Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
-          {p.role !== "branch_manager" && <Field label="Branch"><Select value={nm.branch} onChange={(e) => setNm({ ...nm, branch: e.target.value })}><option>All branches</option>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
+          {p.role !== "branch_manager" && <Field label="Branch" hint={ORG_WIDE.includes(nm.role) ? "Owners and Brand Managers work across all branches." : undefined}><Select value={nm.branch} disabled={ORG_WIDE.includes(nm.role)} onChange={(e) => setNm({ ...nm, branch: e.target.value })}><option>All branches</option>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
         </div>
       </Modal>
       <Biometric open={!!bio} onClose={() => setBio(null)} title="Confirm role change" detail="Role changes need a second factor. The Owners are alerted and the change is logged." onConfirm={() => act("TEAM_SET_ROLE", bio)} />

@@ -34,7 +34,7 @@ export default function CreatorHome() {
         <BlurFade delay={0.15}>
           <Card>
             <CardHead title="Applications" action={<Link to="/creator/invites" className="draw text-xs text-muted">All</Link>} />
-            {apps.length === 0 ? <p className="p-5 text-sm text-muted">No applications yet. Find open briefs in Find Work.</p> : <ul className="divide-y divide-line">{apps.slice(0, 4).map((a) => <li key={a.id} className="flex items-center justify-between px-5 py-3 text-sm"><span>{state.briefs.find((b) => b.id === a.briefId)?.title}</span><StatusChip status={a.status} /></li>)}</ul>}
+            {apps.length === 0 ? <p className="p-5 text-sm text-muted">No applications yet. Find open briefs in Find Work.</p> : <ul className="divide-y divide-line">{apps.slice(0, 4).map((a) => <li key={a.id} className="flex items-center justify-between px-5 py-3 text-sm"><span>{state.briefs.find((b) => b.id === a.briefId)?.title || a.briefTitle}</span><StatusChip status={a.status} /></li>)}</ul>}
           </Card>
         </BlurFade>
       </div>

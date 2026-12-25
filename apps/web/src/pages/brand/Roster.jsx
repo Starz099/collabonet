@@ -32,7 +32,7 @@ export default function Roster() {
                   {claim.lastOwner && chip.kind === "past" && <span className="text-xs text-muted">Preferred contact for 90 days: {claim.lastOwner}</span>}
                   {chip.kind === "cooldown" && <span className="text-xs text-muted">until {fmtDate(claim.cooldownUntil)}</span>}
                   {th && ["owner", "brand_manager", "branch_manager", "marketing"].includes(p.role) && (chip.mine || p.role !== "marketing") && <Button size="sm" variant="secondary" onClick={() => nav(`/brand/inbox/${th.id}`)}>Chat</Button>}
-                  {(!chip.mine && ["contacted", "engaged", "unassigned"].includes(chip.kind) && p.role !== "viewer" && p.role !== "finance") && <Button size="sm" variant="ghost" onClick={() => setTarget(c.id)}>{["owner", "brand_manager", "branch_manager"].includes(p.role) ? "Reassign or ask" : "Ask or request"}</Button>}
+                  {(!chip.mine && ["contacted", "engaged", "unassigned"].includes(chip.kind) && p.role !== "viewer" && p.role !== "finance") && <Button size="sm" variant="ghost" onClick={() => setTarget(c.id)}>{["owner", "brand_manager"].includes(p.role) ? "Reassign or ask" : "Ask or request"}</Button>}
                 </div>
               </BlurFade>
             );

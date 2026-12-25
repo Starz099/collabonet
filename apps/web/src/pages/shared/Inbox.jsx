@@ -11,6 +11,7 @@ import { EmojiPicker } from "../../components/inbox/EmojiPicker.jsx";
 import { Recorder, VoicePlayer } from "../../components/inbox/Voice.jsx";
 import { AnimatedListItem } from "../../components/magicui/animated-list.jsx";
 import { PulsatingButton } from "../../components/magicui/pulsating-button.jsx";
+import chatWallpaper from "../../assets/chat-wallpaper.jpg";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 import { cn } from "../../lib/cn.js";
 
@@ -218,7 +219,7 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
         )}
 
         {/* messages */}
-        <div className="relative min-h-0 flex-1 bg-[#f7f7f7]">
+        <div className="relative min-h-0 flex-1 bg-[#bee1e3] bg-repeat" style={{ backgroundImage: `url(${chatWallpaper})`, backgroundSize: "720px auto" }}>
           <div className="relative h-full space-y-3 overflow-y-auto px-6 py-6 max-sm:px-3" data-testid="messages">
             {mode==="notes"&&<p className="mb-3 text-center text-xs text-[#737373]">{isBrand?"Brand-internal notes. The creator never sees these.":"Private to the creator side. The brand never sees these."}</p>}
             {mode==="chat"&&live.cursor&&<button className="mx-auto block rounded-lg bg-white p-2 text-xs text-[#12685b]" onClick={live.older}>Load older messages</button>}
@@ -226,7 +227,7 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
               <>{notes.map((n) => <div key={n.id} className="ml-auto max-w-[70%] rounded-lg bg-[#d4fbd1] px-3 py-1.5 text-sm"><p className="text-[11px] text-[#737373]">{n.by}</p><p className="whitespace-pre-wrap">{n.text}</p></div>)}{notes.length === 0 && <p className="text-center text-sm text-[#737373]">No notes yet.</p>}</>
             ) : groups.map((g) => (
               <div key={g.key} className="space-y-3">
-                {groups.length>1&&<div className="my-3 flex justify-center"><span className="text-xs text-[#737373]">{dayLabel(g.key)}</span></div>}
+                {groups.length>1&&<div className="my-3 flex justify-center"><span className="rounded-lg bg-white/90 px-3 py-1 text-xs text-[#54656f] shadow-sm">{dayLabel(g.key)}</span></div>}
                 {g.items.map(({ m, i }) => (
                   <AnimatedListItem key={m.id} animate={i >= initial.current}>
                     {m.from === "system" ? <p className="mx-auto my-2 w-fit max-w-[80%] rounded-lg bg-white/90 shadow-sm px-3 py-1 text-center text-xs text-[#737373]">{m.text}</p> : (

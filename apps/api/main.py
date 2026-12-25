@@ -9,8 +9,10 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-# Local dev reads the repo-root .env. On Render the values come from real env vars.
+# Local dev reads the repo-root .env, then .env.local (gitignored) for machine-specific overrides
+# such as a local Postgres container and demo sign-in. On Render the values come from real env vars.
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+load_dotenv(Path(__file__).resolve().parents[2] / ".env.local", override=True)
 
 app = FastAPI(title="CollaboNet API")
 
@@ -69,8 +71,14 @@ app.include_router(messaging_router)
 from modules.accounts.router import router as account_router
 app.include_router(account_router)
 
-from modules.workspace import contracts, creators, deals, deliverables, handoffs, identity, outreach
+from modules.demo.router import router as demo_router
+app.include_router(demo_router)
+
+from modules.workspace import (approvals, campaigns, contracts, creator_admin, creators, deals, deliverables, disputes,
+                               handoffs, identity, network, outreach, payments, team, team_admin)
 
 for workspace_router in (identity.router, creators.router, outreach.router, handoffs.router, deals.router,
-                         contracts.router, deliverables.router):
+                         contracts.router, deliverables.router, campaigns.router, approvals.router,
+                         payments.router, team.router, network.router, disputes.router, team_admin.router,
+                         creator_admin.router):
     app.include_router(workspace_router)

@@ -69,7 +69,7 @@ export default function BrandHome() {
           )}
         </Card>
       </BlurFade>
-      <p className="mt-6 text-xs text-faint">{ORG.name} · Demo data. Switch roles in the sidebar to see the other side of each deal.</p>
+      <p className="mt-6 text-xs text-faint">{ORG.name} · Live data from the API, scoped to your role.</p>
     </>
   );
 }

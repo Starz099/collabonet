@@ -50,9 +50,9 @@ export function brandTasks(state, session) {
       d.deliverables.filter((x) => x.due < TODAY && !["approved", "rejected", "submitted", "under_review"].includes(x.status)).forEach((x) => out.push({ tone: "bad", label: "Deadline missed", sub: `${x.title}, ${d.title}`, to: `/brand/deals/${d.id}` }));
     }
     if (["draft", "negotiating"].includes(d.status) && d.contract.turn === "brand" && !d.contract.pendingApproval && can("draftContract")) out.push({ tone: "info", label: d.status === "draft" ? "Finish the contract draft" : "Creator countered", sub: d.title, to: `/brand/deals/${d.id}` });
-    if (d.status === "completed" && !d.reviews.brand && can("writeReview")) out.push({ tone: "info", label: "Write your review", sub: d.title, to: `/brand/deals/${d.id}` });
+    if (d.status === "completed" && !d.reviews.brand && !d.reviews.revealed && can("writeReview")) out.push({ tone: "info", label: "Write your review", sub: d.title, to: `/brand/deals/${d.id}` });
   });
-  Object.entries(state.claims).forEach(([cid, c]) => c.needsReassign && p.role !== "marketing" && out.push({ tone: "warn", label: "Engagement needs a new owner", sub: creatorById(cid).name, to: "/brand/roster" }));
+  Object.entries(state.claims).forEach(([cid, c]) => c.needsReassign && ["owner", "brand_manager"].includes(p.role) && out.push({ tone: "warn", label: "Engagement needs a new owner", sub: creatorById(cid).name, to: "/brand/roster" }));
   return out;
 }
 
@@ -61,7 +61,7 @@ export function creatorTasks(state, session) {
   const me = session.creatorId;
   const can = (c) => creatorCan(state, session, c) !== "n";
   if (can("invitesView")) {
-    state.invites.filter((i) => i.creatorId === me && i.status === "invited").forEach((i) => out.push({ tone: "info", label: "Invite waiting for a reply", sub: `${i.kind === "event" ? "Event" : "Brief"} ${i.refId}, from Lumen`, to: "/creator/invites" }));
+    state.invites.filter((i) => i.creatorId === me && i.status === "invited").forEach((i) => out.push({ tone: "info", label: "Invite waiting for a reply", sub: `${i.kind === "event" ? "Event" : "Brief"} ${i.title || i.refId}, from ${i.orgName || "a brand"}`, to: "/creator/invites" }));
   }
   state.deals.filter((d) => d.creatorId === me).forEach((d) => {
     const to = `/creator/deals/${d.id}`;
@@ -71,7 +71,7 @@ export function creatorTasks(state, session) {
     if (d.status === "active" && can("payStatus")) d.deliverables.forEach((x) => {
       if (["not_started", "in_progress", "changes_requested"].includes(x.status)) out.push({ tone: x.due < TODAY ? "bad" : "info", label: x.status === "changes_requested" ? "Changes requested" : `Due ${x.due}`, sub: `${x.title}, ${d.title}`, to });
     });
-    if (d.status === "completed" && !d.reviews.creator && creatorCan(state, session, "review") === "y") out.push({ tone: "info", label: "Leave your review", sub: d.title, to });
+    if (d.status === "completed" && !d.reviews.creator && !d.reviews.revealed && creatorCan(state, session, "review") === "y") out.push({ tone: "info", label: "Leave your review", sub: d.title, to });
   });
   if (!session.isManager) state.confirmations.filter((c) => c.status === "pending").forEach((c) => out.push({ tone: "warn", label: "Manager action waits for you", sub: `${c.by}: ${c.label}`, to: "/creator/activity" }));
   state.collab.requests.filter((r) => r.toId === me && r.status === "pending").forEach((r) => can("network") && out.push({ tone: "info", label: "Collaboration request", sub: `From ${creatorById(r.fromId).name}`, to: "/creator/network" }));
