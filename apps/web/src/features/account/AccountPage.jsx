@@ -1,23 +1,52 @@
 import {useState,useEffect} from "react";
 import {Link,useNavigate,useSearchParams} from "react-router-dom";
 import AuthPanel from "../../AuthPanel.jsx";
-import {authClient} from "../../auth.js";
+import {authClient,demoMode} from "../../auth.js";
 import {useAuth} from "./AuthContext.jsx";
-import {safeReturn} from "./access.js";
+import {routeDecision,safeReturn} from "./access.js";
 import {api} from "../messaging/api.js";
+import {useApp} from "../../store.jsx";
+import {CREATOR_ME,MANAGER_PEOPLE,PEOPLE_LIST,ROLE_LABEL,creatorById} from "../../lib/data.js";
+
+const demoHome=key=>key==="creator"||key.startsWith("manager")?"/creator/dashboard":"/brand/dashboard";
 
 export default function AccountPage({workspace=false}){
-  const auth=useAuth(), nav=useNavigate(), [params]=useSearchParams();
+  const auth=useAuth(), app=useApp(), nav=useNavigate(), [params]=useSearchParams();
   const next=safeReturn(params.get("next"));
   const [persona,setPersona]=useState("creator"),[name,setName]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [demoKey,setDemoKey]=useState(app.session?.key||"creator");
   useEffect(()=>{
-    if(auth.status==="ready"&&!workspace&&params.has("next"))nav(next,{replace:true});
+    if(!demoMode&&auth.status==="ready"&&!workspace&&params.has("next"))nav(next,{replace:true});
   },[auth.status,workspace,next,params,nav]);
   const onboard=async e=>{
     e.preventDefault();setBusy(true);setError("");
     try{await api("/account/onboard","POST",{persona,name:name.trim()});await auth.refresh();}
     catch(e){setError(e.message);}finally{setBusy(false);}
   };
+  if(demoMode){
+    const continueAsDemo=()=>{
+      app.signIn(demoKey);
+      nav(params.has("next")&&next!=="/workspace"?next:demoHome(demoKey),{replace:true});
+    };
+    return <section className="mx-auto max-w-3xl p-6 sm:p-10">
+      <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
+      <h1 className="mt-5 text-2xl font-semibold">Local demo workspaces</h1>
+      <p className="mt-2 text-sm text-muted">Authentication is bypassed only in the local Vite development server. Choose a seeded demo role to explore the UI; live messaging and protected API requests still require a real sign-in.</p>
+      <label className="mt-6 block text-sm font-medium">Demo account
+        <select className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3" value={demoKey} onChange={e=>setDemoKey(e.target.value)}>
+          <optgroup label="Company · Lumen Beverages">
+            {PEOPLE_LIST.map(person=><option key={person.key} value={person.key}>{person.name} · {ROLE_LABEL[person.role]}{person.branch?` (${person.branch})`:""}</option>)}
+          </optgroup>
+          <optgroup label={`Creator · ${creatorById(CREATOR_ME).name}`}>
+            <option value="creator">{creatorById(CREATOR_ME).name} · Creator</option>
+            {Object.values(MANAGER_PEOPLE).map(manager=><option key={manager.key} value={manager.key}>{manager.name} · Manager ({manager.preset})</option>)}
+          </optgroup>
+        </select>
+      </label>
+      <button onClick={continueAsDemo} className="mt-4 rounded-lg bg-ink px-4 py-2.5 text-white">Continue to demo workspace</button>
+      {app.session&&<p className="mt-3 text-sm text-muted">Current demo role: {app.actor.name} · {app.actor.roleLabel}</p>}
+    </section>;
+  }
   const a=auth.account;
   return <section className="mx-auto max-w-3xl p-6 sm:p-10">
     <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
@@ -42,9 +71,13 @@ export default function AccountPage({workspace=false}){
       {a.workspaces?.map((w,i)=><article key={w.id+":"+i} className="rounded-xl border border-line bg-white p-4">
         <p className="font-semibold">{w.name}</p><p className="text-sm text-muted">{w.side} · {w.role}{w.branch?" · "+w.branch:""}</p>
         {w.can_inbox&&<Link className="mt-3 inline-block rounded bg-ink px-3 py-2 text-white" to={"/"+w.side+"/inbox"}>Open {w.side} inbox</Link>}
+        {w.side==="brand"&&routeDecision({sides:["brand"],workspaces:[w]},"brand","discover")==="allowed"&&
+          <Link className="ml-3 inline-block text-accent" to={"/brand/discover?workspace="+encodeURIComponent(w.id)}>Discover creators</Link>}
+        {w.side==="creator"&&routeDecision({sides:["creator"],workspaces:[w]},"creator","profile")==="allowed"&&
+          <Link className="ml-3 inline-block text-accent" to={"/creator/profile?workspace="+encodeURIComponent(w.id)}>Edit media kit</Link>}
         <details className="mt-3 text-sm"><summary>Assigned permission scopes</summary><ul className="mt-2 list-disc pl-5 text-muted">{w.permissions.map((g,j)=><li key={j}>{g.permission_key}{g.scope?" · "+g.scope:""}{g.condition_key?" · "+g.condition_key:""}{g.requires_step_up?" · requires step-up":""}{g.requires_flag?" · "+g.requires_flag:""}{g.limit_kind?" · limit "+g.limit_kind:""}</li>)}</ul></details>
       </article>)}
-      <p className="text-sm text-muted">Messaging is connected to real accounts. Other business modules are not yet connected to the API.</p>
+
     </div>}
   </section>;
 }

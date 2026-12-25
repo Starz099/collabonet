@@ -1,4 +1,4 @@
-"""CollaboNet API: connectivity smoke test only (no business logic yet)."""
+"""CollaboNet API entry point."""
 import hmac
 import os
 import time
@@ -68,3 +68,9 @@ app.include_router(messaging_router)
 
 from modules.accounts.router import router as account_router
 app.include_router(account_router)
+
+from modules.workspace import contracts, creators, deals, deliverables, handoffs, identity, outreach
+
+for workspace_router in (identity.router, creators.router, outreach.router, handoffs.router, deals.router,
+                         contracts.router, deliverables.router):
+    app.include_router(workspace_router)

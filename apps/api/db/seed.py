@@ -437,6 +437,79 @@ def seed_creator_network(conn, now):
             )
 
 
+def ensure_demo_rbac(conn, now):
+    """Provide one demo identity for every company and creator-manager system role."""
+    people = [
+        ("branch-manager", "branch.manager@lumen.example", "Meera Iyer", "brand"),
+        ("viewer", "viewer@lumen.example", "Sana Khan", "brand"),
+        ("scheduler", "scheduler@talent.example", "Tanvi Rao", "creator"),
+        ("negotiator", "negotiator@talent.example", "Pranav Kulkarni", "creator"),
+    ]
+    changed = False
+    for key, email, name, persona in people:
+        result = conn.execute(
+            """INSERT INTO users(id,email,email_verified_at,full_name,timezone,locale,status,
+                                 signup_persona,onboarding_completed_at,mfa_required)
+               VALUES (%s,%s,%s,%s,'Asia/Kolkata','en','active',%s,%s,false)
+               ON CONFLICT (id) DO NOTHING""",
+            (sid(f"user:{key}"), email, now, name, persona, now),
+        )
+        changed |= result.rowcount > 0
+
+    org = sid("org")
+    members = [
+        ("branch-manager", "branch_manager", "Branch Manager, Mumbai", sid("branch:mum")),
+        ("viewer", "viewer", "Read-only reviewer", None),
+    ]
+    for key, role, title, branch in members:
+        result = conn.execute(
+            """INSERT INTO org_members(id,org_id,user_id,status,job_title,home_branch_id,joined_at,last_active_at)
+               VALUES (%s,%s,%s,'active',%s,%s,%s,%s)
+               ON CONFLICT (org_id,user_id) DO NOTHING""",
+            (sid(f"member:{key}"), org, sid(f"user:{key}"), title, branch, now, now),
+        )
+        changed |= result.rowcount > 0
+        member_id = sid(f"member:{key}")
+        role_id = lookup(conn, "SELECT id FROM org_roles WHERE system_key = %s AND org_id IS NULL", role)
+        assigned = conn.execute(
+            """INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id)
+               SELECT %s,%s,%s,%s
+               WHERE NOT EXISTS (
+                 SELECT 1 FROM org_member_roles
+                  WHERE member_id=%s AND role_id=%s
+                    AND COALESCE(branch_id,'00000000-0000-0000-0000-000000000000'::uuid)
+                        =COALESCE(%s,'00000000-0000-0000-0000-000000000000'::uuid)
+                    AND revoked_at IS NULL
+               )""",
+            (org, member_id, role_id, branch, member_id, role_id, branch),
+        )
+        changed |= assigned.rowcount > 0
+        authority = (False, False, 0, 0, 0, 0) if role == "viewer" else (False, False, 30000, 0, 5000, 0)
+        result = conn.execute(
+            """INSERT INTO org_member_authority
+                 (member_id,org_id,is_authorized_signatory,is_funder,approval_limit,signing_limit,release_limit,spend_limit)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+               ON CONFLICT (member_id) DO NOTHING""",
+            (member_id, org, *authority),
+        )
+        changed |= result.rowcount > 0
+
+    creator_id = sid("creator:cara")
+    for preset in ("scheduler", "negotiator"):
+        role_id = lookup(conn, "SELECT id FROM creator_roles WHERE system_key = %s AND creator_id IS NULL", preset)
+        result = conn.execute(
+            """INSERT INTO creator_managers
+                 (id,creator_id,manager_user_id,invited_email,status,role_id,preset,agency_name,
+                  invited_by_user_id,accepted_at,verified_at)
+               VALUES (%s,%s,%s,%s,'active',%s,%s,'Talent Desk',%s,%s,%s)
+               ON CONFLICT (id) DO NOTHING""",
+            (sid(f"manager:cara:{preset}"), creator_id, sid(f"user:{preset}"),
+             f"{preset}@talent.example", role_id, preset, sid("user:cara"), now, now),
+        )
+        changed |= result.rowcount > 0
+    return changed
+
+
 def seed_deal(conn, now):
     org, cara, deal, ver = sid("org"), sid("creator:cara"), sid("deal:summer"), sid("contract:summer:v1")
     insert(conn, "deals", id=deal, org_id=org, branch_id=sid("branch:mum"), creator_id=cara,
@@ -522,6 +595,8 @@ def run(url: str, allow_production: bool = False) -> str:
         if not already_seeded(conn):
             for step in (seed_users, seed_brand, seed_creators, seed_engage, seed_chat, seed_deal, seed_audit):
                 step(conn, now)
+            seeded = True
+        if ensure_demo_rbac(conn, now):
             seeded = True
         if not network_seeded(conn):
             seed_creator_network(conn, now)

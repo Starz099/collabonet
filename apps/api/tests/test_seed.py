@@ -42,12 +42,42 @@ def test_ids_are_stable_across_databases(seeded):
 
 def test_people_and_organization(seeded):
     with psycopg.connect(seeded) as c:
-        assert one(c, "select count(*) from users") == 16
+        assert one(c, "select count(*) from users") == 20
         assert one(c, "select count(*) from users where password_hash is not null") == 0
-        assert one(c, "select count(*) from org_members where status='active'") == 5
+        assert one(c, "select count(*) from org_members where status='active'") == 7
         assert one(c, "select count(*) from org_branches") == 2
         assert one(c, "select count(*) from creators") == 9
         assert one(c, "select count(*) from creators where verification_status='verified'") == 5
+
+
+def test_demo_accounts_cover_every_system_rbac_role(seeded):
+    with psycopg.connect(seeded) as c:
+        brand_roles = set(c.execute(
+            """select distinct r.system_key
+                 from org_member_roles mr
+                 join org_roles r on r.id=mr.role_id
+                 join org_members m on m.id=mr.member_id
+                where m.org_id=%s and mr.revoked_at is null""",
+            (seed.sid("org"),),
+        ).fetchall())
+        creator_presets = set(c.execute(
+            """select distinct preset::text
+                 from creator_managers
+                where creator_id=%s and status='active' and revoked_at is null""",
+            (seed.sid("creator:cara"),),
+        ).fetchall())
+        assert brand_roles == {
+            ("owner",), ("brand_manager",), ("branch_manager",), ("marketing",), ("finance",), ("viewer",),
+        }
+        assert creator_presets == {("scheduler",), ("negotiator",), ("operator",)}
+        assert one(
+            c, "select count(*) from v_creator_manager_permissions where manager_id = %s",
+            seed.sid("manager:cara:scheduler"),
+        ) > 0
+        assert one(
+            c, "select count(*) from v_creator_manager_permissions where manager_id = %s",
+            seed.sid("manager:cara:negotiator"),
+        ) > 0
 
 
 def test_additional_creator_profiles(seeded):

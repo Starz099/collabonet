@@ -1,17 +1,19 @@
 import {createContext,useContext,useCallback,useEffect,useRef,useState} from "react";
-import {authClient} from "../../auth.js";
+import {authClient,demoMode} from "../../auth.js";
 import {api,invalidateTokens,onApiAuthFailure} from "../messaging/api.js";
 import {initialState,resolveAccount,accountFailure} from "./session-state.js";
+import {useApp} from "../../store.jsx";
 
 const Context=createContext(null);
 export const useAuth=()=>useContext(Context);
 
 export function AuthProvider({children}){
-  const [state,setState]=useState(()=>initialState(authClient?"loading":"unconfigured"));
+  const app=useApp();
+  const [state,setState]=useState(()=>initialState(!demoMode&&authClient?"loading":demoMode?"signedout":"unconfigured"));
   const current=useRef(state), epoch=useRef(0), inFlight=useRef(null), signingOut=useRef(false), lastCheck=useRef(0);
   const publish=useCallback(next=>{current.current=next;setState(next);},[]);
   const refresh=useCallback(({restart=false}={})=>{
-    if(!authClient||signingOut.current)return Promise.resolve();
+    if(demoMode||!authClient||signingOut.current)return Promise.resolve();
     if(inFlight.current&&!restart)return inFlight.current;
     if(restart)invalidateTokens({block:true});
     const n=++epoch.current;
@@ -44,6 +46,7 @@ export function AuthProvider({children}){
     return work;
   },[publish]);
   useEffect(()=>{
+    if(demoMode)return;
     refresh();
     const check=()=>{
       // Recheck healthy sessions and cross-tab sign-ins, but stop automatic
@@ -63,6 +66,7 @@ export function AuthProvider({children}){
     return()=>{epoch.current++;inFlight.current=null;invalidateTokens({block:true});off();clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[refresh,publish]);
   const signOut=async()=>{
+    if(demoMode){app.signOut();return;}
     if(signingOut.current)return;
     signingOut.current=true;
     ++epoch.current;inFlight.current=null;
@@ -77,5 +81,11 @@ export function AuthProvider({children}){
       await refresh();throw e;
     }finally{signingOut.current=false;}
   };
-  return <Context.Provider value={{...state,refresh,signOut}}>{children}</Context.Provider>;
+  const actor=app.actor;
+  const demoIdentity=demoMode&&actor?{id:app.session.key,name:actor.name,email:`${app.session.key}@demo.local`}:null;
+  const demoAccount=demoMode&&actor?{id:app.session.key,full_name:actor.name,sides:[actor.persona],inbox_sides:[],workspaces:[]}:null;
+  const value=demoMode
+    ?{...initialState(actor?"ready":"signedout"),identity:demoIdentity,account:demoAccount,refresh,signOut}
+    :{...state,refresh,signOut};
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }

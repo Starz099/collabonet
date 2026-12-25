@@ -35,7 +35,7 @@ export const brandMay = (person, action) => ["y", "c"].includes(brandCan(person,
 
 // ---- navigation (section 7) ----
 export const BRAND_NAV = [
-  { to: "/brand", label: "Home", icon: "Home", end: true },
+  { to: "/brand/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true },
   { to: "/brand/discover", label: "Discover Creators", icon: "Search", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
   { to: "/brand/briefs", label: "Briefs", icon: "FileText", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
   { to: "/brand/events", label: "Events", icon: "Ticket", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
@@ -49,7 +49,7 @@ export const BRAND_NAV = [
 ];
 
 export const CREATOR_NAV = [
-  { to: "/creator", label: "Home", icon: "Home", end: true, min: 1 },
+  { to: "/creator/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true, min: 1 },
   { to: "/creator/find-work", label: "Find Work", icon: "Search", min: 2 },
   { to: "/creator/invites", label: "Invites & Applications", icon: "Mail", min: 1 },
   { to: "/creator/network", label: "Network", icon: "Share2", min: 3 },

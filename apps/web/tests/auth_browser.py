@@ -3,7 +3,8 @@ import json
 import os
 from playwright.sync_api import sync_playwright,expect
 tokens=json.load(open(os.environ["COLLABONET_LOCAL_TEST_TOKENS"]))
-base="http://127.0.0.1:5173"
+base=os.environ.get("COLLABONET_TEST_WEB_URL","http://127.0.0.1:5173")
+api_base=os.environ.get("COLLABONET_TEST_API_URL","http://127.0.0.1:8000")
 tid="30ca501d-05d6-5021-a215-3569ea7cad9f"
 errors=[]
 with sync_playwright() as p:
@@ -51,7 +52,7 @@ with sync_playwright() as p:
             route.fulfill(status=200,body=json.dumps(data),content_type="application/json",headers=headers)
         c.route("https://auth.invalid/**",intercept)
         if broken:
-            c.route("http://127.0.0.1:8000/api/v1/account",lambda r:r.fulfill(status=503,json={"detail":"API authentication is not configured"},headers={"access-control-allow-origin":base,"access-control-allow-headers":"*","access-control-allow-methods":"*"}))
+            c.route(api_base+"/api/v1/account",lambda r:r.fulfill(status=503,json={"detail":"API authentication is not configured"},headers={"access-control-allow-origin":base,"access-control-allow-headers":"*","access-control-allow-methods":"*"}))
         pg=c.new_page();pg.on("pageerror",lambda e:errors.append(str(e)))
         pg.fixture=state
         return pg
@@ -102,9 +103,30 @@ with sync_playwright() as p:
     expect(already.get_by_test_id("inbox")).to_be_visible(timeout=20000)
     assert already.fixture["signins"]==0
     print("PASS existing session opens inbox directly and survives reload")
+    already.goto(base+"/workspace")
+    already.get_by_role("link",name="Edit media kit").click()
+    expect(already.get_by_role("heading",name="Creator profile")).to_be_visible(timeout=20000)
+    bio=already.get_by_role("textbox",name="Bio",exact=True)
+    expect(bio).to_be_visible(timeout=20000)
+    bio.fill("Local browser test: coffee campaign")
+    already.get_by_role("button",name="Save profile").click()
+    expect(already.get_by_text("Profile saved.",exact=True)).to_be_visible(timeout=20000)
+    already.reload()
+    expect(bio).to_have_value("Local browser test: coffee campaign",timeout=20000)
+    discovery=page("riya",True,viewport={"width":390,"height":844})
+    discovery.goto(base+"/workspace")
+    discovery.get_by_role("link",name="Discover creators").click()
+    discovery.get_by_label("Search by name, handle, or keyword").fill("coffee campaign")
+    discovery.get_by_role("button",name="Search",exact=True).click()
+    expect(discovery.get_by_role("heading",name="Cara Sharma")).to_be_visible(timeout=20000)
+    discovery.get_by_role("button",name="Open media kit").click()
+    expect(discovery.get_by_text("Local browser test: coffee campaign",exact=True)).to_be_visible(timeout=20000)
+    assert discovery.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    print("PASS creator profile persists through reload and is searchable by a brand")
     finance=page("fiona",True);finance.goto(base+"/brand/inbox")
     expect(finance.get_by_text("Inbox access denied")).to_be_visible(timeout=20000)
     finance.goto(base+"/brand/team");expect(finance.get_by_text("Access denied",exact=True)).to_be_visible(timeout=20000)
+    finance.goto(base+"/brand/discover");expect(finance.get_by_text("Access denied",exact=True)).to_be_visible(timeout=20000)
     print("PASS finance inbox and team access denied")
     first=page("new");first.goto(base+"/creator/inbox")
     expect(first.get_by_role("button",name="Create an account")).to_be_visible(timeout=20000)

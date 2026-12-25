@@ -46,7 +46,7 @@ def discover(schema_dir: Path = DEFAULT_SCHEMA_DIR, migrations_dir: Path = MIGRA
     found = [Migration("0001", "design_schema", tuple(schema_files(schema_dir)))]
     for path in sorted(migrations_dir.glob("[0-9][0-9][0-9][0-9]_*.sql")):
         version, _, name = path.stem.partition("_")
-        found.append(Migration(version, name, ((path.name, path.read_text()),)))
+        found.append(Migration(version, name, ((path.name, path.read_text(encoding="utf-8")),)))
     versions = [m.version for m in found]
     if len(set(versions)) != len(versions):
         raise MigrationError(f"Duplicate migration version in {versions}")
