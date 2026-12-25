@@ -8,6 +8,7 @@ import { Card, CardHead, PageHeader, Stat } from "../../components/ui.jsx";
 import { DealChip, StatusChip, TaskList } from "../../components/bits.jsx";
 import { NumberTicker } from "../../components/magicui/number-ticker.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
+import { LockedItems } from "../../features/creator-team/ManagerView.jsx";
 
 export default function CreatorHome() {
   const { state, session } = useApp();
@@ -44,6 +45,7 @@ export default function CreatorHome() {
           {deals.length === 0 ? <p className="p-5 text-sm text-muted">No deals yet.</p> : <ul className="divide-y divide-line">{deals.map((d) => <li key={d.id}><Link to={`/creator/deals/${d.id}`} className="flex items-center gap-4 px-5 py-3 text-sm hover:bg-soft"><span className="min-w-0 flex-1 truncate font-medium">{d.title}</span>{creatorCan(state, session, "contract") === "y" && <span className="text-muted">{inr(dealTotal(d))}</span>}<DealChip status={d.status} /></Link></li>)}</ul>}
         </Card>
       </BlurFade>
+      {session.isManager && <BlurFade delay={0.25}><div className="mt-6"><LockedItems /></div></BlurFade>}
       <p className="mt-6 text-xs text-faint">Today is {TODAY}.</p>
     </>
   );

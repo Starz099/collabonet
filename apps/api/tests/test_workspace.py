@@ -196,7 +196,7 @@ def test_invitation_cooldown_and_withdrawal(auth, days, expected):
 def test_expired_invite_can_be_replaced_and_manager_confirmation_is_required(auth):
     invite = new_invite(auth)
     execute(auth, "UPDATE creator_managers SET ask_me_first=true WHERE id=%s", (sid("manager:cara:max"),))
-    response(auth, invite, "max", expected=403)
+    response(auth, invite, "max", expected=202)  # queued for the creator (Ask me first)
     execute(auth, "UPDATE invitations SET expires_at=now()-interval '1 second' WHERE id=%s", (invite["id"],))
     response(auth, invite, expected=409)
     replacement = new_invite(auth)

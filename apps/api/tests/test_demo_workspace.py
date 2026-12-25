@@ -202,8 +202,9 @@ def test_manager_ask_me_first_blocks_binding_actions(demo):
     cara, max_id = sid("creator:cara"), sid("manager:cara:max")
     demo("PATCH", f"/creators/{cara}/managers/{max_id}", "max", 403, json={"ask_me_first": True})
     demo("PATCH", f"/creators/{cara}/managers/{max_id}", "cara", json={"ask_me_first": True})
-    demo("POST", f"/creators/{cara}/applications", "max", 403,
-         json={"brief_id": str(sid("brief:street")), "pitch": "On behalf of Cara"})
+    queued = demo("POST", f"/creators/{cara}/applications", "max", 202,
+                  json={"brief_id": str(sid("brief:street")), "pitch": "On behalf of Cara"})
+    assert queued["queued"] is True  # waits in the creator's queue (tests/test_creator_team.py)
     demo("PATCH", f"/creators/{cara}/managers/{max_id}", "cara", json={"ask_me_first": False})
     made = demo("POST", f"/creators/{cara}/applications", "max", 201,
                 json={"brief_id": str(sid("brief:street")), "pitch": "On behalf of Cara"})

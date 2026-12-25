@@ -28,11 +28,6 @@ def member(key):
     return sid(f"member:{key}")
 
 
-def invite(demo, who, expected=201, *, proof=True, **body):
-    if proof:
-        body["step_up_event_id"] = step_up(demo, who, "role_change", "organization", sid("org"))
-    return demo("POST", ORG + "/team/invites", who, expected, json=body)
-
 
 def set_roles(demo, who, member_id, roles, expected=200, *, proof=True):
     body = {"roles": [{"role_id": str(r["role_id"]), "branch_id": r.get("branch_id"),
@@ -55,7 +50,7 @@ def create_role(demo, who, expected=201, *, proof=True, **body):
 def offboard(demo, who, member_id, expected=200, *, proof=True, **body):
     if proof:
         body["step_up_event_id"] = step_up(demo, who, "role_change", "org_member", member_id)
-    return demo("POST", ORG + f"/team/members/{member_id}/offboard", who, expected, json=body)
+    return demo("POST", ORG + f"/members/{member_id}/offboard", who, expected, json=body)
 
 
 def reassign(demo, who, creator_id, to_member_id, expected=200, *, proof=True, **body):
@@ -73,14 +68,15 @@ def live_roles(demo, member_id):
 
 
 # ---------------------------------------------------------------- reads
-def test_team_reads_show_custom_roles_invites_and_queue(demo):
+def test_team_reads_show_custom_roles_and_queue(demo):
     team = demo("GET", ORG + "/team", "olivia")
+    assert "invites" not in team
     members = {m["name"]: m for m in team["members"]}
     neha = members["Neha Joshi"]
-    assert (neha["status"], neha["role"], neha["branch"]) == ("suspended", "Marketing Employee", "Mumbai")
-    kiran = next(i for i in team["invites"] if i["email"] == "kiran@lumen.example")
-    assert (kiran["role"], kiran["branch"], kiran["status"], kiran["invited_by_name"]) == (
-        "Marketing Employee", "Delhi", "pending", "Bela Brandmanager")
+    assert (neha["status"], neha["role"], neha["home_branch"]) == ("removed", None, "Mumbai")
+    kiran = members["Kiran Rao"]
+    assert (kiran["username"], kiran["account_kind"], kiran["email"], kiran["role"]) == (
+        "kiran.lumen", "company_staff", None, "Marketing Employee")
     social = next(r for r in team["custom_roles"] if r["name"] == "Social Lead")
     assert social["permissions"] and "rank" not in social
     queued = next(q for q in team["reassignments"] if q["creator_id"] == str(VIKRAM))
@@ -88,15 +84,14 @@ def test_team_reads_show_custom_roles_invites_and_queue(demo):
     assert (queued["subject_type"], queued["creator_name"], queued["from_name"], queued["branch"], queued["reason"]) == (
         "outreach_claim", "Vikram Sen", "Neha Joshi", "Mumbai", "offboarding")
 
-    # A Branch Manager sees only their own branch's invites; the Mumbai queue entry stays visible.
+    # A Branch Manager sees the Mumbai queue entry.
     mumbai = demo("GET", ORG + "/team", "branch-manager")
-    assert all(i["email"] != "kiran@lumen.example" for i in mumbai["invites"])
     assert any(q["creator_id"] == str(VIKRAM) for q in mumbai["reassignments"])
 
     claims = {c["creator_id"]: c for c in demo("GET", ORG + "/relationships", "riya")["claims"]}
     vikram = claims[str(VIKRAM)]
     assert (vikram["owner_name"], vikram["state"], vikram["branch"]) == ("Neha Joshi", "engaged", "Mumbai")
-    assert vikram["owner_status"] == "suspended" and vikram["needs_reassignment"] is True
+    assert vikram["owner_status"] == "removed" and vikram["needs_reassignment"] is True
     cara = claims[str(sid("creator:cara"))]
     assert cara["owner_status"] == "active" and cara["needs_reassignment"] is False
 
@@ -108,12 +103,12 @@ def test_team_reads_show_custom_roles_invites_and_queue(demo):
     sana = next(m for m in demo("GET", ORG + "/team", "olivia")["members"] if m["name"] == "Sana Khan")
     assert sana["custom_roles"] == [{"id": str(ROLE_IDS["Social Lead"]), "name": "Social Lead"}]
 
-    # A role with team view but no member management sees the team, not the invites.
+    # A role with team view but no member management sees the team.
     reader = create_role(demo, "olivia", name="Team Reader",
                          permissions=[{"key": "org.team.members.view", "scope": "organization"}])
     set_role(demo, "olivia", member("viewer"), reader["id"])
     view = demo("GET", ORG + "/team", "viewer")
-    assert view["invites"] == [] and "Olivia Owner" in {m["name"] for m in view["members"]}
+    assert "Olivia Owner" in {m["name"] for m in view["members"]}
     assert {r["name"] for r in view["custom_roles"]} >= {"Social Lead", "Team Reader"}
     demo("GET", ORG + "/team", "riya", 404)
 
@@ -206,31 +201,8 @@ def test_who_has_permission_and_effective_view(demo):
     demo("GET", ORG + f"/members/{member('bela')}/effective", "riya", 404)
 
 
-# ---------------------------------------------------------------- invites
-def test_member_invites_use_custom_roles_and_subset_rule(demo):
-    body = {"email": "new.person@lumen.example", "role_id": str(ROLE_IDS["Marketing Employee"]), "branch_id": MUMBAI}
-    invite(demo, "riya", 404, **body)
-    assert invite(demo, "olivia", 403, proof=False, **body)["detail"] == PROOF
-    # A Branch Manager cannot invite into another branch.
-    invite(demo, "branch-manager", 404, email="far@lumen.example",
-           role_id=str(ROLE_IDS["Marketing Employee"]), branch_id=DELHI)
-    invite(demo, "olivia", 404, email="mk@lumen.example", role_id=str(ROLE_IDS["Marketing Employee"]),
-           branch_id=str(sid("branch:nowhere")))
-    assert invite(demo, "olivia", 409, email="Riya@Lumen.example",
-                  role_id=str(ROLE_IDS["Viewer"]))["detail"] == "This person is already a member."
-    made = invite(demo, "branch-manager", **body)
-    assert (made["email"], made["role"], made["branch"], made["status"], made["invited_by_name"]) == (
-        "new.person@lumen.example", "Marketing Employee", "Mumbai", "pending", "Meera Iyer")
-    assert not any("token" in key for key in made)
-    stored = sql(demo, "SELECT length(token_hash),expires_at-created_at,status::text FROM org_member_invites WHERE id=%s",
-                 made["id"])
-    assert stored == [(32, timedelta(days=7), "pending")]
-    assert made["id"] in {i["id"] for i in demo("GET", ORG + "/team", "branch-manager")["invites"]}
-    demo("POST", ORG + "/team/invites", "olivia", 422, json={**body, "email": "not-an-email"})
-
-
 # ---------------------------------------------------------------- offboarding
-def test_offboarding_suspends_queues_work_and_ends_access(demo):
+def test_offboarding_removes_queues_work_and_ends_access(demo):
     riya, aman = member("riya"), member("aman")
     assert offboard(demo, "olivia", member("olivia"), 409)["detail"] == "You cannot offboard yourself."
     assert offboard(demo, "bela", member("olivia"), 409)["detail"] == (
@@ -254,7 +226,11 @@ def test_offboarding_suspends_queues_work_and_ends_access(demo):
     result = offboard(demo, "branch-manager", riya, reason="Moved to another company")
     assert result["queued"] == claims + deals
     assert (result["member"]["status"], result["member"]["role"], result["member"]["name"]) == (
-        "suspended", "Marketing Employee", "Riya Mumbai")
+        "removed", None, "Riya Mumbai")
+    assert result["steps"]["roles_revoked"] == 1 and result["steps"]["sessions_revoked"] >= 1
+    assert result["steps"]["claims_queued"] + result["steps"]["deals_queued"] == claims + deals
+    assert result["backup_used"] is False and result["steps"]["sign_in_blocked"] is False
+    assert live_roles(demo, riya) == []
     assert sql(demo, "SELECT revoked_reason FROM user_sessions WHERE id=%s", session) == [("offboarding",)]
     demo("GET", ORG + "/membership", "riya", 404)
     demo("GET", ORG + "/briefs", "riya", 404)
@@ -267,9 +243,9 @@ def test_offboarding_suspends_queues_work_and_ends_access(demo):
     assert any(q["subject_type"] == "deal" and q["subject_id"] == str(sid("deal:summer")) for q in queue)
     claim = next(c for c in demo("GET", ORG + "/relationships", "olivia")["claims"]
                  if c["creator_id"] == str(sid("creator:cara")))
-    assert claim["owner_status"] == "suspended" and claim["needs_reassignment"] is True
+    assert claim["owner_status"] == "removed" and claim["needs_reassignment"] is True
     assert offboard(demo, "olivia", riya, 409)["detail"] == "This member is already offboarded."
-    assert sql(demo, "SELECT metadata->>'queued',metadata->>'reason' FROM audit_log WHERE action='member.suspended' "
+    assert sql(demo, "SELECT metadata->>'queued',metadata->>'reason' FROM audit_log WHERE action='member.offboarded' "
                      "AND entity_id=%s", riya) == [(str(claims + deals), "Moved to another company")]
 
 

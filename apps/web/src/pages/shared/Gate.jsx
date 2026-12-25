@@ -1,11 +1,13 @@
 import { Lock } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { canAny } from "../../lib/perms.js";
-import { Button, Card, PageHeader } from "../../components/ui.jsx";
+import { Card, PageHeader } from "../../components/ui.jsx";
+import { RequestAccess } from "../../features/creator-team/ManagerView.jsx";
+import { lockedFor } from "../../features/creator-team/model.js";
 
 // Route guard backed by the server's effective permissions. The API still checks every action.
 export function Gate({ persona, keys, ownerOnly, name, children }) {
-  const { session, act } = useApp();
+  const { session, state } = useApp();
   if (!session) return null;
   const allowed = !keys?.length || canAny(session, keys);
   if (persona === "brand" && !allowed) {
@@ -30,7 +32,7 @@ export function Gate({ persona, keys, ownerOnly, name, children }) {
           <p className="mx-auto mt-1 max-w-md text-sm text-muted">
             {ownerOnly ? "Payout, identity, security, dispute decisions and managers are creator-only. They are never shared with a manager." : `${name} is not in your manager role. Ask the creator to update your role.`} The server checks the same permission.
           </p>
-          {!ownerOnly && <Button className="mt-4" variant="secondary" onClick={() => act("ACCESS_REQUEST", { item: name })}>Request access</Button>}
+          {!ownerOnly && <div className="mt-4 flex justify-center"><RequestAccess item={lockedFor(state.managerContext?.locked, keys)} /></div>}
         </Card>
       </>
     );

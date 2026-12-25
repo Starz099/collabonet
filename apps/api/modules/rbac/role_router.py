@@ -1,5 +1,5 @@
 """Company role builder API: custom roles, assignment, preview, effective permissions and templates."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -10,9 +10,15 @@ from pydantic import AwareDatetime, Field
 from modules.rbac import keys as k
 from modules.rbac.engine import effective_permissions, missing, org_grant
 from modules.rbac.roles import (
-    affected_members, is_subset, member_effective, role_history, role_row, summary, validate_grants, who_has,
+    affected_members,
+    is_subset,
+    member_effective,
+    role_history,
+    role_row,
+    summary,
+    validate_grants,
+    who_has,
 )
-from modules.rbac.templates import for_kind
 from modules.workspace.access import Context, conflict
 from modules.workspace.common import audit, consume_step_up, membership
 from modules.workspace.schemas import Input, Name, Note
@@ -124,48 +130,56 @@ def _role_payload(conn, org_id, role_id, warnings=()):
 def role_templates(ctx: Context, kind: Literal["brand", "agency", "creator"]):
     """Templates only prefill the builder. Password Admin is deliberately absent."""
     conn, _uid = ctx
+    return {"templates": templates_for(conn, kind)}
+
+
+SCOPES = ("own", "branch", "organization")
+
+
+def _fit_scope(wanted, allowed):
+    """The template's scope, or the widest allowed scope that is not wider than it."""
+    if not allowed or wanted in allowed:
+        return wanted
+    narrower = [s for s in allowed if s in SCOPES and SCOPES.index(s) <= SCOPES.index(wanted)]
+    return max(narrower, key=SCOPES.index) if narrower else allowed[0]
+
+
+def templates_for(conn, kind):
+    """Templates seeded in role_templates, expanded against the live permission catalog."""
+    side = "creator" if kind == "creator" else "org"
     out = []
-    for template in for_kind(kind):
-        side = "creator" if kind == "creator" else "org"
-        if template.get("keys"):
-            keys = [item[0] for item in template["keys"]]
-            rows = {r["key"]: r for r in conn.execute("""
-                SELECT key, allowed_scopes::text[] AS scopes FROM permissions
-                WHERE key = ANY(%s) AND side = %s::perm_side AND module IS NOT NULL AND NOT owner_only
-                  AND (%s = 'creator' OR %s = ANY(org_kinds))
-                """, (keys, side, kind, kind)).fetchall()}
-            permissions = []
-            for item in template["keys"]:
-                if item[0] not in rows:
-                    continue
-                allowed = tuple(rows[item[0]]["scopes"])
-                scope = item[1]
-                if side == "org":
-                    scope = scope if not allowed or scope in allowed else allowed[-1]
-                permissions.append({"key": item[0], "scope": scope,
-                                    **dict(zip(("condition_key", "requires_flag", "limit_kind"), item[2:]))})
-        else:
-            rows = conn.execute("""
-                SELECT key, allowed_scopes::text[] AS scopes FROM permissions
-                WHERE side = %s::perm_side AND module = ANY(%s) AND NOT owner_only
-                  AND (%s = 'creator' OR %s = ANY(org_kinds))
-                  AND (%s = false OR risk = 0)
-                ORDER BY id
-                """, (side, list(template["modules"]), kind, kind, template.get("read_only", False))).fetchall()
-            wanted = template["scope"]
-            permissions = []
-            for row in rows:
-                allowed = tuple(row["scopes"])
-                scope = wanted
-                if side == "org" and allowed and scope not in allowed:
-                    narrower = [s for s in ("own", "branch", "organization") if s in allowed
-                                and ("own", "branch", "organization").index(s) <= ("own", "branch", "organization").index(wanted)]
-                    scope = max(narrower, key=lambda s: ("own", "branch", "organization").index(s)) if narrower else allowed[0]
-                permissions.append({"key": row["key"], "scope": scope})
+    for template in conn.execute("""
+            SELECT key, name, description, scope, read_only FROM role_templates
+            WHERE kind = %s AND archived_at IS NULL ORDER BY sort_order, name
+            """, (kind,)).fetchall():
+        rows = conn.execute("""
+            SELECT p.key, p.allowed_scopes::text[] AS scopes, i.scope, i.condition_key, i.requires_flag, i.limit_kind
+            FROM role_template_items i
+            JOIN permissions p ON (i.permission_key = p.key OR (i.module IS NOT NULL AND p.module = i.module))
+            WHERE i.template_kind = %(kind)s AND i.template_key = %(key)s
+              AND p.side = %(side)s::perm_side AND p.module IS NOT NULL AND NOT p.owner_only
+              AND (%(kind)s = 'creator' OR %(kind)s = ANY(p.org_kinds))
+              AND (i.permission_key IS NOT NULL OR NOT %(read_only)s OR p.risk = 0)
+              AND (%(kind)s <> 'creator' OR p.is_delegable)
+            ORDER BY i.position, p.id
+            """, {"kind": kind, "key": template["key"], "side": side,
+                  "read_only": template["read_only"]}).fetchall()
+        permissions, seen = [], set()
+        for row in rows:
+            if row["key"] in seen:
+                continue
+            seen.add(row["key"])
+            item = {"key": row["key"], "scope": None}
+            if side == "org":
+                item["scope"] = _fit_scope(row["scope"] or template["scope"], tuple(row["scopes"]))
+            for extra in ("condition_key", "requires_flag", "limit_kind"):
+                if row[extra]:
+                    item[extra] = row[extra]
+            permissions.append(item)
         out.append({"key": template["key"], "name": template["name"], "kind": kind,
                     "description": template["description"], "scope": template["scope"],
                     "permissions": permissions})
-    return {"templates": out}
+    return out
 
 
 @router.get("/organizations/{org_id}/roles")
@@ -397,7 +411,7 @@ def assign_roles(org_id: UUID, member_id: UUID, data: Assignments, ctx: Context)
                 "SELECT 1 FROM org_branches WHERE id = %s AND org_id = %s AND status = 'active'",
                 (branch_id, org_id)).fetchone():
             raise missing()
-        if item.valid_until is not None and item.valid_until <= datetime.now(timezone.utc):
+        if item.valid_until is not None and item.valid_until <= datetime.now(UTC):
             raise HTTPException(422, "The end date must be in the future.")
         marker = (role["id"], branch_id)
         if marker in seen:

@@ -653,9 +653,9 @@ DEMO_KEYS = ("olivia", "bela", "riya", "aman", "fiona", "cara", "dev", "esha", "
 
 def extra_parts():
     """Demo sections kept in their own modules. Each has KEYS, seeded(conn) and seed(conn, now)."""
-    from . import seed_creator_admin, seed_disputes, seed_team
+    from . import seed_creator_admin, seed_creator_team, seed_disputes, seed_staff, seed_team
 
-    return (seed_disputes, seed_team, seed_creator_admin)
+    return (seed_disputes, seed_team, seed_creator_admin, seed_creator_team, seed_staff)
 
 
 def ensure_demo_identities(conn) -> bool:

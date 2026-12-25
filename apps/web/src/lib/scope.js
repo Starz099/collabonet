@@ -72,7 +72,7 @@ export function creatorTasks(state, session) {
     });
     if (d.status === "completed" && !d.reviews.creator && !d.reviews.revealed && creatorCan(state, session, "review") === "y") out.push({ tone: "info", label: "Leave your review", sub: d.title, to });
   });
-  if (!session.isManager) state.confirmations.filter((c) => c.status === "pending").forEach((c) => out.push({ tone: "warn", label: "Manager action waits for you", sub: `${c.by}: ${c.label}`, to: "/creator/activity" }));
+  if (!session.isManager) state.confirmations.filter((c) => c.status === "pending").forEach((c) => out.push({ tone: "warn", label: "Manager action waits for you", sub: `${c.by}: ${c.label}`, to: "/creator/team?tab=confirm" }));
   state.collab.requests.filter((r) => r.toId === me && r.status === "pending").forEach((r) => can("network") && out.push({ tone: "info", label: "Collaboration request", sub: `From ${creatorById(r.fromId).name}`, to: "/creator/network" }));
   return out;
 }

@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["brand workspa
 # Old Brand Manager and Branch Manager grants carry these conditions; team_admin enforces them.
 MANAGE_RULES = ("cannot_touch_owners_or_grant_above_own_role", "marketing_and_viewer_members_of_own_branch_only")
 ROLE = """
-SELECT m.id AS member_id,u.full_name AS name,u.email,m.job_title,m.status::text AS status,
+SELECT m.id AS member_id,u.full_name AS name,u.email,u.username::text AS username,u.account_kind,m.job_title,m.status::text AS status,
     NULL::text AS role_key,r.name AS role,mr.branch_id,b.name AS branch,m.home_branch_id,hb.name AS home_branch,
     o.owner_user_id=m.user_id AS is_owner
 FROM org_members m JOIN users u ON u.id=m.user_id JOIN organizations o ON o.id=m.org_id
@@ -30,12 +30,7 @@ LEFT JOIN org_branches hb ON hb.id=m.home_branch_id"""
 # A member's role_key is gone: roles are custom. The first role is the display role; all of them are
 # returned by member_details and the role builder APIs.
 ROLE_ORDER = " ORDER BY m.id,r.name NULLS LAST"
-INVITE = """
-SELECT i.id,i.email::text AS email,NULL::text AS role_key,r.name AS role,i.branch_id,b.name AS branch,
-    i.status::text AS status,u.full_name AS invited_by_name,i.created_at,i.expires_at
-FROM org_member_invites i JOIN org_roles r ON r.id=i.role_id
-JOIN org_members im ON im.id=i.invited_by_member_id JOIN users u ON u.id=im.user_id
-LEFT JOIN org_branches b ON b.id=i.branch_id"""
+
 CUSTOM_ROLE = """
 SELECT r.id,r.name,r.description,
     ARRAY(SELECT p.key FROM org_role_permissions rp JOIN permissions p ON p.id=rp.permission_id
@@ -75,7 +70,7 @@ def manage_grant(conn, uid, org_id, branch, key=k.ORG_TEAM_MEMBERS_ASSIGN_ROLE, 
 
 def member_details(conn, org_id, row):
     row["authority"] = conn.execute("""
-        SELECT is_authorized_signatory,is_funder,approval_limit,signing_limit,release_limit
+        SELECT is_authorized_signatory,is_funder,approval_limit,signing_limit,release_limit,spend_limit
         FROM org_member_authority WHERE member_id=%s
         """, (row["member_id"],)).fetchone()
     row["custom_roles"] = conn.execute("""
@@ -94,9 +89,6 @@ def member_row(conn, org_id, member_id):
         raise missing()
     return member_details(conn, org_id, row)
 
-
-def read_invite(conn, invite_id):
-    return conn.execute(INVITE + " WHERE i.id=%s", (invite_id,)).fetchone()
 
 
 def read_custom_role(conn, role_id):
@@ -155,14 +147,11 @@ def team(org_id: UUID, ctx: Context):
                or org_grant(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, branch=None)]
     for row in visible:
         member_details(conn, org_id, row)
-    # Pending invites are for people who can manage members, and Branch Managers see their branch only.
-    invites = [row for row in conn.execute(INVITE + """
-        WHERE i.org_id=%s AND i.status='pending' AND i.expires_at>now() ORDER BY i.created_at DESC,i.id
-        """, (org_id,)).fetchall() if manage_grant(conn, uid, org_id, row["branch_id"], k.ORG_TEAM_STAFF_CREATE)]
+
     roles = conn.execute(CUSTOM_ROLE + " AND r.org_id=%s ORDER BY r.name,r.id", (org_id,)).fetchall()
     queue = [row for row in conn.execute(QUEUE, (org_id,)).fetchall()
              if org_grant(conn, uid, org_id, k.ORG_TEAM_MEMBERS_VIEW, branch=row["branch_id"])]
-    return {"members": sorted(visible, key=lambda r: r["name"]), "invites": invites, "custom_roles": roles,
+    return {"members": sorted(visible, key=lambda r: r["name"]), "custom_roles": roles,
             "reassignments": queue}
 
 

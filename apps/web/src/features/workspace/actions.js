@@ -1,13 +1,24 @@
 // Every workspace action is an API call. The server re-checks permissions and the database rules;
 // the page only shows the result. Handlers return { text, tone } for the toast, or throw.
-import { api } from "../messaging/api.js";
+import { api as rawApi } from "../messaging/api.js";
 import { demoMode } from "../../auth.js";
 import { ORG, PEOPLE } from "../../lib/data.js";
 import { apiPermissions, payoutInput, platformKey, termsBody } from "./adapters.js";
+import { endOfDayIso, queuedMessage } from "../creator-team/model.js";
 
 const NOT_YET = "is not available in the API yet";
 const fail = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Ask me first: a manager's binding action answers 202 { queued, message } instead of its result.
+// The handler stops there and the toast says who approves it (see the wrapper at the end of the file).
+class Queued extends Error {}
+const api = async (...args) => {
+  const result = await rawApi(...args);
+  const queued = queuedMessage(result);
+  if (queued) throw new Queued(queued);
+  return result;
+};
 
 // The deal room's biometric prompt is simulated locally; the API records a single-use verification.
 async function stepUp(purpose, entityType, entityId) {
@@ -273,15 +284,7 @@ export const HANDLERS = {
   },
 
   // ---------- brand team ----------
-  TEAM_ADD_MEMBER: async (ctx, a) => {
-    const email = (a.email || "").trim();
-    if (!EMAIL.test(email)) fail("Enter the person's work email.");
-    if (!a.role_id) fail("Choose a role.");
-    const proof = await stepUp("role_change", "organization", ORG.id);
-    await api(`${ctx.org}/team/invites`, "POST", { email, role_id: a.role_id, branch_id: a.branch_id || null,
-                                                   step_up_event_id: proof });
-    return { text: `Invite sent to ${email}.` };
-  },
+  // Employees are added in the Team & Access wizard (POST /staff); there are no email invites.
   TEAM_SET_ROLE: async (ctx, a) => {
     const proof = await stepUp("role_change", "org_member", a.memberId);
     await api(`${ctx.org}/members/${a.memberId}/roles`, "PUT", { roles: a.roles || [], step_up_event_id: proof });
@@ -289,10 +292,10 @@ export const HANDLERS = {
   },
   TEAM_OFFBOARD: async (ctx, a) => {
     const proof = await stepUp("role_change", "org_member", a.memberId);
-    const r = await api(`${ctx.org}/team/members/${a.memberId}/offboard`, "POST", { step_up_event_id: proof });
+    const r = await api(`${ctx.org}/members/${a.memberId}/offboard`, "POST", { step_up_event_id: proof });
     const name = r.member?.name || ctx.state.members.find((m) => m.id === a.memberId)?.name || "The member";
     const n = Number(r.queued) || 0;
-    return { text: `${name} suspended. ${n} engagement${n === 1 ? "" : "s"} queued for reassignment.`, tone: "warn" };
+    return { text: `${name} offboarded. ${n} item${n === 1 ? "" : "s"} queued for reassignment.`, tone: "warn" };
   },
   CUSTOM_ROLE_SAVE: async (ctx, a) => {
     const name = (a.name || "").trim();
@@ -324,14 +327,16 @@ export const HANDLERS = {
     const email = (a.email || "").trim();
     if (!EMAIL.test(email)) fail("Enter the manager's email.");
     if (!a.role_id) fail("Choose a manager role.");
-    await api(`${ctx.creator}/managers`, "POST", { email, role_id: a.role_id });
-    return { text: "Invite sent. The manager is verified before they get access." };
+    const ends = a.access_ends_on ? endOfDayIso(a.access_ends_on) || fail("Pick a valid access end date.") : null;
+    await api(`${ctx.creator}/managers`, "POST", { email, role_id: a.role_id, ask_me_first: !!a.ask_me_first, ...(ends ? { access_ends_at: ends } : {}) });
+    return { text: `Invite sent to ${email}. They accept it from their own account.` };
   },
   MANAGER_SETTINGS: async (ctx, a) => {
     const m = ctx.state.creatorSettings.managers.find((x) => x.key === a.key) || fail("Manager not found.");
     const t = a.toggles || {};
     const body = {};
     if (a.role_id) body.role_id = a.role_id;
+    if ("access_ends_on" in a) body.access_ends_at = a.access_ends_on ? endOfDayIso(a.access_ends_on) || fail("Pick a valid access end date.") : null;
     if ("amounts" in t) body.sees_amounts = !!t.amounts;
     if ("earnings" in t) body.sees_earnings = !!t.earnings;
     if ("disputes" in t) body.sees_disputes = !!t.disputes;
@@ -350,17 +355,44 @@ export const HANDLERS = {
     return { text: "Payout account changed. A 48 hour cooling-off applies and an alert was sent.", tone: "warn" };
   },
   ACCESS_REQUEST: async (ctx, a) => {
-    await api(`${ctx.creator}/access-requests`, "POST", { item: String(a.item || "").trim(), deal_id: a.dealId || null });
-    return { text: "Request sent to the creator." };
+    if (!a.permission_key) fail("Choose what you need access to.");
+    await api(`${ctx.creator}/access-requests`, "POST", {
+      permission_key: a.permission_key, ...(a.dealId ? { deal_id: a.dealId } : {}), ...(a.reason?.trim() ? { reason: a.reason.trim() } : {}),
+    });
+    return { text: `Asked ${ctx.state.managerContext?.actingAs || "the creator"} for access${a.label ? ` to ${a.label}` : ""}.` };
   },
+  ACCESS_DECIDE: async (ctx, a) => {
+    const approve = a.decision === "approved";
+    const until = approve ? endOfDayIso(a.valid_until_on) || fail("Choose when this access ends.") : null;
+    await api(`${ctx.creator}/access-requests/${a.requestId}/decision`, "POST", {
+      decision: approve ? "approved" : "denied", ...(until ? { valid_until: until } : {}), ...(a.note?.trim() ? { note: a.note.trim() } : {}),
+    });
+    return approve ? { text: "Access granted until the end date. The manager is told." } : { text: "Request denied. The manager is told.", tone: "warn" };
+  },
+  MANAGER_ACTION_APPROVE: async (ctx, a) => {
+    const r = await api(`${ctx.creator}/manager-actions/${a.actionId}/approve`, "POST", {});
+    return r.status === "failed" ? { text: `Approved, but it could not be done: ${r.result?.detail || "the request failed"}`, tone: "bad" } : { text: "Approved. The action was carried out." };
+  },
+  MANAGER_ACTION_REJECT: async (ctx, a) => {
+    await api(`${ctx.creator}/manager-actions/${a.actionId}/reject`, "POST", a.note?.trim() ? { note: a.note.trim() } : {});
+    return { text: "Rejected. The manager is told.", tone: "warn" };
+  },
+  MANAGER_ACTION_CANCEL: async (ctx, a) => { await api(`${ctx.creator}/manager-actions/${a.actionId}/cancel`, "POST", {}); return { text: "Withdrawn." }; },
 
   // ---------- no server state ----------
   AUDIT_NOTE: async () => ({ toast: false, reload: false }),
   TOAST: async (ctx, a) => ({ text: a.text, tone: a.tone || "bad", reload: false }),
 };
 
-// Shown when a page offers an action that has no endpoint yet. No table backs an "Ask me first" queue.
+// Shown when a page offers an action that has no endpoint yet.
 export const UNAVAILABLE = {
-  NOTE: "Private notes", PIN_MESSAGE: "Pinning", CONFIRM_DECIDE: "Confirming manager actions", QUEUE: "Ask me first confirmations",
+  NOTE: "Private notes", PIN_MESSAGE: "Pinning",
 };
 export const unavailableText = (type) => `${UNAVAILABLE[type] || "This action"} ${NOT_YET}.`;
+
+// A queued Ask me first action is not an error: the toast says it went to the creator.
+for (const [type, handler] of Object.entries(HANDLERS)) {
+  HANDLERS[type] = async (...args) => {
+    try { return await handler(...args); } catch (e) { if (e instanceof Queued) return { text: e.message, tone: "warn" }; throw e; }
+  };
+}

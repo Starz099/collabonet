@@ -70,6 +70,7 @@ def account(conn, row):
         JOIN creators c ON c.id = cm.creator_id AND c.status = 'active'
         JOIN creator_roles r ON r.id = cm.role_id AND r.archived_at IS NULL AND r.creator_id = c.id
         WHERE cm.manager_user_id = %s AND cm.status = 'active' AND cm.revoked_at IS NULL
+          AND (cm.access_ends_at IS NULL OR cm.access_ends_at > now())
         """, (uid, uid)).fetchall()
     for w in creators:
         effective = effective_permissions(conn, uid, w["id"])
@@ -91,6 +92,9 @@ def account(conn, row):
             and (g.get("scope") in (None, "organization") or w.get("branch_id"))
             for g in w["effective"])
     row["inbox_sides"] = list(dict.fromkeys(w["side"] for w in row["workspaces"] if w["can_inbox"]))
+    # Work waiting for this persona outside any workspace: invites to manage a creator (GET /me/manager-invites).
+    from modules.workspace.creator_team import pending_invite_count
+    row["pending_manager_invites"] = pending_invite_count(conn, uid)
     return row
 
 def event(conn, thread_id, kind):

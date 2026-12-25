@@ -120,7 +120,8 @@ def test_constants_match_the_catalog(conn):
     assert constants == catalog
     assert all(name == v.replace(".", "_").upper() for name, v in vars(k).items() if name.isupper() and isinstance(v, str))
     creator_keys = {v for v in constants if v.startswith("creator.")}
-    assert k.BINDING <= creator_keys
+    binding = {r[0] for r in conn.execute("SELECT key FROM permissions WHERE is_binding")}
+    assert k.CREATOR_FINDWORK_BRIEFS_APPLY in binding and binding <= creator_keys
 
 
 def test_legacy_map_points_at_real_keys(conn):

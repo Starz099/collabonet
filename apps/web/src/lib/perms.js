@@ -323,7 +323,7 @@ const ACTION_KEYS = {
   DISPUTE_EVIDENCE: [ORG.disputeEvidence], DISPUTE_DECIDE: [ORG.disputeDecide],
   DISPUTE_AI: [ORG.disputeDetails], DISPUTE_PANEL: [ORG.disputeDetails],
   DEAL_COMPLETE: [ORG.dealComplete], REVIEW_SUBMIT: [ORG.reviewSubmit],
-  TEAM_ADD_MEMBER: [ORG.staffCreate], TEAM_SET_ROLE: [ORG.assignRole], TEAM_OFFBOARD: [ORG.offboard],
+  TEAM_SET_ROLE: [ORG.assignRole], TEAM_OFFBOARD: [ORG.offboard],
   CUSTOM_ROLE_SAVE: [ORG.roleCreate], APPROVAL_DECIDE: [ORG.approvals],
   TASK_ADD: [ORG.calendarCreate], TASK_DELETE: [ORG.calendarEdit],
   AUDIT_NOTE: [], ACCESS_REQUEST: [],
@@ -342,7 +342,8 @@ const CREATOR_ACTIONS = {
   MANAGER_INVITE: [CREATOR.team], MANAGER_REVOKE: [CREATOR.team], MANAGER_SETTINGS: [CREATOR.team],
   ROUTING: [CREATOR.team], PAYOUT_CHANGE: [CREATOR.payout],
   TASK_ADD: [CREATOR.calendarCreate], TASK_DELETE: [CREATOR.calendarEdit],
-  ACCESS_REQUEST: [], CONFIRM_DECIDE: [], AUDIT_NOTE: [],
+  ACCESS_REQUEST: [], AUDIT_NOTE: [], MANAGER_ACTION_CANCEL: [],
+  ACCESS_DECIDE: [CREATOR.team], MANAGER_ACTION_APPROVE: [CREATOR.team], MANAGER_ACTION_REJECT: [CREATOR.team],
 };
 
 // Returns { ok }, { ok, queue } for creator Ask-me-first, or { ok:false, reason }.

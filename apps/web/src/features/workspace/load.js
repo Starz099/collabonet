@@ -60,7 +60,7 @@ export async function loadBrand(orgId) {
   state.deals = rooms.map(({ room }) => A.deal(room));
   state.approvals = approvals.approvals.map(A.approval);
   state.audit = audit.entries.map(A.auditEntry);
-  // Invites and custom roles come with the team view only (Owners, Brand and Branch Managers).
+  // Custom roles come with the team view only.
   state.customRoles = (team?.custom_roles || []).map(A.customRole);
 
   // People: everyone in the directory, with authority where the caller may see it (Team & Access).
@@ -69,7 +69,7 @@ export async function loadBrand(orgId) {
   const people = me.directory.map((row) => A.person(row, authority[row.member_id]));
   const self = A.person(me, authority[me.member_id]);
   if (!people.some((p) => p.id === self.id)) people.push(self);
-  state.members = [...(team?.members || me.directory).map(A.member), ...(team?.invites || []).map(A.teamInvite)];
+  state.members = (team?.members || me.directory).map(A.member);
   state.tasks = calendar.entries.map((t) => A.task(t, "brand", me.member_id));
 
   // Creators: discovery results plus anyone the workspace already works with.
@@ -111,14 +111,19 @@ export async function loadBrand(orgId) {
 export async function loadCreator(creatorId, workspace) {
   const base = `/creators/${creatorId}`;
   const isManager = !!workspace?.manager_id;
-  const [team, profile, invites, apps, regs, opportunities, deals, network, activity, calendar, access] = await Promise.all([
-    api(base + "/team"),
+  const [team, profile, invites, apps, regs, opportunities, deals, network, activity, calendar, access, queue, context] = await Promise.all([
+    // A manager's role may leave out "Names and labels of other managers" (creator.team.list.view): then
+    // /team answers 404 and the manager's own entry is rebuilt from /manager-context below.
+    isManager ? optional(base + "/team", null) : api(base + "/team"),
     optional(base + "/profile", null), optional(base + "/invitations?limit=100", { invitations: [] }),
     optional(base + "/applications", { applications: [] }), optional(base + "/registrations", { registrations: [] }),
     optional(base + "/opportunities", { briefs: [], events: [] }), optional(base + "/deals?limit=100", { deals: [] }),
     optional(base + "/network", null), optional(base + "/activity", { entries: [] }), optional(base + "/calendar", { entries: [] }),
     // Access requests are listed on the creator-only Team page, so a manager does not load them.
     isManager ? { requests: [] } : optional(base + "/access-requests", { requests: [] }),
+    // Ask me first: the creator sees every queued action, a manager only their own.
+    optional(base + "/manager-actions", { actions: [] }),
+    optional(base + "/manager-context", null),
   ]);
   const rooms = await dealRooms(deals.deals);
   const state = empty();
@@ -141,11 +146,15 @@ export async function loadCreator(creatorId, workspace) {
   state.tasks = calendar.entries.map((t) => A.task(t, "creator", me));
   state.collab = A.collab(network, me);
   state.accessRequests = (access.requests || []).map(A.accessRequest);
+  state.confirmations = (queue.actions || []).map(A.managerAction);
+  state.managerContext = A.managerContext(context);
 
-  const managers = team.managers.map(A.manager);
+  const managers = (team?.managers || []).map(A.manager);
+  const ownContext = state.managerContext;
+  if (isManager && ownContext && !managers.some((m) => m.key === ownContext.managerId)) managers.push(A.managerFromContext(ownContext));
   state.creatorSettings = {
-    routing: team.routing_mode || "either",
-    payout: A.payout(team.payout),
+    routing: team?.routing_mode || "either",
+    payout: A.payout(team?.payout),
     managers,
     profile: { bio: "", floor: 0, rates: {}, portfolio: [], portfolioItems: [], rateSource: {} },
   };

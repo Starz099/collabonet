@@ -18,22 +18,22 @@ def test_discover_orders_versions():
 
 
 def test_up_installs_the_full_design(empty_db_url):
-    assert migrate.up(empty_db_url) == ["0001", "0002", "0003", "0004", "0005", "0006"]
+    assert migrate.up(empty_db_url) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008"]
     q = lambda s: scalar(empty_db_url, s)
-    assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 121  # 111 + schema_migrations + 6 messaging + 3 catalog tables
+    assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 124  # 111 + schema_migrations + 6 messaging + 3 catalog + 3 creator team tables
     assert q("select count(*) from information_schema.views where table_schema='public'") == 11
     assert q("select count(*) from pg_type where typtype='e' and typnamespace='public'::regnamespace") == 87  # + org_kind, - manager_preset
-    assert q("select count(*) from pg_trigger where not tgisinternal") == 66
-    assert q("select count(*) from schema_migrations") == 6
+    assert q("select count(*) from pg_trigger where not tgisinternal") == 68  # + staff owner and staff company guards
+    assert q("select count(*) from schema_migrations") == 8
 
 
 def test_up_is_idempotent(db_url):
     assert migrate.up(db_url) == []
-    assert [s for *_, s in migrate.status(db_url)] == ["applied"] * 6
+    assert [s for *_, s in migrate.status(db_url)] == ["applied"] * 8
 
 
 def test_status_before_anything_is_pending(empty_db_url):
-    assert [s for *_, s in migrate.status(empty_db_url)] == ["pending"] * 6
+    assert [s for *_, s in migrate.status(empty_db_url)] == ["pending"] * 8
 
 
 def test_failed_migration_rolls_everything_back(empty_db_url):
@@ -70,7 +70,7 @@ def test_hand_installed_schema_needs_baseline(empty_db_url):
     with pytest.raises(migrate.MigrationError, match="baseline"):
         migrate.up(empty_db_url)
     migrate.baseline(empty_db_url)
-    assert migrate.up(empty_db_url) == ["0002", "0003", "0004", "0005", "0006"]
+    assert migrate.up(empty_db_url) == ["0002", "0003", "0004", "0005", "0006", "0007", "0008"]
     with pytest.raises(migrate.MigrationError):
         migrate.baseline(empty_db_url)  # already has rows
 

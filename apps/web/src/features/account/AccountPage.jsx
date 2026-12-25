@@ -5,6 +5,8 @@ import {authClient,demoMode} from "../../auth.js";
 import {useAuth} from "./AuthContext.jsx";
 import {routeDecision,safeReturn} from "./access.js";
 import {api} from "../messaging/api.js";
+import ManagerInvites from "../creator-team/ManagerInvites.jsx";
+import {useOpenManagedWorkspace} from "../creator-team/InviteNotice.jsx";
 import {demoPersona,fetchPersonas,createDemoWorkspace} from "./demo-session.js";
 
 const homeOf=persona=>`/${persona.workspaces[0]?.side||"brand"}/dashboard`;
@@ -12,7 +14,7 @@ const homeOf=persona=>`/${persona.workspaces[0]?.side||"brand"}/dashboard`;
 // Seeded personas from GET /api/v1/demo/personas. Signing in asks the API for a token for that
 // persona; every page then loads the persona's seeded data from Postgres through the API.
 function DemoSignIn({next,hasNext}){
-  const auth=useAuth(), nav=useNavigate();
+  const auth=useAuth(), nav=useNavigate(); const open=useOpenManagedWorkspace();
   const [personas,setPersonas]=useState(null),[key,setKey]=useState(demoPersona()),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const [draft,setDraft]=useState({key:"",kind:"brand",name:""}),[creating,setCreating]=useState(false),[created,setCreated]=useState("");
   useEffect(()=>{fetchPersonas().then(list=>{setPersonas(list);setKey(k=>k&&list.some(p=>p.key===k)?k:list[0]?.key||"");}).catch(e=>setError(e.message));},[]);
@@ -46,7 +48,7 @@ function DemoSignIn({next,hasNext}){
       <label className="mt-6 block text-sm font-medium">Demo persona
         <select className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3" value={key} onChange={e=>setKey(e.target.value)}>
           {Object.entries(groups).map(([label,list])=><optgroup key={label} label={label}>
-            {list.map(p=>{const w=p.workspaces[0];return <option key={p.key} value={p.key}>{p.full_name} · {w.role}{w.branch?` (${w.branch})`:""}</option>;})}
+            {list.map(p=>{const w=p.workspaces[0];return <option key={p.key} value={p.key}>{p.full_name}{p.account_kind==="company_staff"&&p.username?` (${p.username})`:""} · {w.role}{w.branch?` (${w.branch})`:""}</option>;})}
           </optgroup>)}
         </select>
       </label>
@@ -63,13 +65,14 @@ function DemoSignIn({next,hasNext}){
         {created&&<p className="text-sm text-ok">{created}</p>}
       </form>
     </>}
+    {auth.status==="ready"&&auth.account.pending_manager_invites>0&&<div className="mt-6"><h2 className="mb-2 font-semibold">Invites to manage a creator</h2><ManagerInvites compact onAccepted={open}/></div>}
     {auth.status==="ready"&&<p className="mt-3 text-sm text-muted">Signed in as {auth.account.full_name}. <button className="text-accent" onClick={()=>nav(homeOf({workspaces:auth.account.workspaces}))}>Open workspace</button> · <button className="text-accent" onClick={auth.signOut}>Sign out</button></p>}
     {["denied","api_rejected","configuration","unavailable"].includes(auth.status)&&<p role="alert" className="mt-3 text-sm text-bad">{auth.error}</p>}
   </section>;
 }
 
 export default function AccountPage({workspace=false}){
-  const auth=useAuth(), nav=useNavigate(), [params]=useSearchParams();
+  const auth=useAuth(), nav=useNavigate(), [params]=useSearchParams(); const open=useOpenManagedWorkspace();
   const next=safeReturn(params.get("next"));
   const [persona,setPersona]=useState("creator"),[name,setName]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   useEffect(()=>{
@@ -101,6 +104,7 @@ export default function AccountPage({workspace=false}){
       {auth.status!=="unconfigured"&&<button onClick={auth.refresh} className="mt-3 rounded bg-ink px-3 py-2 text-white">Retry account access</button>}
     </div>}
     {auth.status==="ready"&&<div className="mt-6 grid gap-3">
+      <ManagerInvites compact onAccepted={open}/>
       {!a.workspaces?.length&&<p>No access yet. Ask an administrator to assign a role, or create a workspace below.</p>}
       {a.workspaces?.map((w,i)=><article key={w.id+":"+i} className="rounded-xl border border-line bg-white p-4">
         <p className="font-semibold">{w.name}</p><p className="text-sm text-muted">{w.side}{w.kind?` · ${w.kind}`:""} · {w.role}{w.branch?" · "+w.branch:""}</p>

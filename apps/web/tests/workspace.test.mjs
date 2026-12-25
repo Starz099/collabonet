@@ -302,16 +302,7 @@ test("team members carry their first custom role, and pending invites become inv
   assert.equal(plain.branch, "Mumbai");
   assert.equal(plain.status, "active");
   assert.equal(A.member({ member_id: "m9", name: "Ana", role_key: "brand_manager" }).branch, "All branches");
-  const inv = A.teamInvite({ id: "i1", email: "kiran@lumen.example", role_key: "marketing", role: "Marketing Employee", branch_id: "b2", branch: "Delhi", status: "pending", invited_by_name: "Bela", created_at: "2026-12-24T10:00:00Z", expires_at: "2026-12-31T10:00:00Z" });
-  assert.equal(inv.id, "i1");
-  assert.equal(inv.name, "kiran@lumen.example");
-  assert.equal(inv.email, "kiran@lumen.example");
-  assert.equal(inv.role, "marketing");
-  assert.equal(inv.branch, "Delhi");
-  assert.equal(inv.status, "invited");
-  assert.equal(inv.invite, true);
-  assert.equal(inv.customRole, null);
-  assert.equal(A.teamInvite({ id: "i2", email: "x@y.example", role_key: "brand_manager", branch: null }).branch, "All branches");
+  assert.equal(A.teamInvite, undefined, "team invites are gone: employees are created directly");
 });
 
 test("custom role permissions map UI keys to API keys and back", () => {
@@ -346,12 +337,17 @@ test("a payout change reads the bank name and the last four digits, ignoring sep
   for (const bad of ["", "4821", "HDFC Bank", "HDFC 482", "HDFC 123456", "•• 4821", `${"B".repeat(61)} 4821`]) assert.equal(A.payoutInput(bad), null, bad);
 });
 
-test("access requests name the deal when there is one", () => {
-  const onDeal = A.accessRequest({ id: "r1", item: "Contract terms", deal_id: "d1", deal_title: "Summer Cooler Reel", status: "pending", requested_by_name: "Tanvi Rao", created_at: "2026-12-24T10:00:00Z", decided_at: null, valid_until: null });
-  assert.deepEqual(onDeal, { id: "r1", item: "Contract terms on Summer Cooler Reel", by: "Tanvi Rao", at: "2026-12-24T10:00:00Z", status: "pending" });
-  assert.equal(A.accessRequest({ id: "r2", item: "Find Work", deal_id: null, deal_title: null, status: "pending", requested_by_name: "Tanvi Rao" }).item, "Find Work");
+test("access requests name the permission by its catalog label, and the deal when there is one", () => {
+  const onDeal = A.accessRequest({ id: "r1", permission_key: "creator.contracts.terms.view", label: "Clauses and dates", module: "contracts", reason: "Chase the brand", deal_id: "d1", deal_title: "Summer Cooler Reel", status: "pending", requested_by_name: "Tanvi Rao", created_at: "2026-12-24T10:00:00Z", decided_at: null, decided_by_name: null, valid_until: null });
+  assert.equal(onDeal.item, "Clauses and dates on Summer Cooler Reel");
+  assert.equal(onDeal.label, "Clauses and dates");
+  assert.equal(onDeal.permissionKey, "creator.contracts.terms.view");
+  assert.equal(onDeal.by, "Tanvi Rao");
+  assert.equal(onDeal.reason, "Chase the brand");
+  const anyDeal = A.accessRequest({ id: "r2", permission_key: "creator.findwork.briefs.view", label: "Open briefs", deal_id: null, deal_title: null, status: "approved", requested_by_name: "Tanvi Rao", valid_until: "2027-01-24T10:00:00Z" });
+  assert.equal(anyDeal.item, "Open briefs");
+  assert.equal(anyDeal.validUntil, "2027-01-24T10:00:00Z");
 });
-
 test("activity sentences cover the dispute, review, team and creator admin actions", () => {
   const actions = ["dispute.requested", "dispute.raised", "dispute.cancelled", "dispute.evidence_added", "dispute.ai_assessed", "dispute.responded", "dispute.resolved",
     "review.submitted", "member.invited", "member.role_changed", "member.suspended", "role.created", "outreach.reassigned", "manager.invited", "payout.changed",
