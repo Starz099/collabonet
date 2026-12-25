@@ -3,7 +3,7 @@ import { BookmarkPlus, Lock, Search, Sparkles, X } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, ORG, TODAY } from "../../lib/data.js";
 import { canSendOutreach, outreachChip } from "../../lib/outreach.js";
-import { brandMay } from "../../lib/perms.js";
+import { brandMay, canAny } from "../../lib/perms.js";
 import { brandScope } from "../../lib/scope.js";
 import {
   FILTER_BY_ID, SORTS, biggestBlocker, campaignFilters, campaignOf, daysSince, emptyAdv, evalAdv, exposed, advCount, filterLabel,
@@ -38,9 +38,9 @@ function DiscoverPage() {
   const { state, session, act, setBranchView } = useApp();
   const p = session.person;
   const canInvite = brandMay(p, "claimInvite");
-  const canList = p.role !== "viewer";
-  const canRates = p.role !== "viewer";
-  const canExport = p.role === "owner" || p.role === "brand_manager";
+  const canList = canAny(p, ["org.discover.shortlists.create"]);
+  const canRates = canAny(p, ["org.discover.mediakit.view_rates"]);
+  const canExport = canAny(p, ["org.discover.list.export"]);
 
   // ---- search state ----
   const [campaignKey, setCampaignKey] = useState("");
@@ -166,7 +166,7 @@ function DiscoverPage() {
     const KEY = "collabonet-discover-exports";
     const now = Date.now();
     const recent = JSON.parse(localStorage.getItem(KEY) || "[]").filter((t) => now - t < 3600000);
-    if (p.role !== "owner" && recent.length >= 3) { setNotice("Export limit reached: 3 per hour for Brand Managers. Ask an Owner, or try later."); return; }
+    if (!session.workspace?.owner && recent.length >= 3) { setNotice("Export limit reached: 3 per hour. Ask an Owner, or try later."); return; }
     localStorage.setItem(KEY, JSON.stringify([...recent, now]));
     const rows = [["Name", "Handle", "City", "Genres"], ...l.ids.map((id) => { const c = CREATORS.find((i) => i.id === id); return [c.name, c.handle, c.city, c.genres.join("; ")]; })];
     const url = URL.createObjectURL(new Blob([rows.map((r) => r.map((v) => `"${v}"`).join(",")).join("\n")], { type: "text/csv" }));
@@ -199,7 +199,7 @@ function DiscoverPage() {
           <Button variant="secondary" size="sm" onClick={() => setListsOpen(true)}>Lists{lists.length ? ` (${lists.length})` : ""}</Button>
         </>} />
 
-      {p.role === "viewer" && <p className="mb-4 flex items-center gap-2 rounded-lg bg-soft px-3 py-2 text-xs text-muted"><Lock size={12} />Read-only access. You can search, open Media Kits and compare. Rates, lists and invites need a Marketing role or above.</p>}
+      {!canList && !canRates && !canInvite && <p className="mb-4 flex items-center gap-2 rounded-lg bg-soft px-3 py-2 text-xs text-muted"><Lock size={12} />Read-only access. You can search, open Media Kits and compare. Rates, lists and invites need more permissions.</p>}
       {notice && <p className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2 text-xs text-muted" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={13} /></button></p>}
       {throttled && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-warn" role="alert">Unusual search volume. Results are limited to the first page and this is logged for review.</p>}
 

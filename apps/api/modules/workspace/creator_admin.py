@@ -1,7 +1,7 @@
 """Creator administration: manager invites, the payout account change and manager access requests."""
 import hashlib
 import secrets
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -34,8 +34,7 @@ LEFT JOIN deals d ON d.id=r.resource_id AND r.resource_type='deal'"""
 
 class ManagerInvite(Input):
     email: Email
-    preset: Literal["scheduler", "negotiator", "operator"]
-    agency_name: Name | None = None
+    role_id: UUID
 
 
 class PayoutChange(Input):
@@ -68,14 +67,18 @@ def invite_manager(creator_id: UUID, data: ManagerInvite, ctx: Context):
         raise conflict("This person is already your manager or has a pending invite.")
     # Only the hash is kept. The token belongs in the invite email and is never returned by the API.
     token_hash = hashlib.sha256(secrets.token_urlsafe(32).encode()).digest()
+    role = conn.execute("""
+        SELECT id, name FROM creator_roles WHERE id=%s AND creator_id=%s AND archived_at IS NULL
+        """, (data.role_id, creator_id)).fetchone()
+    if role is None:
+        raise missing()
     manager_id = conn.execute("""
-        INSERT INTO creator_managers(creator_id,invited_email,invite_token_hash,status,role_id,preset,agency_name,
+        INSERT INTO creator_managers(creator_id,invited_email,invite_token_hash,status,role_id,
             invited_by_user_id,invite_expires_at)
-        SELECT %s,%s,%s,'invited',r.id,%s,%s,%s,now()+interval '7 days' FROM creator_roles r
-        WHERE r.system_key=%s AND r.creator_id IS NULL RETURNING id
-        """, (creator_id, data.email, token_hash, data.preset, data.agency_name, uid, data.preset)).fetchone()["id"]
+        VALUES (%s,%s,%s,'invited',%s,%s,now()+interval '7 days') RETURNING id
+        """, (creator_id, data.email, token_hash, role["id"], uid)).fetchone()["id"]
     audit(conn, uid, "manager.invited", "creator_manager", manager_id, creator_id=creator_id,
-          metadata={"preset": data.preset})
+          metadata={"role_id": str(role["id"]), "role": role["name"]})
     return team(creator_id, ctx)
 
 

@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Download, FileSignature, Lock, ShieldAlert } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { TODAY, creatorById, fmtDate, inr } from "../../lib/data.js";
-import { PRESET_INFO, authorize, canSeeDeal, creatorCan } from "../../lib/perms.js";
+import { authorize, canSeeDeal, creatorCan } from "../../lib/perms.js";
 import { STATUS_LABEL, brandSigned, dealTotal, disputeEligibility, fundingStatus, heldAmount, latest, milestones, nextAction, releaseFor, releasedAmount, allDeliverablesDone, allReleased } from "../../lib/deal.js";
 import { exportDealPack } from "../../lib/export.js";
 import { Biometric, Button, Card, CardHead, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Tabs, Textarea } from "../../components/ui.jsx";
@@ -347,7 +347,7 @@ export default function DealWorkspace() {
     <div className="grid gap-6 md:grid-cols-2">
       <Card><CardHead title="Brand side" /><div className="px-5 py-2"><Row label="Organization">{deal.orgName}, {deal.branch}</Row><Row label="Deal owner">{deal.ownerName}</Row><Row label="Named backup">{deal.backupName}</Row><Row label="Signatories">{c.signatures.brand.length ? c.signatures.brand.map((s) => s.by).join(", ") : "Not signed yet"}</Row></div></Card>
       <Card><CardHead title="Creator side" /><div className="px-5 py-2"><Row label="Creator">{cr.name}</Row><Row label="Payee (read-only)">{v.payee}</Row>
-        {state.creatorSettings.managers.filter((m) => m.status === "active").map((m) => <Row key={m.key} label="Manager">{m.name} <Chip tone="accent">Authorized by creator</Chip>{!isBrand && <span className="block text-xs font-normal text-muted">{PRESET_INFO[m.preset].label}{m.toggles.delegatedSigning ? `, delegated signing to ${inr(m.toggles.signCap)}` : ""}{m.toggles.askFirst ? ", ask first" : ""}</span>}</Row>)}</div></Card>
+        {state.creatorSettings.managers.filter((m) => m.status === "active").map((m) => <Row key={m.key} label="Manager">{m.name} <Chip tone="accent">Authorized by creator</Chip>{!isBrand && <span className="block text-xs font-normal text-muted">{m.role}{m.toggles.delegatedSigning ? `, delegated signing to ${inr(m.toggles.signCap)}` : ""}{m.toggles.askFirst ? ", ask first" : ""}</span>}</Row>)}</div></Card>
     </div>
   );
 

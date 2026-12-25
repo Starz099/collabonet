@@ -8,14 +8,14 @@ test('OAuth callback returns to requested inbox; rejects external or malformed U
   for(const path of [null,'//evil.com','https://evil.com','/brand/../start','/brand/%2f%2fevil.com','/brand/\\evil.com','/start'])assert.equal(safeReturn(path),'/workspace');
 });
 test('server-assigned role gates inboxes and deep links',()=>{
-  const owner={sides:['brand'],inbox_sides:['brand'],workspaces:[{side:'brand',permissions:[{permission_key:'brand.chat.view'},{permission_key:'brand.team.view'}]}]};
+  const owner={sides:['brand'],inbox_sides:['brand'],workspaces:[{side:'brand',effective:[{key:'org.inbox.threads.view'},{key:'org.team.members.view'}]}]};
   assert.equal(routeDecision(owner,'brand','inbox'),'allowed');
   assert.equal(routeDecision(owner,'creator','inbox'),'denied');
   // Every screen is served by the API now, so a granted section is allowed and the API re-checks it.
   assert.equal(routeDecision(owner,'brand','team'),'allowed');
   assert.equal(routeDecision(owner,'brand',''),'allowed');
   assert.equal(routeDecision(owner,'brand','approvals'),'denied');
-  const finance={sides:['brand'],inbox_sides:[],workspaces:[{side:'brand',permissions:[{permission_key:'brand.approvals.view_queue'}]}]};
+  const finance={sides:['brand'],inbox_sides:[],workspaces:[{side:'brand',effective:[{key:'org.approvals.queue.view'}]}]};
   assert.equal(routeDecision(finance,'brand','inbox'),'denied');
   assert.equal(routeDecision(finance,'brand','team'),'denied');
   assert.equal(routeDecision(finance,'brand','approvals'),'allowed');
@@ -23,6 +23,7 @@ test('server-assigned role gates inboxes and deep links',()=>{
   assert.deepEqual(inboxSides(null),[]);
 });
 test('brand and creator navigation expose a dashboard destination',()=>{
-  assert.equal(navFor({}, {persona:'brand',person:{role:'owner'}})[0].label,'Dashboard');
-  assert.equal(navFor({}, {persona:'creator',isManager:false})[0].to,'/creator/dashboard');
+  const brand={persona:'brand',person:{role:'Owner'},workspace:{owner:true,effective:[{key:'org.dashboard.home.view'}]}};
+  assert.equal(navFor({}, brand)[0].label,'Dashboard');
+  assert.equal(navFor({}, {persona:'creator',isManager:false,workspace:{effective:[]}})[0].to,'/creator/dashboard');
 });

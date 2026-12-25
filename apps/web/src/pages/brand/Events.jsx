@@ -4,7 +4,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, ORG, TODAY, creatorById, fmtDate } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
-import { authorize, brandMay } from "../../lib/perms.js";
+import { authorize, brandMay, canAny } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
 import { Button, Card, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Select, Tabs, Textarea, Toggle } from "../../components/ui.jsx";
 import { StatusChip } from "../../components/bits.jsx";
@@ -80,7 +80,7 @@ export function EventDetail() {
   const [bulk, setBulk] = useState(false);
   const [propose, setPropose] = useState(null);
   if (!e) return <Empty title="Event not found" />;
-  const own = p.role !== "marketing" || e.ownerId === p.id;
+  const own = canAny(session, ["org.events.event.publish", "org.events.invitees.edit"]) || e.ownerId === p.id;
   const invites = state.invites.filter((i) => i.refId === e.id);
   const thread = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === e.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
   const candidates = CREATORS.filter((c) => !invites.some((i) => i.creatorId === c.id && ["invited", "accepted"].includes(i.status)));
@@ -92,9 +92,9 @@ export function EventDetail() {
         title={e.title} sub={`${e.venue} · ${fmtDate(e.date)} · ${e.mode === "walkin" ? "Walk-in" : "Invite-only"} · ${confirmed(e)} of ${e.capacity} confirmed`}
         actions={<>
           <Chip tone={eventTone[shown(e)]}>{shown(e).replace("_", " ")}</Chip>
-          {e.status === "draft" && brandMay(p, "hostEvent") && own && <Button onClick={() => act("EVENT_PUBLISH", { eventId: e.id })}>{p.role === "marketing" ? "Request approval to publish" : "Publish"}</Button>}
+          {e.status === "draft" && brandMay(p, "hostEvent") && own && <Button onClick={() => act("EVENT_PUBLISH", { eventId: e.id })}>{canAny(session, ["org.events.event.publish"]) ? "Publish" : "Request approval to publish"}</Button>}
           {e.mode === "invite" && ["published", "full"].includes(e.status) && brandMay(p, "claimInvite") && own && <Button variant="secondary" onClick={() => setPick(true)}>Invite creators</Button>}
-          {["published", "full"].includes(e.status) && p.role !== "marketing" && brandMay(p, "publishBrief") && <Button variant="danger" onClick={() => setCancel(true)}>Cancel event</Button>}
+          {["published", "full"].includes(e.status) && canAny(session, ["org.events.event.cancel"]) && <Button variant="danger" onClick={() => setCancel(true)}>Cancel event</Button>}
         </>}
       />
       {e.status === "pending_approval" && <p className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-warn">Waiting for a Branch Manager or above to publish. Find it in Approvals.</p>}

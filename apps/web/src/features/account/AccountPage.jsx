@@ -5,7 +5,7 @@ import {authClient,demoMode} from "../../auth.js";
 import {useAuth} from "./AuthContext.jsx";
 import {routeDecision,safeReturn} from "./access.js";
 import {api} from "../messaging/api.js";
-import {demoPersona,fetchPersonas} from "./demo-session.js";
+import {demoPersona,fetchPersonas,createDemoWorkspace} from "./demo-session.js";
 
 const homeOf=persona=>`/${persona.workspaces[0]?.side||"brand"}/dashboard`;
 
@@ -14,9 +14,10 @@ const homeOf=persona=>`/${persona.workspaces[0]?.side||"brand"}/dashboard`;
 function DemoSignIn({next,hasNext}){
   const auth=useAuth(), nav=useNavigate();
   const [personas,setPersonas]=useState(null),[key,setKey]=useState(demoPersona()),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [draft,setDraft]=useState({key:"",kind:"brand",name:""}),[creating,setCreating]=useState(false),[created,setCreated]=useState("");
   useEffect(()=>{fetchPersonas().then(list=>{setPersonas(list);setKey(k=>k&&list.some(p=>p.key===k)?k:list[0]?.key||"");}).catch(e=>setError(e.message));},[]);
   const groups={};
-  for(const p of personas||[]){const w=p.workspaces[0];const label=`${w.side==="brand"?"Brand":"Creator"} · ${w.side==="brand"?w.name:w.role_key==="creator"?"Creators":`Managing ${w.name}`}`;(groups[label]||=[]).push(p);}
+  for(const p of personas||[]){const w=p.workspaces[0];const kind=w.side==="creator"?"Creator":w.kind==="agency"?"Agency":"Brand";const label=`${kind} · ${w.name}`;(groups[label]||=[]).push(p);}
   const go=async()=>{
     const persona=personas.find(p=>p.key===key);
     if(!persona)return;
@@ -24,6 +25,16 @@ function DemoSignIn({next,hasNext}){
     await auth.signInDemo(key);
     setBusy(false);
     nav(hasNext&&next!=="/workspace"&&next.startsWith(`/${persona.workspaces[0].side}`)?next:homeOf(persona),{replace:true});
+  };
+  const create=async e=>{
+    e.preventDefault();setCreating(true);setError("");setCreated("");
+    try{
+      const body={key:draft.key.trim()||key,kind:draft.kind,name:draft.name.trim()};
+      await createDemoWorkspace(body);
+      const list=await fetchPersonas();setPersonas(list);setKey(body.key);
+      setCreated(`Created ${body.name}. Sign in as ${body.key} to open it.`);
+      setDraft({key:"",kind:"brand",name:""});
+    }catch(e){setError(e.message);}finally{setCreating(false);}
   };
   return <section className="mx-auto max-w-3xl p-6 sm:p-10">
     <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
@@ -40,6 +51,17 @@ function DemoSignIn({next,hasNext}){
         </select>
       </label>
       <button disabled={busy||!key} onClick={go} className="mt-4 rounded-lg bg-ink px-4 py-2.5 text-white disabled:opacity-50">{busy?"Signing in…":"Continue"}</button>
+      <form onSubmit={create} className="mt-8 grid gap-3 rounded-xl border border-line bg-white p-5">
+        <p className="font-medium">Create workspace</p>
+        <p className="text-sm text-muted">Demo-only: creates a brand, agency or creator with zero roles. Normal onboarding needs a verified email.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm">Persona key<input className="mt-1 h-10 w-full rounded border border-line px-2" value={draft.key} onChange={e=>setDraft({...draft,key:e.target.value})} placeholder={key||"new.persona"} pattern="[a-z0-9._-]+"/></label>
+          <label className="text-sm">Type<select className="mt-1 h-10 w-full rounded border border-line px-2" value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value})}><option value="brand">Brand</option><option value="agency">Agency</option><option value="creator">Creator</option></select></label>
+          <label className="text-sm">Name<input className="mt-1 h-10 w-full rounded border border-line px-2" required minLength={2} maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
+        </div>
+        <button disabled={creating} className="w-fit rounded-lg bg-ink px-4 py-2 text-white disabled:opacity-50">{creating?"Creating…":"Create workspace"}</button>
+        {created&&<p className="text-sm text-ok">{created}</p>}
+      </form>
     </>}
     {auth.status==="ready"&&<p className="mt-3 text-sm text-muted">Signed in as {auth.account.full_name}. <button className="text-accent" onClick={()=>nav(homeOf({workspaces:auth.account.workspaces}))}>Open workspace</button> · <button className="text-accent" onClick={auth.signOut}>Sign out</button></p>}
     {["denied","api_rejected","configuration","unavailable"].includes(auth.status)&&<p role="alert" className="mt-3 text-sm text-bad">{auth.error}</p>}
@@ -66,7 +88,7 @@ export default function AccountPage({workspace=false}){
     <AuthPanel returnTo={next}/>
     {auth.status==="onboarding"&&<form onSubmit={onboard} className="mt-5 grid gap-3 rounded-xl border border-line bg-white p-5">
       <p>Choose a new workspace. To join an existing brand or manage a creator, ask their administrator to assign your account.</p>
-      <label>Workspace type<select className="ml-2 rounded border p-2" value={persona} onChange={e=>setPersona(e.target.value)}><option value="creator">Creator profile</option><option value="brand">New brand (owner)</option></select></label>
+      <label>Workspace type<select className="ml-2 rounded border p-2" value={persona} onChange={e=>setPersona(e.target.value)}><option value="creator">Creator profile</option><option value="brand">New brand (owner)</option><option value="agency">New agency (owner)</option></select></label>
       <label>Workspace name<input className="ml-2 rounded border p-2" required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
       <button disabled={busy} className="rounded-lg bg-ink p-2 text-white">{busy?"Creating…":"Create workspace"}</button>
     </form>}
@@ -79,9 +101,10 @@ export default function AccountPage({workspace=false}){
       {auth.status!=="unconfigured"&&<button onClick={auth.refresh} className="mt-3 rounded bg-ink px-3 py-2 text-white">Retry account access</button>}
     </div>}
     {auth.status==="ready"&&<div className="mt-6 grid gap-3">
-      {!a.workspaces?.length&&<p>No active role assignments. Ask an administrator for access.</p>}
+      {!a.workspaces?.length&&<p>No access yet. Ask an administrator to assign a role, or create a workspace below.</p>}
       {a.workspaces?.map((w,i)=><article key={w.id+":"+i} className="rounded-xl border border-line bg-white p-4">
-        <p className="font-semibold">{w.name}</p><p className="text-sm text-muted">{w.side} · {w.role}{w.branch?" · "+w.branch:""}</p>
+        <p className="font-semibold">{w.name}</p><p className="text-sm text-muted">{w.side}{w.kind?` · ${w.kind}`:""} · {w.role}{w.branch?" · "+w.branch:""}</p>
+        {!w.owner&&!(w.effective||[]).length&&<p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-warn">No access yet. Your membership has no roles, so every action is denied until an administrator assigns one.</p>}
         {w.can_inbox&&<Link className="mt-3 inline-block rounded bg-ink px-3 py-2 text-white" to={"/"+w.side+"/inbox"}>Open {w.side} inbox</Link>}
         {w.side==="brand"&&routeDecision({sides:["brand"],workspaces:[w]},"brand","discover")==="allowed"&&
           <Link className="ml-3 inline-block text-accent" to={"/brand/discover?workspace="+encodeURIComponent(w.id)}>Discover creators</Link>}

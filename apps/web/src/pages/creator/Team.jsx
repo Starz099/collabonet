@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Lock, UserPlus } from "lucide-react";
 import { useApp } from "../../store.jsx";
+import { api } from "../../features/messaging/api.js";
 import { fmtDate } from "../../lib/data.js";
-import { PRESET_INFO } from "../../lib/perms.js";
 import { payoutInput } from "../../features/workspace/adapters.js";
 import { Avatar, Biometric, Button, Card, CardHead, Chip, Confirm, Field, Input, Modal, PageHeader, Row, Select, Tabs, Toggle } from "../../components/ui.jsx";
 import { StatusChip } from "../../components/bits.jsx";
@@ -12,15 +12,22 @@ const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
 // Creator only. Never shown to a manager.
 export default function CreatorTeam() {
-  const { state, act } = useApp();
+  const { state, act, session } = useApp();
   const [tab, setTab] = useState("managers");
   const [invite, setInvite] = useState(false);
-  const [f, setF] = useState({ email: "", preset: "negotiator" });
+  const [roles, setRoles] = useState([]);
+  const [f, setF] = useState({ email: "", role_id: "" });
   const [revoke, setRevoke] = useState(null);
   const [acct, setAcct] = useState("");
   const [bio, setBio] = useState(false);
   const s = state.creatorSettings;
   const pending = state.confirmations.filter((c) => c.status === "pending");
+  useEffect(() => {
+    api(`/creators/${session.creatorId}/roles`).then((r) => {
+      setRoles(r.roles);
+      setF((current) => ({ ...current, role_id: current.role_id || r.roles[0]?.id || "" }));
+    }).catch(() => setRoles([]));
+  }, [session.creatorId]);
   return (
     <>
       <PageHeader title="Team & Manager" sub="You hold the keys. A manager works inside the limits you set, and every action they take is labeled and logged." actions={<Button onClick={() => setInvite(true)}><UserPlus size={15} />Invite a manager</Button>} />
@@ -31,15 +38,17 @@ export default function CreatorTeam() {
           {s.managers.map((m) => (
             <Card key={m.key} className={m.status === "revoked" ? "opacity-60" : ""}>
               <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
-                <Avatar name={m.name} /><div className="flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted">{PRESET_INFO[m.preset].label}: {PRESET_INFO[m.preset].does}</p></div>
+                <Avatar name={m.name} /><div className="flex-1"><p className="text-sm font-medium">{m.name}</p><p className="text-xs text-muted">{m.role}: custom manager role</p></div>
                 <Chip tone={m.status === "active" ? "ok" : m.status === "invited" ? "info" : "bad"}>{m.status === "invited" ? "Invited, verifying" : m.status}</Chip>
                 {m.status !== "revoked" && <Button size="sm" variant="danger" onClick={() => setRevoke(m)}>Revoke</Button>}
               </div>
               {m.status === "active" && (
                 <div className="grid gap-6 p-5 lg:grid-cols-[1fr_1.4fr]">
                   <div className="space-y-3">
-                    <Field label="Scope preset"><Select value={m.preset} onChange={(e) => act("MANAGER_SETTINGS", { key: m.key, preset: e.target.value })}>{Object.entries(PRESET_INFO).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field>
-                    <p className="text-xs text-muted"><b>Sees:</b> {PRESET_INFO[m.preset].sees}</p>
+                    <Field label="Manager role"><Select value={m.roleId || ""} onChange={(e) => act("MANAGER_SETTINGS", { key: m.key, role_id: e.target.value })}>
+                      {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </Select></Field>
+                    <p className="text-xs text-muted"><b>Sees:</b> the permissions in this custom role. Create another role to change what a manager can do.</p>
                     <p className="flex items-start gap-1.5 text-xs text-muted"><Lock size={12} className="mt-0.5 shrink-0" />Never visible, not toggleable: payout and bank details, identity documents, password and 2FA, private feedback, your private notes and rate floor.</p>
                   </div>
                   <div className="space-y-3">
@@ -79,8 +88,8 @@ export default function CreatorTeam() {
 
       {tab === "access" && (state.accessRequests.length === 0 ? <Card className="p-8 text-center text-sm text-muted">No access requests. Locked items show as 🔒 to managers, who can ask for access.</Card> : <Card className="divide-y divide-line">{state.accessRequests.map((r) => <div key={r.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5 text-sm"><span className="min-w-0 flex-1"><b>{r.by}</b> asked for access to <b>{r.item}</b> <span className="text-xs text-faint">· {fmtDate(r.at)}</span></span>{r.status && <StatusChip status={r.status} />}</div>)}</Card>)}
 
-      <Modal open={invite} onClose={() => setInvite(false)} title="Invite a manager" footer={<><Button variant="secondary" onClick={() => setInvite(false)}>Cancel</Button><Button disabled={!isEmail(f.email)} onClick={async () => { if (await act("MANAGER_INVITE", f)) { setInvite(false); setF({ ...f, email: "" }); } }}>Send invite</Button></>}>
-        <div className="space-y-3"><Field label="Manager's email"><Input type="email" required autoComplete="off" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@agency.com" /></Field><Field label="Scope preset" hint={PRESET_INFO[f.preset].does}><Select value={f.preset} onChange={(e) => setF({ ...f, preset: e.target.value })}>{Object.entries(PRESET_INFO).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
+      <Modal open={invite} onClose={() => setInvite(false)} title="Invite a manager" footer={<><Button variant="secondary" onClick={() => setInvite(false)}>Cancel</Button><Button disabled={!isEmail(f.email) || !f.role_id} onClick={async () => { if (await act("MANAGER_INVITE", f)) { setInvite(false); setF({ ...f, email: "" }); } }}>Send invite</Button></>}>
+        <div className="space-y-3"><Field label="Manager's email"><Input type="email" required autoComplete="off" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@agency.com" /></Field><Field label="Manager role"><Select value={f.role_id} onChange={(e) => setF({ ...f, role_id: e.target.value })}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field></div>
       </Modal>
       <Confirm open={!!revoke} onClose={() => setRevoke(null)} danger title={`Revoke ${revoke?.name}?`} text="Their sessions end and pending actions freeze. The history stays and running deals continue with you. Brands are told your contact changed." cta="Revoke" onConfirm={() => act("MANAGER_REVOKE", { key: revoke.key })} />
       <Biometric open={bio} onClose={() => setBio(false)} title="Step-up authentication" detail="Changing the payout account needs biometrics, starts a 48 hour cooling-off and sends an alert." onConfirm={async () => { if (await act("PAYOUT_CHANGE", { account: acct })) setAcct(""); }} />

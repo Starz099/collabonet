@@ -41,9 +41,9 @@ def test_manager_invite_is_owner_only_unique_and_keeps_the_token_secret(demo):
     pending = next(m for m in demo("GET", BASE + "/team", "cara")["managers"]
                    if m["invited_email"] == "ops@talent.example")
     assert (pending["status"], pending["name"], pending["manager_user_id"]) == ("invited", None, None)
-    assert pending["preset"] == "operator" and pending["agency_name"] == "Talent Desk"
+    assert pending["role"] == "Operator"
 
-    body = {"email": "lena@agency.example", "preset": "scheduler"}
+    body = {"email": "lena@agency.example", "role_id": str(sid("creator-role:cara:scheduler"))}
     demo("POST", path, "max", 403, json=body)
     demo("POST", path, "dev", 404, json=body)
     for email in ("cara@creators.example", "Cara@Creators.example"):
@@ -51,19 +51,21 @@ def test_manager_invite_is_owner_only_unique_and_keeps_the_token_secret(demo):
     for email in ("ops@talent.example", "OPS@talent.example", "max@talent.example"):
         assert demo("POST", path, "cara", 409, json={**body, "email": email})["detail"] == (
             "This person is already your manager or has a pending invite.")
-    for bad in ({"email": "not-an-email"}, {"preset": "custom"}, {"agency_name": ""}, {"token": "abc"}):
-        demo("POST", path, "cara", 422, json={**body, **bad})
+    for bad in ({"email": "not-an-email"}, {"role_id": str(uuid4())}, {"preset": "custom"},
+                {"agency_name": ""}, {"token": "abc"}):
+        expected = 404 if "role_id" in bad else 422
+        demo("POST", path, "cara", expected, json={**body, **bad})
 
-    team = demo("POST", path, "cara", 201, json={**body, "agency_name": "Lena Talent"})
+    team = demo("POST", path, "cara", 201, json=body)
     entry = next(m for m in team["managers"] if m["invited_email"] == "lena@agency.example")
-    assert (entry["status"], entry["name"], entry["manager_user_id"], entry["preset"]) == (
-        "invited", None, None, "scheduler")
-    assert entry["agency_name"] == "Lena Talent" and entry["sees_amounts"] is False and "payout" in team
+    assert (entry["status"], entry["name"], entry["manager_user_id"], entry["role"]) == (
+        "invited", None, None, "Scheduler")
+    assert entry["sees_amounts"] is False and "payout" in team
     assert "token" not in json.dumps(team)
     stored = sql(demo, """
-        SELECT cm.invited_by_user_id, length(cm.invite_token_hash), r.system_key, cm.invite_expires_at - cm.invited_at
+        SELECT cm.invited_by_user_id, length(cm.invite_token_hash), r.name, cm.invite_expires_at - cm.invited_at
         FROM creator_managers cm JOIN creator_roles r ON r.id=cm.role_id WHERE cm.id=%s""", entry["id"])
-    assert stored == [(sid("user:cara"), 32, "scheduler", timedelta(days=7))]
+    assert stored == [(sid("user:cara"), 32, "Scheduler", timedelta(days=7))]
     assert sql(demo, """SELECT actor_user_id, actor_capacity::text, on_behalf_of_creator_id FROM audit_log
         WHERE action='manager.invited' AND entity_id=%s""", entry["id"]) == [(sid("user:cara"), "self", CARA)]
     assert [m["name"] for m in demo("GET", BASE + "/team", "max")["managers"]] == ["Max Manager"]

@@ -45,26 +45,30 @@ def test_auth_missing_invalid_and_expired(auth,monkeypatch):
 
 
 @pytest.mark.parametrize("who,side,role,inbox",[
-    ("olivia","brand","owner",True),("bela","brand","brand_manager",True),
-    ("riya","brand","marketing",True),("fiona","brand","finance",False),
-    ("cara","creator","creator",True),("max","creator","operator",True)])
+    ("olivia","brand","Owner",True),("bela","brand","Brand Manager",True),
+    ("riya","brand","Marketing Employee",True),("fiona","brand","Finance",False),
+    ("cara","creator","Creator (owner)",True),("max","creator","Operator",True)])
 def test_assigned_roles(auth,who,side,role,inbox):
     http,h,_=auth
     r=http.get("/api/v1/account",headers=h(who));assert r.status_code==200,r.text
     a=r.json()["user"]
-    assert a["sides"]==[side]
-    assert a["workspaces"][0]["role_key"]==role
+    assert side in a["sides"]
+    workspace=next(w for w in a["workspaces"] if w["side"]==side)
+    assert workspace["role"]==role
     assert (side in a["inbox_sides"])==inbox
-    assert a["workspaces"][0]["permissions"]
+    assert workspace["permissions"]
+    assert all(p["key"] for p in workspace["effective"])
 
 
 @pytest.mark.parametrize("role,allowed",[("branch_manager",True),("viewer",True),("finance",False)])
 def test_brand_role_changes_and_revocation(auth,role,allowed):
     http,h,url=auth
+    role_name={"branch_manager":"Branch Manager","viewer":"Viewer","finance":"Finance"}[role]
     with psycopg.connect(url) as c:
         c.execute("UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s",(sid("member:riya"),))
-        c.execute("INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id) SELECT %s,%s,id,%s FROM org_roles WHERE system_key=%s",
-                  (sid("org"),sid("member:riya"),sid("branch:mum"),role))
+        c.execute("""INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id)
+                     SELECT %s,%s,id,%s FROM org_roles WHERE org_id=%s AND name=%s""",
+                  (sid("org"),sid("member:riya"),sid("branch:mum"),sid("org"),role_name))
     a=http.get("/api/v1/account",headers=h("riya")).json()["user"]
     assert ("brand" in a["inbox_sides"])==allowed
     path=f"/api/v1/conversations/{sid('thread:cara')}"
@@ -72,17 +76,22 @@ def test_brand_role_changes_and_revocation(auth,role,allowed):
     r=http.post(path+"/messages",headers=h("riya"),json={"client_id":str(uuid.uuid4()),"body":"test"})
     assert r.status_code==(201 if role=="branch_manager" else 404)
     with psycopg.connect(url) as c:c.execute("UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s",(sid("member:riya"),))
-    assert http.get("/api/v1/account",headers=h("riya")).json()["user"]["sides"]==[]
+    a=http.get("/api/v1/account",headers=h("riya")).json()["user"]
+    workspace=next(w for w in a["workspaces"] if w["side"]=="brand")
+    assert workspace["role"]=="No access yet" and workspace["effective"]==[]
+    assert "brand" not in a["inbox_sides"]
 
 
-@pytest.mark.parametrize("preset,allowed",[("scheduler",False),("negotiator",True),("operator",True)])
+@pytest.mark.parametrize("preset,allowed",[("Scheduler",False),("Negotiator",True),("Operator",True)])
 def test_manager_scopes(auth,preset,allowed):
     http,h,url=auth
     with psycopg.connect(url) as c:
-        c.execute("UPDATE creator_managers SET preset=%s,role_id=(SELECT id FROM creator_roles WHERE system_key=%s) WHERE id=%s",(preset,preset,sid("manager:cara:max")))
+        c.execute("""UPDATE creator_managers SET role_id=(SELECT id FROM creator_roles WHERE creator_id=%s AND name=%s)
+                     WHERE id=%s""",(sid("creator:cara"),preset,sid("manager:cara:max")))
     a=http.get("/api/v1/account",headers=h("max")).json()["user"]
     assert ("creator" in a["inbox_sides"])==allowed
-    assert not any(g["permission_key"]=="creator.payout.change" for g in a["workspaces"][0]["permissions"])
+    workspace=next(w for w in a["workspaces"] if w["side"]=="creator")
+    assert not any(g["permission_key"]=="creator.payout.change" for g in workspace["permissions"])
     assert http.get(f"/api/v1/conversations/{sid('thread:cara')}/sync",headers=h("max")).status_code==(200 if allowed else 404)
 
 

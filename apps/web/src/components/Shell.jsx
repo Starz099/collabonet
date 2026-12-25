@@ -6,7 +6,7 @@ import { useApp, workspaceKey } from "../store.jsx";
 import { useAuth } from "../features/account/AuthContext.jsx";
 import { demoMode } from "../auth.js";
 import { navFor } from "../lib/perms.js";
-import { ORG, ROLE_LABEL, creatorById } from "../lib/data.js";
+import { ORG, creatorById } from "../lib/data.js";
 import { Avatar, Chip, Select, Toast } from "./ui.jsx";
 import { cn } from "../lib/cn.js";
 
@@ -72,7 +72,7 @@ export default function Shell() {
           <Avatar name={p.name} size={28} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-medium">{p.name}</p>
-            <p className="truncate text-xs text-muted">{isBrand ? ROLE_LABEL[p.role] : session.isManager ? "Manager" : "Creator"}</p>
+            <p className="truncate text-xs text-muted">{isBrand ? p.roleLabel || p.role : session.isManager ? `Manager · ${session.workspace?.role || ""}` : "Creator"}</p>
           </div>
           <button title="Reload from the server" onClick={reload} className="rounded-md p-1.5 text-faint hover:bg-soft hover:text-ink"><RefreshCw size={14} className={status === "refreshing" ? "animate-spin" : ""} /></button>
           <button title="Sign out" onClick={signOut} className="rounded-md p-1.5 text-faint hover:bg-soft hover:text-ink"><LogOut size={14} /></button>

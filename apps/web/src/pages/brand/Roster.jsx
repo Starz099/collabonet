@@ -4,6 +4,7 @@ import { useApp } from "../../store.jsx";
 import { CREATORS, fmtDate } from "../../lib/data.js";
 import { outreachChip } from "../../lib/outreach.js";
 import { inBranch } from "../../lib/scope.js";
+import { canAny } from "../../lib/perms.js";
 import { Avatar, Button, Card, Empty, Modal, PageHeader } from "../../components/ui.jsx";
 import { BlockedActions, OutreachChip } from "../../components/InviteFlow.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
@@ -31,8 +32,8 @@ export default function Roster() {
                   <OutreachChip chip={chip} />
                   {claim.lastOwner && chip.kind === "past" && <span className="text-xs text-muted">Preferred contact for 90 days: {claim.lastOwner}</span>}
                   {chip.kind === "cooldown" && <span className="text-xs text-muted">until {fmtDate(claim.cooldownUntil)}</span>}
-                  {th && ["owner", "brand_manager", "branch_manager", "marketing"].includes(p.role) && (chip.mine || p.role !== "marketing") && <Button size="sm" variant="secondary" onClick={() => nav(`/brand/inbox/${th.id}`)}>Chat</Button>}
-                  {(!chip.mine && ["contacted", "engaged", "unassigned"].includes(chip.kind) && p.role !== "viewer" && p.role !== "finance") && <Button size="sm" variant="ghost" onClick={() => setTarget(c.id)}>{["owner", "brand_manager"].includes(p.role) ? "Reassign or ask" : "Ask or request"}</Button>}
+                  {th && canAny(session, ["org.inbox.messages.send_text"]) && <Button size="sm" variant="secondary" onClick={() => nav(`/brand/inbox/${th.id}`)}>Chat</Button>}
+                  {(!chip.mine && ["contacted", "engaged", "unassigned"].includes(chip.kind) && canAny(session, ["org.outreach.claim.take", "org.outreach.handoff.request", "org.outreach.owner.reassign"])) && <Button size="sm" variant="ghost" onClick={() => setTarget(c.id)}>{canAny(session, ["org.outreach.owner.reassign"]) ? "Reassign or ask" : "Ask or request"}</Button>}
                 </div>
               </BlurFade>
             );

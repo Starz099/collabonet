@@ -24,6 +24,8 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg import sql
 
+from modules.rbac import keys as k
+
 from .connection import database_url, describe, test_database_url
 
 NAMESPACE = uuid.UUID("6f1b6a52-3c1e-4d8e-9a57-0c011ab00e00")
@@ -114,15 +116,23 @@ def seed_brand(conn, now):
     insert(
         conn, "organizations",
         id=org, name="Lumen Beverages", legal_name="Lumen Beverages Pvt Ltd", slug=ORG_SLUG,
-        base_currency="INR", verification_status="verified", hq_country="IN", created_by_user_id=owner,
+        kind="brand", base_currency="INR", verification_status="verified", hq_country="IN",
+        created_by_user_id=owner, owner_user_id=owner,
     )
     insert(conn, "org_settings", org_id=org)
     insert(conn, "verification_records", subject_type="organization", subject_id=org, kind="business",
            status="verified", provider="demo", badge_label="Verified brand", verified_at=now)
-    for key, name, city in (("mum", "Mumbai", "Mumbai"), ("del", "Delhi", "New Delhi")):
+    for key, name, city, country in (("ny", "New York", "New York", "US"), ("del", "Delhi", "New Delhi", "IN"),
+                                     ("mum", "Mumbai", "Mumbai", "IN"), ("africa", "Africa", "Nairobi", "KE")):
         insert(conn, "org_branches", id=sid(f"branch:{key}"), org_id=org, name=name, city=city,
-               country="IN", timezone="Asia/Kolkata")
+               country=country, timezone="Asia/Kolkata")
 
+    # Custom roles only. Olivia is the owner through organizations.owner_user_id and holds no role.
+    from .seed_roles import assign, create_org_role
+    roles = {name: create_org_role(conn, org, name, role_id=sid(f"role:lumen:{name.lower().replace(' ', '-')}"))
+             for name in ("Brand Manager", "Branch Manager", "Marketing Employee", "Finance", "Viewer")}
+    role_for = {"olivia": None, "bela": "Brand Manager", "riya": "Marketing Employee",
+                "aman": "Marketing Employee", "fiona": "Finance"}
     members = [
         # key, user, title, role, branch
         ("olivia", "olivia", "Founder", "owner", None),
@@ -135,12 +145,11 @@ def seed_brand(conn, now):
         insert(conn, "org_members", id=sid(f"member:{key}"), org_id=org, user_id=sid(f"user:{user}"),
                status="active", job_title=title, home_branch_id=sid(f"branch:{branch}") if branch else None,
                joined_at=now, last_active_at=now)
-    for key, _user, _title, role, branch in members:
-        conn.execute(
-            "INSERT INTO org_member_roles(org_id, member_id, role_id, branch_id) "
-            "SELECT %s, %s, id, %s FROM org_roles WHERE system_key = %s",
-            (org, sid(f"member:{key}"), sid(f"branch:{branch}") if branch else None, role),
-        )
+    for key, _user, _title, _role, branch in members:
+        role_name = role_for[key]
+        if role_name:
+            assign(conn, org, sid(f"member:{key}"), roles[role_name],
+                   sid(f"branch:{branch}") if branch else None)
     # key: signatory, funder, approval, signing, release, spend. NULL limit = unlimited.
     authority = {
         "olivia": (True, True, None, None, None, None),
@@ -221,6 +230,16 @@ def seed_creators(conn, now):
         for plat, kind, amount in rows:
             insert(conn, "creator_rates", creator_id=sid(f"creator:{key}"), platform=plat,
                    deliverable_type=kind, amount=amount, currency="INR")
+    # Every creator can receive a contract in the demo, not only the ones with a signed deal already.
+    for key, display, _handle, _headline, _city, _verification, _genres in CREATORS:
+        if key in {"cara", "farhan"}:  # seeded with their signed deals below
+            continue
+        created = now - timedelta(days=3)
+        insert(conn, "creator_payout_accounts", id=sid(f"payout:{key}"), creator_id=sid(f"creator:{key}"),
+               provider="demo_psp", provider_ref=f"acct_demo_{key}", holder_name=display,
+               account_mask="****4242", country="IN", currency="INR", status="active", is_primary=True,
+               created_by_user_id=sid(f"user:{key}"), created_at=created,
+               usable_from=created + timedelta(hours=48))
     insert(conn, "creator_portfolio_items", creator_id=sid("creator:cara"), title="Monsoon chai reel",
            platform="instagram", brand_name="Chai Co", external_url="https://instagram.example/p/demo1")
 
@@ -231,12 +250,15 @@ def seed_creators(conn, now):
            account_mask="****4242", country="IN", currency="INR", status="active", is_primary=True,
            created_by_user_id=sid("user:cara"), created_at=created, usable_from=created + timedelta(hours=48))
 
-    # Manager with the Operator preset. The role row is the system preset from the design seed.
-    role = lookup(conn, "SELECT id FROM creator_roles WHERE system_key = 'operator'")
+    # Cara's manager roles are custom roles owned by her creator profile. Managers are assigned
+    # below; the creator herself needs no role.
+    from .seed_roles import create_creator_role
+    roles = {name: create_creator_role(conn, sid("creator:cara"), name,
+                                       role_id=sid(f"creator-role:cara:{name.lower()}"))
+             for name in ("Scheduler", "Negotiator", "Operator")}
     insert(conn, "creator_managers", id=sid("manager:cara:max"), creator_id=sid("creator:cara"),
-           manager_user_id=sid("user:max"), invited_email="max@talent.example", status="active", role_id=role,
-           preset="operator", agency_name="Talent Desk", invited_by_user_id=sid("user:cara"),
-           accepted_at=now, verified_at=now)
+           manager_user_id=sid("user:max"), invited_email="max@talent.example", status="active",
+           role_id=roles["Operator"], invited_by_user_id=sid("user:cara"), accepted_at=now, verified_at=now)
 
 
 def seed_engage(conn, now):
@@ -441,7 +463,9 @@ def seed_creator_network(conn, now):
 
 
 def ensure_demo_rbac(conn, now):
-    """Provide one demo identity for every company and creator-manager system role."""
+    """One demo identity for every seeded company role and creator-manager role."""
+    from .seed_roles import assign, create_creator_role, create_org_role
+
     people = [
         ("branch-manager", "branch.manager@lumen.example", "Meera Iyer", "brand"),
         ("viewer", "viewer@lumen.example", "Sana Khan", "brand"),
@@ -460,11 +484,13 @@ def ensure_demo_rbac(conn, now):
         changed |= result.rowcount > 0
 
     org = sid("org")
+    roles = {name: sid(f"role:lumen:{name.lower().replace(' ', '-')}")
+             for name in ("Brand Manager", "Branch Manager", "Marketing Employee", "Finance", "Viewer")}
     members = [
-        ("branch-manager", "branch_manager", "Branch Manager, Mumbai", sid("branch:mum")),
-        ("viewer", "viewer", "Read-only reviewer", None),
+        ("branch-manager", "Branch Manager", "Branch Manager, Mumbai", sid("branch:mum")),
+        ("viewer", "Viewer", "Read-only reviewer", None),
     ]
-    for key, role, title, branch in members:
+    for key, role_name, title, branch in members:
         result = conn.execute(
             """INSERT INTO org_members(id,org_id,user_id,status,job_title,home_branch_id,joined_at,last_active_at)
                VALUES (%s,%s,%s,'active',%s,%s,%s,%s)
@@ -473,7 +499,10 @@ def ensure_demo_rbac(conn, now):
         )
         changed |= result.rowcount > 0
         member_id = sid(f"member:{key}")
-        role_id = lookup(conn, "SELECT id FROM org_roles WHERE system_key = %s AND org_id IS NULL", role)
+        role_id = roles[role_name]
+        if conn.execute("SELECT NOT EXISTS (SELECT 1 FROM org_roles WHERE id=%s)", (role_id,)).fetchone()[0]:
+            create_org_role(conn, org, role_name, role_id=role_id)
+            changed = True
         assigned = conn.execute(
             """INSERT INTO org_member_roles(org_id,member_id,role_id,branch_id)
                SELECT %s,%s,%s,%s
@@ -487,7 +516,7 @@ def ensure_demo_rbac(conn, now):
             (org, member_id, role_id, branch, member_id, role_id, branch),
         )
         changed |= assigned.rowcount > 0
-        authority = (False, False, 0, 0, 0, 0) if role == "viewer" else (False, False, 30000, 0, 5000, 0)
+        authority = (False, False, 0, 0, 0, 0) if role_name == "Viewer" else (False, False, 30000, 0, 5000, 0)
         result = conn.execute(
             """INSERT INTO org_member_authority
                  (member_id,org_id,is_authorized_signatory,is_funder,approval_limit,signing_limit,release_limit,spend_limit)
@@ -498,19 +527,52 @@ def ensure_demo_rbac(conn, now):
         changed |= result.rowcount > 0
 
     creator_id = sid("creator:cara")
-    for preset in ("scheduler", "negotiator"):
-        role_id = lookup(conn, "SELECT id FROM creator_roles WHERE system_key = %s AND creator_id IS NULL", preset)
+    for role_name in ("Scheduler", "Negotiator"):
+        role_id = sid(f"creator-role:cara:{role_name.lower()}")
+        if conn.execute("SELECT NOT EXISTS (SELECT 1 FROM creator_roles WHERE id=%s)", (role_id,)).fetchone()[0]:
+            create_creator_role(conn, creator_id, role_name, role_id=role_id)
+            changed = True
         result = conn.execute(
             """INSERT INTO creator_managers
-                 (id,creator_id,manager_user_id,invited_email,status,role_id,preset,agency_name,
+                 (id,creator_id,manager_user_id,invited_email,status,role_id,
                   invited_by_user_id,accepted_at,verified_at)
-               VALUES (%s,%s,%s,%s,'active',%s,%s,'Talent Desk',%s,%s,%s)
+               VALUES (%s,%s,%s,%s,'active',%s,%s,%s,%s)
                ON CONFLICT (id) DO NOTHING""",
-            (sid(f"manager:cara:{preset}"), creator_id, sid(f"user:{preset}"),
-             f"{preset}@talent.example", role_id, preset, sid("user:cara"), now, now),
+            (sid(f"manager:cara:{role_name.lower()}"), creator_id, sid(f"user:{role_name.lower()}"),
+             f"{role_name.lower()}@talent.example", role_id, sid("user:cara"), now, now),
         )
         changed |= result.rowcount > 0
+
+    if seed_talent_desk(conn, now):
+        changed = True
     return changed
+
+
+def seed_talent_desk(conn, now):
+    """Talent Desk is an agency company. Its owner (Max) starts with zero roles."""
+    from .seed_roles import assign, create_org_role
+
+    org = sid("org:talent-desk")
+    if conn.execute("SELECT EXISTS (SELECT 1 FROM organizations WHERE id=%s)", (org,)).fetchone()[0]:
+        return False
+    owner = sid("user:max")
+    insert(conn, "organizations", id=org, name="Talent Desk", slug="talent-desk", kind="agency",
+           base_currency="INR", verification_status="verified", hq_country="IN",
+           created_by_user_id=owner, owner_user_id=owner)
+    insert(conn, "org_settings", org_id=org)
+    branch = conn.execute("INSERT INTO org_branches(org_id,name,city,country) VALUES (%s,'Main','Mumbai','IN') RETURNING id",
+                           (org,)).fetchone()[0]
+    insert(conn, "org_members", id=sid("member:talent:max"), org_id=org, user_id=owner, status="active",
+           job_title="Agency owner", home_branch_id=branch, joined_at=now, last_active_at=now)
+    roles = {name: create_org_role(conn, org, name, kind="agency",
+                                   role_id=sid(f"role:talent:{name.lower().replace(' ', '-')}"))
+             for name in ("Agency Administrator", "Talent Manager", "Coordinator")}
+    for key, name, role_name, title in (("scheduler", "Tanvi Rao", "Coordinator", "Coordinator"),
+                                        ("negotiator", "Pranav Kulkarni", "Talent Manager", "Talent Manager")):
+        insert(conn, "org_members", id=sid(f"member:talent:{key}"), org_id=org, user_id=sid(f"user:{key}"),
+               status="active", job_title=title, home_branch_id=branch, joined_at=now, last_active_at=now)
+        assign(conn, org, sid(f"member:talent:{key}"), roles[role_name], None)
+    return True
 
 
 def seed_deal(conn, now):
@@ -662,7 +724,8 @@ def seed_demo_extras(conn, now):
     insert(conn, "approval_requests", id=sid("approval:diwali"), org_id=org, branch_id=sid("branch:mum"),
            approval_type="brief_publish", subject_type="brief", subject_id=sid("brief:diwali"),
            requested_by_member_id=sid("member:riya"), amount=80000, currency="INR",
-           reason="Budget is above the drafter's cap", required_role_keys=["owner", "brand_manager", "branch_manager"],
+           reason="Budget is above the drafter's cap",
+           required_permission=k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE,
            created_at=now - timedelta(days=1))
     update(conn, "briefs", sid("brief:diwali"), approval_request_id=sid("approval:diwali"))
 

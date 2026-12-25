@@ -4,7 +4,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, GENRES, ORG, creatorById, fmtDate, inr } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
-import { authorize, brandMay } from "../../lib/perms.js";
+import { authorize, brandMay, canAny } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
 import { Button, Card, CardHead, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Select, Tabs, Textarea } from "../../components/ui.jsx";
 import { StatusChip } from "../../components/bits.jsx";
@@ -92,9 +92,9 @@ export function BriefDetail() {
     ...state.applications.filter((a) => a.briefId === b.id).map((a) => ({ key: a.id, kind: "applied", creatorId: a.creatorId, status: a.status, text: a.pitch, rate: a.rate, ref: a })),
     ...state.invites.filter((i) => i.refId === b.id).map((i) => ({ key: i.id, kind: "invited", creatorId: i.creatorId, status: i.status, text: `Invited by ${i.fromName}, ${i.branch}`, ref: i })),
   ];
-  const mineOrManager = p.role !== "marketing" || b.ownerId === p.id || (state.claims && Object.values(state.claims).some((c) => c.delegations.some((d) => d.briefId === b.id && d.personId === p.id)));
-  const canHandle = brandMay(p, "handleApplications") && mineOrManager && (p.scope !== "branch" || p.role === "marketing" || p.branch === b.branch);
-  const canPublish = b.status === "draft" && brandMay(p, "publishBrief") && (p.role !== "marketing" || b.ownerId === p.id);
+  const mineOrManager = b.ownerId === p.id || (state.claims && Object.values(state.claims).some((c) => c.delegations.some((d) => d.briefId === b.id && d.personId === p.id)));
+  const canHandle = brandMay(p, "handleApplications") && mineOrManager;
+  const canPublish = b.status === "draft" && brandMay(p, "publishBrief") && (canAny(session, ["org.briefs.brief.publish"]) || b.ownerId === p.id);
   const threadOf = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === b.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
 
   return (
@@ -105,9 +105,9 @@ export function BriefDetail() {
         sub={`${b.branch} · owner ${b.ownerName} · ${inr(b.budget)} budget · due ${fmtDate(b.deadline)}`}
         actions={<>
           <Chip tone={briefTone[b.status]}>{b.status.replace("_", " ")}</Chip>
-          {canPublish && <Button onClick={() => act("BRIEF_PUBLISH", { briefId: b.id })}>{p.role === "marketing" && b.budget > b.cap ? "Request approval to publish" : "Publish"}</Button>}
+          {canPublish && <Button onClick={() => act("BRIEF_PUBLISH", { briefId: b.id })}>{canAny(session, ["org.briefs.brief.publish"]) ? "Publish" : "Request approval to publish"}</Button>}
           {b.status === "open" && brandMay(p, "claimInvite") && <Button variant="secondary" onClick={() => setPick(true)}>Invite creators</Button>}
-          {["open", "filled"].includes(b.status) && brandMay(p, "publishBrief") && p.role !== "marketing" && <Button variant="danger" onClick={() => setConfirmClose(true)}>Close brief</Button>}
+          {["open", "filled"].includes(b.status) && canAny(session, ["org.briefs.brief.close"]) && <Button variant="danger" onClick={() => setConfirmClose(true)}>Close brief</Button>}
         </>}
       />
       {b.status === "pending_approval" && <p className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-warn">Waiting for approval. The budget is above the drafter's cap of {inr(b.cap)}. Find it in Approvals.</p>}

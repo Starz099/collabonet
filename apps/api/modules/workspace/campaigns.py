@@ -189,11 +189,14 @@ def approval_request(conn, org_id, branch_id, kind, subject_type, subject_id, me
         """, (subject_type, subject_id)).fetchone()
     if existing:
         raise conflict("This request is already waiting for approval")
+    required = {"brief_publish": k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE,
+                "event_publish": k.ORG_APPROVALS_EVENT_PUBLISH_DECIDE}.get(kind, k.ORG_APPROVALS_QUEUE_VIEW)
     return conn.execute("""
         INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
-            amount,currency,reason,required_role_keys)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,ARRAY['owner','brand_manager','branch_manager']) RETURNING id
-        """, (org_id, branch_id, kind, subject_type, subject_id, member_id, amount, currency, reason)).fetchone()["id"]
+            amount,currency,reason,required_permission)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (org_id, branch_id, kind, subject_type, subject_id, member_id, amount, currency, reason,
+               required)).fetchone()["id"]
 
 
 # ---------------------------------------------------------------- briefs (brand)
@@ -284,11 +287,11 @@ def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
         # A manager publishing someone else's brief above the cap is the approval, recorded as such.
         request = conn.execute("""
             INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
-                amount,currency,reason,required_role_keys,status,decided_by_member_id,decided_at)
+                amount,currency,reason,required_permission,status,decided_by_member_id,decided_at)
             VALUES (%s,%s,'brief_publish','brief',%s,%s,%s,%s,'Published by a manager above the drafter cap',
-                    ARRAY['owner','brand_manager','branch_manager'],'approved',%s,now()) RETURNING id
+                    %s,'approved',%s,now()) RETURNING id
             """, (org_id, brief["branch_id"], brief_id, brief["owner_member_id"], brief["budget_amount"],
-                  brief["currency"], member["id"])).fetchone()["id"]
+                  brief["currency"], k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, member["id"])).fetchone()["id"]
         conn.execute("UPDATE briefs SET approval_request_id=%s WHERE id=%s", (request, brief_id))
     elif grant["condition_key"] in BUDGET_CAP and brief["owner_member_id"] != member["id"]:
         raise missing()

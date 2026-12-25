@@ -36,20 +36,18 @@ def _one(conn, query, *params):
 
 
 def _add_people(url):
-    with psycopg.connect(url, autocommit=True) as conn:
+    with psycopg.connect(url) as conn:
         rival_user, lena_user = uuid.uuid4(), uuid.uuid4()
         for user_id, name, key in ((rival_user, "Rhea Rival", "rival"), (lena_user, "Lena Lal", "lena")):
             conn.execute("INSERT INTO users(id,email,full_name,neon_auth_subject,status) VALUES (%s,%s,%s,%s,'active')",
                          (user_id, f"{key}@example.com", name, f"demo:{key}"))
-        rival = _one(conn, "INSERT INTO organizations(name,slug,created_by_user_id) VALUES ('Rival Foods','rival-foods',%s) "
-                           "RETURNING id", rival_user)
+        rival = _one(conn, "INSERT INTO organizations(name,slug,created_by_user_id,owner_user_id) VALUES ('Rival Foods','rival-foods',%s,%s) "
+                           "RETURNING id", rival_user, rival_user)
         member = _one(conn, "INSERT INTO org_members(org_id,user_id,status,joined_at) VALUES (%s,%s,'active',now()) "
                             "RETURNING id", rival, rival_user)
-        conn.execute("""INSERT INTO org_member_roles(org_id,member_id,role_id)
-                        SELECT %s,%s,id FROM org_roles WHERE system_key='owner'""", (rival, member))
         lena = _one(conn, """INSERT INTO org_members(org_id,user_id,status,joined_at,home_branch_id)
                              VALUES (%s,%s,'active',now(),%s) RETURNING id""", ORG, lena_user, sid("branch:mum"))
-        role = _one(conn, """INSERT INTO org_roles(org_id,name,scope_rule,rank) VALUES (%s,'Mumbai Chat Only','either',20)
+        role = _one(conn, """INSERT INTO org_roles(org_id,name,scope_rule) VALUES (%s,'Mumbai Chat Only','either')
                              RETURNING id""", ORG)
         conn.execute("""INSERT INTO org_role_permissions(role_id,permission_id,scope)
                         SELECT %s,id,'branch' FROM permissions WHERE key=ANY(%s)""", (role, list(LENA_KEYS)))
@@ -244,7 +242,7 @@ def test_old_grants_count_with_their_conditions_flags_and_caps(world):
     # Marketing's old deal grant is own_deals: only with the condition accepted and the member among the owners.
     riya = grant(world, "riya", k.ORG_DEALS_OVERVIEW_VIEW, branch=mumbai, owners=(sid("member:riya"),),
                  conditions=("own_deals",))
-    assert riya["via"] == "role" and riya["permission_key"] == "brand.deals.view"
+    assert riya["via"] == "role" and riya["permission_key"] == "org.deals.overview.view"
     assert grant(world, "riya", k.ORG_DEALS_OVERVIEW_VIEW, branch=mumbai, owners=(sid("member:riya"),)) is None
     # draft.edit counts brand.briefs.draft only for the member's own briefs (cap), publish for any brief in scope.
     assert grant(world, "riya", k.ORG_BRIEFS_DRAFT_EDIT, branch=mumbai) is None

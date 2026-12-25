@@ -21,7 +21,7 @@ DECIDE = {"brief_publish": k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, "event_publish"
 GENERAL = (k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, k.ORG_APPROVALS_EVENT_PUBLISH_DECIDE, k.ORG_APPROVALS_CONTRACT_SEND_DECIDE)
 APPROVAL = """
 SELECT a.id,a.org_id,a.branch_id,br.name AS branch,a.approval_type::text AS type,a.subject_type,a.subject_id,
-    a.requested_by_member_id,ru.full_name AS requested_by_name,a.amount,a.currency,a.reason,a.required_role_keys,
+    a.requested_by_member_id,ru.full_name AS requested_by_name,a.amount,a.currency,a.reason,a.required_permission,
     a.status::text AS status,a.decided_by_member_id,du.full_name AS decided_by_name,a.decided_at,a.decision_note,
     a.created_at,
     CASE a.subject_type

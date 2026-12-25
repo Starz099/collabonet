@@ -22,7 +22,14 @@ def require_demo():
 
 class SessionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    key: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9-]+$")
+    key: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9._-]+$")
+
+
+class WorkspaceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(min_length=1, max_length=60, pattern=r"^[a-z0-9._-]+$")
+    kind: Literal["brand", "agency", "creator"]
+    name: str = Field(min_length=2, max_length=120)
 
 
 class StepUpRequest(BaseModel):
@@ -45,8 +52,9 @@ def personas():
         out = []
         for user in users:
             info = account(conn, {"id": user["id"], "full_name": user["full_name"]})
-            workspaces = [{"id": w["id"], "name": w["name"], "side": w["side"], "role": w["role"],
-                           "role_key": w["role_key"], "branch": w.get("branch")} for w in info["workspaces"]]
+            workspaces = [{"id": w["id"], "name": w["name"], "side": w["side"], "kind": w.get("kind"),
+                           "owner": w.get("owner", False), "role": w["role"], "role_key": w["role_key"],
+                           "branch": w.get("branch")} for w in info["workspaces"]]
             if workspaces:
                 out.append({"key": user["key"], "full_name": user["full_name"], "email": user["email"],
                             "workspaces": workspaces})
@@ -64,6 +72,48 @@ def session(data: SessionRequest):
         raise HTTPException(404, "Unknown demo persona")
     token, expires = issue_demo_token(sub)
     return {"token": token, "expires_at": expires.isoformat(), "subject": sub}
+
+
+@router.post("/workspaces", status_code=201, dependencies=[Depends(require_demo)])
+def create_workspace(data: WorkspaceRequest):
+    """Demo-only workspace creation. Real onboarding needs a verified provider email (see account router)."""
+    from uuid import uuid4
+    with connection() as conn:
+        sub = DEMO_PREFIX + data.key
+        user = conn.execute("""
+            SELECT id, full_name, email FROM users WHERE neon_auth_subject=%s AND status='active' AND deleted_at IS NULL
+            """, (sub,)).fetchone()
+        if user is None:
+            user = conn.execute("""
+                INSERT INTO users(email, email_verified_at, full_name, status, signup_persona,
+                                  onboarding_completed_at, neon_auth_subject, mfa_required)
+                VALUES (%s, now(), %s, 'active', %s, now(), %s, false)
+                RETURNING id, full_name, email
+                """, (f"{data.key}@demo.example", data.key, data.kind, sub)).fetchone()
+        if data.kind == "creator":
+            existing = conn.execute("SELECT id FROM creators WHERE owner_user_id=%s", (user["id"],)).fetchone()
+            if existing:
+                raise HTTPException(409, "This persona already has a creator profile.")
+            workspace = conn.execute("""
+                INSERT INTO creators(owner_user_id, display_name, handle, is_discoverable)
+                VALUES (%s, %s, %s, false) RETURNING id
+                """, (user["id"], data.name, "creator-" + uuid4().hex)).fetchone()["id"]
+        else:
+            workspace = conn.execute("""
+                INSERT INTO organizations(name, slug, kind, created_by_user_id, owner_user_id)
+                VALUES (%s, %s, %s, %s, %s) RETURNING id
+                """, (data.name, f"{data.kind}-{uuid4().hex}", data.kind, user["id"], user["id"])).fetchone()["id"]
+            conn.execute("INSERT INTO org_settings(org_id) VALUES (%s)", (workspace,))
+            branch = conn.execute("INSERT INTO org_branches(org_id, name) VALUES (%s, 'Main') RETURNING id",
+                                   (workspace,)).fetchone()["id"]
+            member = conn.execute("""
+                INSERT INTO org_members(org_id, user_id, status, home_branch_id, joined_at)
+                VALUES (%s, %s, 'active', %s, now()) RETURNING id
+                """, (workspace, user["id"], branch)).fetchone()["id"]
+            conn.execute("INSERT INTO org_member_authority(org_id, member_id) VALUES (%s, %s)", (workspace, member))
+            # Zero roles: owner_user_id is the authority.
+        return {"workspace_id": str(workspace), "kind": data.kind,
+                "user": account(conn, {"id": user["id"], "full_name": user["full_name"]})}
 
 
 @router.post("/step-up", status_code=201, dependencies=[Depends(require_demo)])

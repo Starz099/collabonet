@@ -1,274 +1,383 @@
-// Permission rules from the design doc, sections 3, 4, 6 and 7.
-// The matrix below is a straight copy of section 4. `authorize` plays the part of the server check:
-// the store runs it before every action, and the UI only reflects the same answers.
-import { ROLE_LABEL } from "./data.js";
+// Permission checks for the web app. The server's effective permissions are the only source:
+// an unknown key, a missing grant, or a not-yet-loaded workspace denies by default.
+// Menus and buttons use can()/canAny(); the API checks every action again.
 
-// y = allowed, c = allowed with a condition, v = view only, n = not allowed
-const COLS = ["owner", "brand_manager", "branch_manager", "marketing", "finance", "viewer"];
-const row = (s) => Object.fromEntries(COLS.map((c, i) => [c, s[i]]));
-export const BRAND_MATRIX = {
-  manageTeam: row("yccnnn"),
-  setLimits: row("yycnnn"),
-  editPortfolio: row("yycnnn"),
-  discover: row("yyyynv"),
-  claimInvite: row("ccccnn"),
-  draftBrief: row("yyyynn"),
-  publishBrief: row("yyycnn"),
-  hostEvent: row("yyycnn"),
-  handleApplications: row("yyycnn"),
-  chat: row("yyycnv"),
-  draftContract: row("yyycnn"),
-  signContract: row("yccnnn"),
-  fund: row("ycnnyn"),
-  approveDeliverable: row("yyycnn"),
-  release: row("yyccyn"),
-  raiseDispute: row("yyccnn"),
-  resolveDispute: row("yycnnn"),
-  writeReview: row("yyycnn"),
-  viewPayments: row("yyccyv"),
-  exportData: row("ycnnnn"),
-  viewAudit: row("yycncv"),
+const ORG = {
+  dashboard: "org.dashboard.home.view",
+  discover: "org.discover.search.run",
+  mediakit: "org.discover.mediakit.view",
+  rates: "org.discover.mediakit.view_rates",
+  shortlists: "org.discover.shortlists.create",
+  exportDiscover: "org.discover.list.export",
+  outreachStatus: "org.outreach.status.view",
+  claim: "org.outreach.claim.take",
+  releaseClaim: "org.outreach.claim.release",
+  invite: "org.outreach.invite.send",
+  inviteWithdraw: "org.outreach.invite.withdraw",
+  handoff: "org.outreach.handoff.request",
+  reassign: "org.outreach.owner.reassign",
+  briefs: "org.briefs.list.view",
+  briefDraft: "org.briefs.draft.create",
+  briefEdit: "org.briefs.draft.edit",
+  briefPublish: "org.briefs.brief.publish",
+  briefRequest: "org.briefs.brief.request_publish",
+  briefClose: "org.briefs.brief.close",
+  applicants: "org.briefs.applicants.view",
+  accept: "org.briefs.applicants.accept",
+  reject: "org.briefs.applicants.reject",
+  events: "org.events.list.view",
+  eventDraft: "org.events.draft.create",
+  eventEdit: "org.events.draft.edit",
+  eventPublish: "org.events.event.publish",
+  eventCancel: "org.events.event.cancel",
+  walkins: "org.events.walkins.decide",
+  roster: "org.roster.list.view",
+  inbox: "org.inbox.threads.view",
+  read: "org.inbox.messages.read",
+  sendText: "org.inbox.messages.send_text",
+  sendLink: "org.inbox.messages.send_link",
+  sendDocument: "org.inbox.messages.send_document",
+  sendMedia: "org.inbox.messages.send_media",
+  sendVoice: "org.inbox.messages.send_voice",
+  pin: "org.inbox.messages.pin",
+  notes: "org.inbox.notes.write",
+  deals: "org.deals.list.view",
+  dealCreate: "org.deals.deal.create",
+  dealComplete: "org.deals.deal.complete",
+  terms: "org.contracts.terms.view",
+  contractDraft: "org.contracts.draft.create",
+  contractSend: "org.contracts.version.send",
+  contractAccept: "org.contracts.version.accept",
+  sign: "org.contracts.signature.sign",
+  deliverables: "org.deliverables.list.view",
+  reviewDeliverable: "org.deliverables.review.approve",
+  reviewChanges: "org.deliverables.review.request_changes",
+  payments: "org.payments.status.view",
+  paymentSummary: "org.payments.summary.view",
+  amounts: "org.payments.amounts.view",
+  fund: "org.payments.hold.place",
+  release: "org.payments.release.execute",
+  releaseSecond: "org.payments.release.second_approve",
+  refund: "org.payments.refund.request",
+  approvals: "org.approvals.queue.view",
+  approveBrief: "org.approvals.brief_publish.decide",
+  approveEvent: "org.approvals.event_publish.decide",
+  approveContract: "org.approvals.contract_send.decide",
+  approveRelease: "org.approvals.release.decide",
+  disputeRaise: "org.disputes.dispute.raise",
+  disputeRequest: "org.disputes.dispute.request",
+  disputeDetails: "org.disputes.details.view",
+  disputeEvidence: "org.disputes.evidence.upload",
+  disputeDecide: "org.disputes.outcome.decide",
+  reviewSubmit: "org.reviews.review.submit",
+  calendar: "org.calendar.entries.view",
+  calendarCreate: "org.calendar.entries.create",
+  calendarEdit: "org.calendar.entries.edit",
+  portfolio: "org.portfolio.draft.view",
+  portfolioEdit: "org.portfolio.basics.edit",
+  team: "org.team.members.view",
+  staffCreate: "org.team.staff.create",
+  assignRole: "org.team.members.assign_role",
+  offboard: "org.team.members.offboard",
+  roles: "org.team.roles.view",
+  roleCreate: "org.team.roles.create",
+  roleEdit: "org.team.roles.edit",
+  roleArchive: "org.team.roles.archive",
+  effective: "org.team.effective.view",
+  authorityFlags: "org.team.authority.set_flags",
+  authorityLimits: "org.team.authority.set_limits",
+  branches: "org.branches.list.view",
+  branchBudgets: "org.branches.budgets.set",
+  audit: "org.audit.activity.view",
+  auditMoney: "org.audit.money.view",
+  auditExport: "org.audit.log.export",
+  settings: "org.settings.general.view",
+  settingsEdit: "org.settings.general.edit",
+  talent: "org.talent.roster.view",
+  opportunities: "org.opportunities.briefs.view",
+  campaigns: "org.campaigns.list.view",
+  agencies: "org.agencies.directory.view",
+  agencyDecide: "org.agencies.requests.decide",
+  brands: "org.brands.directory.view",
+  pitches: "org.pitches.list.view",
 };
 
-export const brandCan = (person, action) => BRAND_MATRIX[action]?.[person.role] ?? "n";
-export const brandMay = (person, action) => ["y", "c"].includes(brandCan(person, action));
+const CREATOR = {
+  dashboard: "creator.dashboard.home.view",
+  briefs: "creator.findwork.briefs.view",
+  apply: "creator.findwork.briefs.apply",
+  withdrawApplication: "creator.findwork.applications.withdraw",
+  events: "creator.findwork.events.view",
+  joinEvent: "creator.findwork.events.join",
+  leaveEvent: "creator.findwork.events.leave",
+  invites: "creator.invites.list.view",
+  inviteDetails: "creator.invites.details.view",
+  inviteAccept: "creator.invites.invite.accept",
+  inviteDecline: "creator.invites.invite.decline",
+  applications: "creator.invites.applications.view",
+  inbox: "creator.inbox.threads.view",
+  read: "creator.inbox.messages.read",
+  sendText: "creator.inbox.messages.send_text",
+  sendLink: "creator.inbox.messages.send_link",
+  sendDocument: "creator.inbox.messages.send_document",
+  sendMedia: "creator.inbox.messages.send_media",
+  sendVoice: "creator.inbox.messages.send_voice",
+  pin: "creator.inbox.messages.pin",
+  deleteOwn: "creator.inbox.messages.delete_own",
+  search: "creator.inbox.search.use",
+  terms: "creator.contracts.terms.view",
+  amounts: "creator.contracts.amounts.view",
+  counter: "creator.contracts.version.propose",
+  acceptVersion: "creator.contracts.version.accept",
+  sign: "creator.contracts.signature.sign_delegated",
+  deliverables: "creator.deliverables.list.view",
+  upload: "creator.deliverables.draft.upload",
+  submit: "creator.deliverables.work.submit",
+  resubmit: "creator.deliverables.work.resubmit",
+  comments: "creator.deliverables.comments.reply",
+  money: "creator.money.status.view",
+  moneyAmounts: "creator.money.amounts.view",
+  earnings: "creator.money.earnings.view",
+  payout: "creator.money.payout.change",
+  disputeRaise: "creator.disputes.dispute.raise",
+  disputeDetails: "creator.disputes.details.view",
+  disputeEvidence: "creator.disputes.evidence.prepare",
+  disputeDecide: "creator.disputes.outcome.decide",
+  reviewSubmit: "creator.reviews.review.submit",
+  network: "creator.network.directory.view",
+  connections: "creator.network.connections.view",
+  collabDraft: "creator.network.requests.draft",
+  collabSend: "creator.network.requests.send",
+  collabDecide: "creator.network.requests.decide",
+  calendar: "creator.calendar.entries.view",
+  calendarCreate: "creator.calendar.entries.create",
+  calendarEdit: "creator.calendar.entries.edit",
+  profile: "creator.profile.mediakit.view",
+  profileBio: "creator.profile.mediakit.edit_bio",
+  profilePortfolio: "creator.profile.mediakit.edit_portfolio",
+  profilePlatforms: "creator.profile.mediakit.edit_platforms",
+  rates: "creator.profile.rates.edit",
+  rateSuggest: "creator.profile.rates.suggest",
+  rateFloor: "creator.profile.rate_floor.view",
+  activity: "creator.activity.own.view",
+  team: "creator.team.managers.manage",
+  agencyRequests: "creator.agency.requests.decide",
+};
 
-// ---- navigation (section 7) ----
+const MATRIX = {
+  manageTeam: [ORG.staffCreate, ORG.assignRole, ORG.offboard, ORG.roleCreate],
+  setLimits: [ORG.authorityLimits, ORG.branchBudgets],
+  editPortfolio: [ORG.portfolioEdit],
+  discover: [ORG.discover, ORG.mediakit, ORG.outreachStatus],
+  claimInvite: [ORG.claim, ORG.releaseClaim, ORG.invite, ORG.inviteWithdraw, ORG.handoff],
+  draftBrief: [ORG.briefDraft, ORG.briefEdit, ORG.eventDraft, ORG.eventEdit],
+  publishBrief: [ORG.briefPublish, ORG.briefClose, ORG.eventPublish, ORG.eventCancel],
+  hostEvent: [ORG.eventPublish, ORG.eventCancel],
+  handleApplications: [ORG.accept, ORG.reject, ORG.walkins],
+  chat: [ORG.inbox, ORG.read, ORG.sendText, ORG.pin, ORG.notes],
+  draftContract: [ORG.dealCreate, ORG.contractDraft, ORG.contractSend],
+  signContract: [ORG.sign],
+  fund: [ORG.fund],
+  approveDeliverable: [ORG.reviewDeliverable, ORG.reviewChanges, ORG.dealComplete],
+  release: [ORG.release, ORG.releaseSecond, ORG.approveRelease],
+  raiseDispute: [ORG.disputeRaise, ORG.disputeRequest],
+  resolveDispute: [ORG.disputeDecide],
+  writeReview: [ORG.reviewSubmit],
+  viewPayments: [ORG.payments, ORG.paymentSummary, ORG.amounts],
+  exportData: [ORG.exportDiscover, ORG.auditExport],
+  viewAudit: [ORG.audit, ORG.auditMoney],
+};
+
+const entries = (source) => {
+  const effective = source?.effective || source?.workspace?.effective || source?.person?.effective || [];
+  return Array.isArray(effective) ? effective : [];
+};
+export const grants = (source, key) => entries(source).filter((p) => p.key === key);
+export const can = (source, key) => grants(source, key).length > 0;
+export const canAny = (source, keys) => (keys || []).some((key) => can(source, key));
+export const grant = (source, key) => grants(source, key)[0] || null;
+export const brandCan = (person, action) => (canAny(person, MATRIX[action]) ? "y" : "n");
+export const brandMay = (person, action) => canAny(person, MATRIX[action]);
+
+// ---- navigation -----------------------------------------------------------
 export const BRAND_NAV = [
-  { to: "/brand/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true },
-  { to: "/brand/discover", label: "Discover Creators", icon: "Search", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
-  { to: "/brand/briefs", label: "Briefs", icon: "FileText", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
-  { to: "/brand/events", label: "Events", icon: "Ticket", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
-  { to: "/brand/roster", label: "Roster", icon: "Users", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
-  { to: "/brand/inbox", label: "Inbox", icon: "MessageSquare", roles: ["owner", "brand_manager", "branch_manager", "marketing", "viewer"] },
-  { to: "/brand/deals", label: "Deals", icon: "Handshake" },
-  { to: "/brand/calendar", label: "Calendar", icon: "Calendar" },
-  { to: "/brand/portfolio", label: "Company Portfolio", icon: "Building2" },
-  { to: "/brand/approvals", label: "Approvals", icon: "ShieldCheck", roles: ["owner", "brand_manager", "branch_manager", "finance"] },
-  { to: "/brand/team", label: "Team & Access", icon: "KeyRound", roles: ["owner", "brand_manager", "branch_manager"] },
+  { to: "/brand/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true, keys: [ORG.dashboard] },
+  { to: "/brand/discover", label: "Discover Creators", icon: "Search", keys: [ORG.discover] },
+  { to: "/brand/briefs", label: "Briefs", icon: "FileText", keys: [ORG.briefs] },
+  { to: "/brand/events", label: "Events", icon: "Ticket", keys: [ORG.events] },
+  { to: "/brand/roster", label: "Roster", icon: "Users", keys: [ORG.outreachStatus, ORG.roster] },
+  { to: "/brand/inbox", label: "Inbox", icon: "MessageSquare", keys: [ORG.inbox] },
+  { to: "/brand/deals", label: "Deals", icon: "Handshake", keys: [ORG.deals] },
+  { to: "/brand/calendar", label: "Calendar", icon: "Calendar", keys: [ORG.calendar] },
+  { to: "/brand/portfolio", label: "Company Portfolio", icon: "Building2", keys: [ORG.portfolio, ORG.portfolioEdit] },
+  { to: "/brand/approvals", label: "Approvals", icon: "ShieldCheck", keys: [ORG.approvals] },
+  { to: "/brand/team", label: "Team & Access", icon: "KeyRound", keys: [ORG.team, ORG.roles] },
 ];
 
 export const CREATOR_NAV = [
-  { to: "/creator/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true, min: 1 },
-  { to: "/creator/find-work", label: "Find Work", icon: "Search", min: 2 },
-  { to: "/creator/invites", label: "Invites & Applications", icon: "Mail", min: 1 },
-  { to: "/creator/network", label: "Network", icon: "Share2", min: 3 },
-  { to: "/creator/inbox", label: "Inbox", icon: "MessageSquare", min: 2 },
-  { to: "/creator/deals", label: "Deals", icon: "Handshake", min: 1 },
-  { to: "/creator/calendar", label: "Calendar", icon: "Calendar", min: 1 },
-  { to: "/creator/profile", label: "Profile", icon: "UserRound", min: 3 },
-  { to: "/creator/team", label: "Team & Manager", icon: "KeyRound", creatorOnly: true },
-  { to: "/creator/activity", label: "Activity", icon: "Activity", min: 1 },
+  { to: "/creator/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true, keys: [CREATOR.dashboard] },
+  { to: "/creator/find-work", label: "Find Work", icon: "Search", keys: [CREATOR.briefs] },
+  { to: "/creator/invites", label: "Invites & Applications", icon: "Mail", keys: [CREATOR.invites] },
+  { to: "/creator/network", label: "Network", icon: "Share2", keys: [CREATOR.network] },
+  { to: "/creator/inbox", label: "Inbox", icon: "MessageSquare", keys: [CREATOR.inbox] },
+  { to: "/creator/deals", label: "Deals", icon: "Handshake", keys: [CREATOR.terms, CREATOR.deliverables] },
+  { to: "/creator/calendar", label: "Calendar", icon: "Calendar", keys: [CREATOR.calendar] },
+  { to: "/creator/profile", label: "Profile", icon: "UserRound", keys: [CREATOR.profile] },
+  { to: "/creator/team", label: "Team & Manager", icon: "KeyRound", keys: [CREATOR.team], ownerOnly: true },
+  { to: "/creator/activity", label: "Activity", icon: "Activity", keys: [CREATOR.activity] },
 ];
 
-export const PRESET_RANK = { scheduler: 1, negotiator: 2, operator: 3 };
-export const PRESET_INFO = {
-  scheduler: { label: "Scheduler", sees: "Calendar, invites and applications (titles, dates), deliverable due dates", does: "Nothing binding. Suggests replies and adds calendar events." },
-  negotiator: { label: "Negotiator", sees: "Scheduler, plus briefs, chat, contract terms and amounts", does: "Chats, applies to briefs, proposes and counters contract versions. Cannot accept, sign or submit." },
-  operator: { label: "Operator", sees: "Negotiator, plus deliverables and payment status", does: "Responds to invites, joins events, submits deliverables, edits Media Kit content, prepares dispute evidence." },
+const BINDING = new Set(["respondInvite", "joinEvent", "apply", "counter", "sign", "submit"]);
+const CAP_KEYS = {
+  calendar: [CREATOR.calendar, CREATOR.calendarCreate, CREATOR.calendarEdit],
+  invitesView: [CREATOR.invites, CREATOR.applications, CREATOR.events],
+  briefs: [CREATOR.briefs], chat: [CREATOR.inbox, CREATOR.read, CREATOR.sendText],
+  contract: [CREATOR.terms, CREATOR.amounts], apply: [CREATOR.apply, CREATOR.withdrawApplication],
+  counter: [CREATOR.counter], respondInvite: [CREATOR.inviteAccept, CREATOR.inviteDecline],
+  joinEvent: [CREATOR.joinEvent], submit: [CREATOR.upload, CREATOR.submit, CREATOR.resubmit],
+  editKit: [CREATOR.profileBio, CREATOR.profilePortfolio, CREATOR.profilePlatforms],
+  payStatus: [CREATOR.money], payAmounts: [CREATOR.moneyAmounts], earnings: [CREATOR.earnings],
+  disputeDetails: [CREATOR.disputeDetails], sign: [CREATOR.sign], network: [CREATOR.network, CREATOR.collabDraft],
+  collabSend: [CREATOR.collabSend, CREATOR.collabDecide], review: [CREATOR.reviewSubmit],
+  dispute: [CREATOR.disputeRaise, CREATOR.disputeDecide], rates: [CREATOR.rates, CREATOR.rateFloor],
+  team: [CREATOR.team], payout: [CREATOR.payout], identity: ["creator.security.identity.change"],
+  security: ["creator.security.settings.change"],
 };
 
-// capability -> minimum preset rank. Creator-only capabilities are never granted to a manager.
-const CAP_MIN = { calendar: 1, invitesView: 1, briefs: 2, chat: 2, contract: 2, apply: 2, counter: 2, respondInvite: 3, joinEvent: 3, submit: 3, editKit: 3, payStatus: 3, network: 3 };
-const BINDING = new Set(["respondInvite", "joinEvent", "apply", "counter", "sign", "submit"]);
-const NEVER = new Set(["dispute", "review", "payout", "identity", "security", "team", "rates", "floor", "collabSend"]);
-
 export function managerEntry(state, session) {
-  if (!session.isManager) return null;
+  if (!session?.isManager) return null;
   return state.creatorSettings.managers.find((m) => m.key === session.key) || null;
 }
 
-// Returns "y", "ask" (waits for the creator), or "n".
+// "y", "ask" (waits for the creator), or "n". Manager scope is the server's effective permissions,
+// never a preset rank.
 export function creatorCan(state, session, cap) {
-  if (!session.isManager) return "y";
+  if (!session?.isManager) return canAny(session, CAP_KEYS[cap] || []) ? "y" : "n";
   const m = managerEntry(state, session);
   if (!m || m.status !== "active") return "n";
-  if (NEVER.has(cap)) return "n";
-  const rank = PRESET_RANK[m.preset];
-  if (cap === "payAmounts") return m.toggles.amounts ? "y" : "n";
-  if (cap === "earnings") return m.toggles.earnings ? "y" : "n";
-  if (cap === "disputeDetails") return m.toggles.disputes ? "y" : "n";
-  if (cap === "sign") return m.toggles.delegatedSigning ? (m.toggles.askFirst ? "ask" : "y") : "n";
-  if ((CAP_MIN[cap] || 99) > rank) return "n";
-  if (BINDING.has(cap) && m.toggles.askFirst) return "ask";
+  if (!canAny(session, CAP_KEYS[cap] || [])) return "n";
+  if (BINDING.has(cap) && m.toggles?.askFirst) return "ask";
   return "y";
 }
 
 export function navFor(state, session) {
+  if (!session) return [];
   if (session.persona === "brand") {
-    const role = session.person.role;
-    return BRAND_NAV.filter((n) => !n.roles || n.roles.includes(role)).map((n) => ({ ...n, state: "ok" }));
+    return BRAND_NAV.filter((n) => canAny(session, n.keys)).map((n) => ({ ...n, state: "ok" }));
   }
   if (!session.isManager) return CREATOR_NAV.map((n) => ({ ...n, state: "ok" }));
-  const m = managerEntry(state, session);
-  const rank = m && m.status === "active" ? PRESET_RANK[m.preset] : 0;
-  return CREATOR_NAV.filter((n) => !n.creatorOnly).map((n) => ({ ...n, state: rank >= n.min ? "ok" : "locked" }));
+  return CREATOR_NAV.filter((n) => !n.ownerOnly).map((n) => ({ ...n, state: canAny(session, n.keys) ? "ok" : "locked" }));
 }
 
-// ---- who can see which deal (B2: cross-branch leakage) ----
+// ---- resource-aware checks -------------------------------------------------
+const owns = (person, resource) => {
+  if (!resource) return false;
+  const owner = resource.ownerId || resource.contactId || resource.owner_member_id;
+  return owner === person.id || (resource.participants || []).includes(person.id);
+};
+function scopeAllows(source, key, resource) {
+  const list = grants(source, key);
+  if (!list.length) return false;
+  return list.some((g) => {
+    if (g.scope === "organization") return true;
+    if (g.scope === "branch") {
+      if (resource?.branchId) return resource.branchId === g.branch_id;
+      return !resource?.branch || resource.branch === source.person?.branch || resource.branch === source.branch;
+    }
+    if (g.scope === "own") return owns(source.person || source, resource);
+    return false;
+  });
+}
+
 export function canSeeDeal(session, deal) {
   if (session.persona === "creator") return deal.creatorId === session.creatorId;
-  const p = session.person;
-  if (["owner", "brand_manager", "finance", "viewer"].includes(p.role)) return true;
-  if (p.role === "branch_manager") return deal.branch === p.branch;
-  return deal.ownerId === p.id || deal.participants.includes(p.id);
+  return scopeAllows(session, ORG.deals, deal);
 }
-// Contract terms and amounts: Negotiator and above see them (section 3). Payment amounts need the toggle.
-export const canSeeTerms = (state, session) => creatorCan(state, session, "contract") === "y";
-export const canSeePayAmounts = (state, session) => creatorCan(state, session, "payAmounts") === "y";
+export const canSeeTerms = (state, session) => can(session, CREATOR.terms) || can(session, ORG.terms);
+export const canSeePayAmounts = (state, session) => can(session, CREATOR.moneyAmounts) || can(session, ORG.amounts);
 
-const ownsEngagement = (p, thread) => thread && (thread.contactId === p.id || thread.participants.some((x) => x.name === p.name));
-const inBranch = (p, branch) => p.scope !== "branch" || p.branch === branch;
-const ownDeal = (p, deal) => deal && (["owner", "brand_manager", "finance"].includes(p.role) || (p.role === "branch_manager" ? deal.branch === p.branch : deal.ownerId === p.id || deal.participants.includes(p.id)));
-
+const APPROVAL_KEYS = {
+  publish: [ORG.approveBrief, ORG.approveEvent], contract: [ORG.approveContract],
+  release: [ORG.approveRelease], handoff: [ORG.handoff], dispute: [ORG.disputeDecide],
+};
 export function canDecideApproval(state, session, ap) {
-  if (session.persona !== "brand") return false;
-  // The API computes this per request from the caller's grants, branch and role.
   if (typeof ap.canDecide === "boolean") return ap.canDecide;
-  const p = session.person;
-  if (ap.status !== "pending" || ap.requesterId === p.id) return false;
-  if (ap.type === "handoff") {
-    if (p.id === ap.ownerId) return true;
-    return ["owner", "brand_manager"].includes(p.role) || (p.role === "branch_manager" && p.branch === ap.branch);
-  }
-  if (ap.type === "release") return ["owner", "brand_manager", "finance"].includes(p.role) && (p.limits.release >= ap.amount);
-  if (ap.type === "dispute") return ["owner", "brand_manager"].includes(p.role) || (p.role === "branch_manager" && p.branch === ap.branch);
-  // contract, publish
-  if (p.role === "owner" || p.role === "brand_manager") return ap.amount <= p.limits.approval;
-  if (p.role === "branch_manager") return p.branch === ap.branch && ap.amount <= p.limits.approval;
-  return false;
+  if (session.persona !== "brand" || ap.status !== "pending" || ap.requesterId === session.person.id) return false;
+  return canAny(session, APPROVAL_KEYS[ap.type] || []);
 }
 
-// Returns { ok: true }, { ok: true, queue: true } (creator "ask me first"), or { ok: false, reason }.
+const deny = (reason) => ({ ok: false, reason });
+const allow = { ok: true };
+const need = (session, keys, reason) => (canAny(session, keys) ? null : deny(reason));
+const ACTION_KEYS = {
+  CLAIM: [ORG.claim], CLAIM_MANY: [ORG.claim], SEND_INVITES: [ORG.invite], INVITE_WITHDRAW: [ORG.inviteWithdraw],
+  RELEASE_CLAIM: [ORG.releaseClaim], FORCE_REASSIGN: [ORG.reassign], REQUEST_HANDOFF: [ORG.handoff],
+  BRIEF_SAVE: [ORG.briefDraft, ORG.briefEdit], EVENT_SAVE: [ORG.eventDraft, ORG.eventEdit],
+  BRIEF_PUBLISH: [ORG.briefPublish, ORG.briefRequest], EVENT_PUBLISH: [ORG.eventPublish],
+  BRIEF_CLOSE: [ORG.briefClose], EVENT_CANCEL: [ORG.eventCancel],
+  APPLICATION_DECIDE: [ORG.accept, ORG.reject], EVENT_DECIDE: [ORG.walkins],
+  MESSAGE: [ORG.sendText], PIN_MESSAGE: [ORG.pin], NOTE: [ORG.notes],
+  DEAL_CREATE: [ORG.dealCreate], CONTRACT_SEND: [ORG.contractSend], CONTRACT_ACCEPT: [ORG.contractAccept],
+  SIGN_BRAND: [ORG.sign], FUND: [ORG.fund], REVIEW_DELIVERABLE: [ORG.reviewDeliverable, ORG.reviewChanges],
+  RELEASE: [ORG.release, ORG.releaseSecond], DISPUTE_RAISE: [ORG.disputeRaise, ORG.disputeRequest],
+  DISPUTE_EVIDENCE: [ORG.disputeEvidence], DISPUTE_DECIDE: [ORG.disputeDecide],
+  DISPUTE_AI: [ORG.disputeDetails], DISPUTE_PANEL: [ORG.disputeDetails],
+  DEAL_COMPLETE: [ORG.dealComplete], REVIEW_SUBMIT: [ORG.reviewSubmit],
+  TEAM_ADD_MEMBER: [ORG.staffCreate], TEAM_SET_ROLE: [ORG.assignRole], TEAM_OFFBOARD: [ORG.offboard],
+  CUSTOM_ROLE_SAVE: [ORG.roleCreate], APPROVAL_DECIDE: [ORG.approvals],
+  TASK_ADD: [ORG.calendarCreate], TASK_DELETE: [ORG.calendarEdit],
+  AUDIT_NOTE: [], ACCESS_REQUEST: [],
+};
+
+const CREATOR_ACTIONS = {
+  INVITE_RESPOND: [CREATOR.inviteAccept, CREATOR.inviteDecline], EVENT_JOIN: [CREATOR.joinEvent],
+  EVENT_LEAVE: [CREATOR.leaveEvent], APPLY: [CREATOR.apply], APPLICATION_WITHDRAW: [CREATOR.withdrawApplication],
+  MESSAGE: [CREATOR.sendText], NOTE: [CREATOR.sendText], PIN_MESSAGE: [CREATOR.pin],
+  CONTRACT_COUNTER: [CREATOR.counter], CONTRACT_ACCEPT: [CREATOR.acceptVersion], SIGN_CREATOR: [CREATOR.sign],
+  SUBMIT_DELIVERABLE: [CREATOR.submit, CREATOR.resubmit], DELIVERABLE_START: [CREATOR.upload],
+  PROFILE_SAVE: [CREATOR.profileBio, CREATOR.profilePortfolio, CREATOR.profilePlatforms],
+  RATES_SAVE: [CREATOR.rates], DISPUTE_RAISE: [CREATOR.disputeRaise], DISPUTE_DECIDE: [CREATOR.disputeDecide],
+  DISPUTE_EVIDENCE: [CREATOR.disputeEvidence], REVIEW_SUBMIT: [CREATOR.reviewSubmit],
+  COLLAB_REQUEST: [CREATOR.collabSend], COLLAB_DECIDE: [CREATOR.collabDecide],
+  MANAGER_INVITE: [CREATOR.team], MANAGER_REVOKE: [CREATOR.team], MANAGER_SETTINGS: [CREATOR.team],
+  ROUTING: [CREATOR.team], PAYOUT_CHANGE: [CREATOR.payout],
+  TASK_ADD: [CREATOR.calendarCreate], TASK_DELETE: [CREATOR.calendarEdit],
+  ACCESS_REQUEST: [], CONFIRM_DECIDE: [], AUDIT_NOTE: [],
+};
+
+// Returns { ok }, { ok, queue } for creator Ask-me-first, or { ok:false, reason }.
 export function authorize(state, session, a) {
-  const deny = (reason) => ({ ok: false, reason });
-  if (session.persona === "creator") return authorizeCreator(state, session, a, deny);
-  const p = session.person;
-  if (p.role === "viewer" && a.type !== "AUDIT_NOTE") return deny("Viewers have read-only access.");
-  const need = (action, msg) => (brandMay(p, action) ? null : deny(msg || `Your role (${ROLE_LABEL[p.role]}) cannot do this.`));
+  if (!session) return deny("Sign in to continue.");
+  if (session.persona === "creator") {
+    const keys = CREATOR_ACTIONS[a.type];
+    if (keys === undefined) return deny("This action is not available.");
+    if (!keys.length) return allow;
+    if (!canAny(session, keys)) return deny("Your manager scope does not include this.");
+    const cap = a.type === "INVITE_RESPOND" ? "respondInvite" : a.type === "APPLY" ? "apply"
+      : a.type === "CONTRACT_COUNTER" ? "counter" : a.type === "SIGN_CREATOR" || a.type === "CONTRACT_ACCEPT" ? "sign"
+      : a.type === "SUBMIT_DELIVERABLE" ? "submit" : null;
+    if (cap && creatorCan(state, session, cap) === "ask") return { ok: true, queue: true };
+    return allow;
+  }
+  const keys = ACTION_KEYS[a.type];
+  if (keys === undefined) return deny("This action is not available.");
+  if (!keys.length) return allow;
+  if (a.type === "APPROVAL_DECIDE") {
+    const ap = state.approvals.find((x) => x.id === a.approvalId);
+    return ap && canDecideApproval(state, session, ap) ? allow : deny("This request is not yours to decide, or is above your limit.");
+  }
+  const missing = need(session, keys, "Your role does not include this action.");
+  if (missing) return missing;
+  if (a.type === "FORCE_REASSIGN") return can(session, ORG.reassign) ? allow : deny("Only someone with reassignment permission can do this.");
+  // Resource scope is also enforced by the server; this keeps the button honest.
   const deal = a.dealId ? state.deals.find((d) => d.id === a.dealId) : null;
   const thread = a.threadId ? state.threads.find((t) => t.id === a.threadId) : null;
-  const dealGate = () => (deal && !ownDeal(p, deal) ? deny("This deal belongs to another branch or owner.") : null);
-  switch (a.type) {
-    case "CLAIM":
-    case "SEND_INVITES":
-    case "INVITE_WITHDRAW":
-    case "FORCE_REASSIGN":
-      if (a.type === "FORCE_REASSIGN") return ["owner", "brand_manager"].includes(p.role) ? { ok: true } : deny("Only a Brand Manager or Owner reassigns a creator.");
-      return need("claimInvite", "Finance cannot contact creators.") || { ok: true };
-    case "BRIEF_SAVE":
-    case "EVENT_SAVE":
-      return need("draftBrief") || { ok: true };
-    case "BRIEF_PUBLISH":
-      return need("publishBrief") || { ok: true };
-    case "EVENT_PUBLISH":
-      return need("hostEvent") || { ok: true };
-    case "BRIEF_CLOSE":
-    case "EVENT_CANCEL":
-      return p.role === "marketing" ? deny("Branch Manager or above closes briefs and cancels events.") : need("publishBrief") || { ok: true };
-    case "APPLICATION_DECIDE":
-    case "EVENT_DECIDE": {
-      const r = need("handleApplications");
-      if (r) return r;
-      const src = a.type === "EVENT_DECIDE" ? state.events.find((e) => e.id === a.eventId) : state.briefs.find((b) => b.id === state.applications.find((x) => x.id === a.applicationId)?.briefId);
-      if (p.role === "marketing" && src && src.ownerId !== p.id && !(state.claims[a.creatorId]?.delegations || []).some((d) => d.personId === p.id && d.briefId === src.id)) return deny("Marketing handles applications on their own briefs only.");
-      if (p.role === "branch_manager" && src && src.branch !== p.branch) return deny("This belongs to another branch.");
-      return { ok: true };
-    }
-    case "MESSAGE":
-    case "PIN_MESSAGE":
-    case "NOTE": {
-      const r = need("chat");
-      if (r) return r;
-      if (thread && p.role === "marketing" && !ownsEngagement(p, thread)) return deny("You can chat only in engagements you own or were added to.");
-      if (thread && p.role === "branch_manager" && thread.branch !== p.branch) return deny("This thread belongs to another branch.");
-      return { ok: true };
-    }
-    case "DEAL_CREATE":
-    case "CONTRACT_SEND":
-    case "CONTRACT_ACCEPT": {
-      const r = need("draftContract");
-      if (r) return r;
-      if (a.type === "DEAL_CREATE" && thread) {
-        if (p.role === "marketing") {
-          // Watchers can read and chat but only the owner of the brief or event drafts its contract.
-          const src = thread.source.kind === "event" ? state.events.find((e) => e.id === thread.source.refId) : state.briefs.find((b) => b.id === thread.source.refId);
-          const owns = src ? src.ownerId === p.id : thread.contactId === p.id;
-          if (!owns) return deny("Only the owner of this " + thread.source.kind + " drafts its contract. Watchers can read and chat.");
-        }
-        if (p.role === "branch_manager" && thread.branch !== p.branch) return deny("This thread belongs to another branch.");
-        return { ok: true };
-      }
-      return dealGate() || { ok: true };
-    }
-    case "SIGN_BRAND":
-      return need("signContract", "Only an authorized signatory can sign for the brand.") || (p.flags.signatory ? dealGate() || { ok: true } : deny("You need the Authorized Signatory flag to sign."));
-    case "FUND":
-      return need("fund", "Only Finance or an authorized funder places a protected hold.") || (p.flags.funder ? { ok: true } : deny("You need the Funder flag."));
-    case "REVIEW_DELIVERABLE":
-      return need("approveDeliverable") || dealGate() || { ok: true };
-    case "RELEASE":
-      return need("release") || dealGate() || { ok: true };
-    case "DISPUTE_RAISE":
-      return need("raiseDispute") || dealGate() || { ok: true };
-    case "DISPUTE_EVIDENCE":
-      return dealGate() || { ok: true };
-    case "DISPUTE_DECIDE":
-      return need("resolveDispute", "Only a Brand Manager or Owner (Branch Manager within the branch limit) answers the AI outcome.") || dealGate() || { ok: true };
-    case "DISPUTE_AI":
-    case "DISPUTE_PANEL":
-      return dealGate() || { ok: true };
-    case "DEAL_COMPLETE":
-      return need("approveDeliverable") || dealGate() || { ok: true };
-    case "REVIEW_SUBMIT": {
-      const r = need("writeReview");
-      if (r) return r;
-      if (p.role === "marketing" && deal && deal.ownerId !== p.id) return deny("Only the deal owner writes the review.");
-      return dealGate() || { ok: true };
-    }
-    case "TEAM_ADD_MEMBER":
-    case "TEAM_SET_ROLE":
-    case "TEAM_OFFBOARD":
-      return need("manageTeam") || { ok: true };
-    case "CUSTOM_ROLE_SAVE":
-      return need("manageTeam") || (p.role === "branch_manager" ? deny("Only an Owner or Brand Manager creates custom roles.") : { ok: true });
-    case "APPROVAL_DECIDE": {
-      const ap = state.approvals.find((x) => x.id === a.approvalId);
-      return ap && canDecideApproval(state, session, ap) ? { ok: true } : deny("This request is not yours to decide, or is above your limit.");
-    }
-    case "REQUEST_HANDOFF":
-      return { ok: true };
-    default:
-      return { ok: true };
+  const resource = deal || thread;
+  if (resource) {
+    const key = keys[0];
+    if (!scopeAllows(session, key, resource)) return deny("This belongs to another branch or owner.");
   }
+  return allow;
 }
 
-function authorizeCreator(state, session, a, deny) {
-  const cap = (c, msg) => {
-    const r = creatorCan(state, session, c);
-    if (r === "n") return deny(msg || "Your manager scope does not include this.");
-    return r === "ask" ? { ok: true, queue: true } : { ok: true };
-  };
-  switch (a.type) {
-    case "INVITE_RESPOND": return state.invites.find((i) => i.id === a.inviteId)?.kind === "event" ? cap("joinEvent") : cap("respondInvite");
-    case "EVENT_JOIN": return cap("joinEvent");
-    case "APPLY":
-    case "APPLICATION_WITHDRAW": return cap("apply");
-    case "MESSAGE": return cap("chat");
-    case "NOTE": return cap("chat");
-    case "PIN_MESSAGE": return cap("chat");
-    case "CONTRACT_COUNTER": return cap("counter");
-    case "CONTRACT_ACCEPT": return cap("sign", "Accepting a version is for the creator, or a manager with delegated signing.");
-    case "SIGN_CREATOR": return cap("sign", "Signing is off for managers. The creator signs, or turns on delegated signing.");
-    case "SUBMIT_DELIVERABLE": return cap("submit");
-    case "PROFILE_SAVE": return cap("editKit");
-    case "RATES_SAVE": return cap("rates", "Rates and the private floor are creator-only. A manager can suggest.");
-    case "DISPUTE_RAISE": return cap("dispute", "Only the creator raises a dispute. A manager can prepare evidence.");
-    case "DISPUTE_DECIDE": return cap("dispute", "Only the creator accepts or rejects the AI outcome.");
-    case "DISPUTE_EVIDENCE": return cap("submit");
-    case "REVIEW_SUBMIT": return cap("review", "Only the creator submits the review.");
-    case "COLLAB_REQUEST": case "COLLAB_DECIDE": return cap("collabSend", "Only the creator sends or answers collaboration requests. A manager can draft.");
-    case "MANAGER_INVITE": case "MANAGER_REVOKE": case "MANAGER_SETTINGS": case "ROUTING": case "PAYOUT_CHANGE": return cap("team", "Only the creator does this.");
-    default: return { ok: true };
-  }
-}
+export { ORG, CREATOR };

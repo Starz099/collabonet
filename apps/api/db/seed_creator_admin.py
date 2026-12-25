@@ -26,12 +26,12 @@ def seed(conn, now) -> None:
 
     # An invited manager has no user until they accept and are verified. Only the token's hash is stored.
     conn.execute(
-        """INSERT INTO creator_managers(id,creator_id,invited_email,invite_token_hash,status,role_id,preset,agency_name,
+        """INSERT INTO creator_managers(id,creator_id,invited_email,invite_token_hash,status,role_id,
                                         invited_by_user_id,invite_expires_at)
-           SELECT %s,%s,'ops@talent.example',%s,'invited',id,'operator','Talent Desk',%s,now()+interval '7 days'
-             FROM creator_roles WHERE system_key='operator' AND creator_id IS NULL
+           VALUES (%s,%s,'ops@talent.example',%s,'invited',%s,%s,now()+interval '7 days')
            ON CONFLICT DO NOTHING""",
-        (invite, cara, hashlib.sha256(secrets.token_bytes(32)).digest(), cara_user),
+        (invite, cara, hashlib.sha256(secrets.token_bytes(32)).digest(),
+         sid("creator-role:cara:operator"), cara_user),
     )
     # The "Payment amounts" toggle is an allow override on top of the Negotiator preset.
     conn.execute(
@@ -53,7 +53,8 @@ def seed(conn, now) -> None:
              now - timedelta(days=2)),
             (sid("user:scheduler"), scheduler, "access.requested", "access_request", REQUEST,
              {"item": "Contract terms", "deal_id": str(sid("deal:summer"))}, now - timedelta(days=1)),
-            (cara_user, None, "manager.invited", "creator_manager", invite, {"preset": "operator"}, now)):
+            (cara_user, None, "manager.invited", "creator_manager", invite,
+             {"role_id": str(sid("creator-role:cara:operator")), "role": "Operator"}, now)):
         conn.execute(
             """INSERT INTO audit_log(occurred_at,actor_user_id,actor_capacity,on_behalf_of_party,on_behalf_of_creator_id,
                                      creator_manager_id,action,entity_type,entity_id,metadata)

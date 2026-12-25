@@ -95,6 +95,7 @@ export function Modal({ open, onClose, title, children, footer, wide }) {
       {open && (
         <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
           <motion.div
+            role="dialog" aria-modal="true"
             initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 8, opacity: 0 }} transition={{ duration: 0.18 }}
             className={cn("max-h-[90vh] w-full overflow-auto rounded-2xl border border-line bg-white shadow-xl", wide ? "max-w-2xl" : "max-w-md")}
             onMouseDown={(e) => e.stopPropagation()}

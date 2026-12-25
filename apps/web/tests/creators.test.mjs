@@ -5,14 +5,15 @@ import { discoveryPath, eligibleWorkspaces, httpLink } from "../src/features/cre
 
 const workspace = (id, side, role_key, ...permissions) => ({
   id, side, role_key, permissions: permissions.map(permission_key => ({ permission_key })),
+  effective: permissions.map(key => ({ key })),
 });
 
 test("signed-in discovery and profiles require their assigned live permission", () => {
   const account = {
     sides: ["brand", "creator"],
     workspaces: [
-      workspace("brand", "brand", "viewer", "brand.creators.discover"),
-      workspace("profile", "creator", "operator", "creator.mediakit.edit"),
+      workspace("brand", "brand", "viewer", "org.discover.search.run"),
+      workspace("profile", "creator", "operator", "creator.profile.mediakit.view"),
     ],
   };
   assert.equal(routeDecision(account, "brand", "discover"), "allowed");
@@ -23,13 +24,13 @@ test("signed-in discovery and profiles require their assigned live permission", 
 });
 
 test("workspace choices require a matching grant and prefer the profile owner for duplicate IDs", () => {
-  const manager = workspace("same", "creator", "operator", "creator.mediakit.edit");
-  const owner = workspace("same", "creator", "creator", "creator.mediakit.edit");
-  const scheduler = workspace("another", "creator", "scheduler", "creator.calendar.view");
-  const brand = workspace("brand", "brand", "marketing", "brand.creators.discover");
+  const manager = workspace("same", "creator", "operator", "creator.profile.mediakit.edit_bio");
+  const owner = workspace("same", "creator", "creator", "creator.profile.mediakit.edit_bio");
+  const scheduler = workspace("another", "creator", "scheduler", "creator.calendar.entries.view");
+  const brand = workspace("brand", "brand", "marketing", "org.discover.search.run");
   const account = { workspaces: [manager, scheduler, brand, owner] };
-  assert.deepEqual(eligibleWorkspaces(account, "creator", "creator.mediakit.edit"), [owner]);
-  assert.deepEqual(eligibleWorkspaces(account, "brand", "brand.creators.discover"), [brand]);
+  assert.deepEqual(eligibleWorkspaces(account, "creator", "creator.profile.mediakit.edit_bio"), [owner]);
+  assert.deepEqual(eligibleWorkspaces(account, "brand", "org.discover.search.run"), [brand]);
   assert.deepEqual(eligibleWorkspaces(null, "creator", "creator.mediakit.edit"), []);
 });
 

@@ -236,11 +236,11 @@ def release(deal_id: UUID, milestone_id: UUID, data: Release, ctx: Context):
     if row["requires_second_approval"]:
         request = conn.execute("""
             INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
-                amount,currency,reason,required_role_keys)
+                amount,currency,reason,required_permission)
             VALUES (%s,%s,'release_second_approval','payment_release',%s,%s,%s,%s,'Above the releaser''s limit',
-                    ARRAY['owner','brand_manager','finance']) RETURNING id
+                    %s) RETURNING id
             """, (deal["org_id"], deal["branch_id"], row["id"], grant["member_id"], milestone["amount"],
-                  deal["currency"])).fetchone()["id"]
+                  deal["currency"], k.ORG_APPROVALS_RELEASE_DECIDE)).fetchone()["id"]
         conn.execute("""UPDATE payment_releases SET status='pending_second_approval',second_approval_request_id=%s
                         WHERE id=%s""", (request, row["id"]))
         audit(conn, uid, "release.second_approval_requested", "payment_release", row["id"], org_id=deal["org_id"],

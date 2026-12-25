@@ -11,6 +11,8 @@ Four new creators and their Lumen Beverages deals, built through the real tables
 import hashlib
 from datetime import timedelta
 
+from modules.rbac import keys as k
+
 from .seed import insert, lookup, sid, update
 
 KEYS: tuple[str, ...] = ("tara", "rohan", "isha", "zoya")  # demo sign-in keys of the users this module creates
@@ -368,7 +370,8 @@ def seed_tara(conn, now):
            requested_by_user_id=sid("user:aman"), requested_at=requested, created_at=requested)
     insert(conn, "approval_requests", id=request, org_id=sid("org"), branch_id=sid("branch:del"), approval_type="other",
            subject_type="dispute", subject_id=dispute, requested_by_member_id=sid("member:aman"), amount=total,
-           currency="INR", reason=TARA_OPENING, required_role_keys=["owner", "brand_manager"], created_at=requested)
+           currency="INR", reason=TARA_OPENING, required_permission=k.ORG_DISPUTES_DISPUTE_RAISE,
+           created_at=requested)
     log(conn, requested, "aman", "dispute.requested", "dispute", dispute, deal)
     proof = sid("stepup:dispute:tara:confirm")
     insert(conn, "step_up_events", id=proof, user_id=sid("user:bela"), purpose="dispute_action", method="totp",
