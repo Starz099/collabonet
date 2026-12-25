@@ -51,7 +51,7 @@ export function PresetBanner({ onPick, onDismiss }) {
   return (
     <div className="mb-4 rounded-xl border border-line bg-white px-4 py-3">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="text-sm font-medium">Start from an industry</p><p className="text-xs text-muted">Presets add removable filter chips. Lumen Beverages usually starts with Food and beverage.</p></div>
+        <div><p className="text-sm font-medium">Start from an industry</p><p className="text-xs text-muted">Presets add removable filter chips you can adjust.</p></div>
         <button onClick={onDismiss} className="rounded-md p-1 text-faint hover:bg-soft" aria-label="Dismiss presets"><X size={14} /></button>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1.5">

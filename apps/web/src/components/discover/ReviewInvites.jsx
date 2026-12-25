@@ -59,7 +59,7 @@ export default function ReviewInvites({ creatorIds, campaign, onClose }) {
       footer={<><Button variant="secondary" onClick={cancel}>Cancel and release claims</Button><Button disabled={!target || !sendIds.length} onClick={send}>Send to {sendIds.length} free creator{sendIds.length === 1 ? "" : "s"}</Button></>}>
       <div className="space-y-4">
         <div className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent"><Timer size={13} className="shrink-0" />Free creators are claimed for you for 30 minutes. Cancel, or let the time run out, and the claims are released.</div>
-        <Field label="Invite to" hint="Each creator gets one invite from Lumen with you as the named contact. Chat opens only if they accept.">
+        <Field label="Invite to" hint="Each creator gets one invite from your brand with you as the named contact. Chat opens only if they accept.">
           <Select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Choose a brief or event</option>
             {briefs.length > 0 && <optgroup label="Open briefs">{briefs.map((b) => <option key={b.id} value={`brief:${b.id}`}>{b.title} ({b.branch})</option>)}</optgroup>}

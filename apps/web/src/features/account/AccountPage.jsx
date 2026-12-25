@@ -5,16 +5,51 @@ import {authClient,demoMode} from "../../auth.js";
 import {useAuth} from "./AuthContext.jsx";
 import {routeDecision,safeReturn} from "./access.js";
 import {api} from "../messaging/api.js";
-import {useApp} from "../../store.jsx";
-import {CREATOR_ME,MANAGER_PEOPLE,PEOPLE_LIST,ROLE_LABEL,creatorById} from "../../lib/data.js";
+import {demoPersona,fetchPersonas} from "./demo-session.js";
 
-const demoHome=key=>key==="creator"||key.startsWith("manager")?"/creator/dashboard":"/brand/dashboard";
+const homeOf=persona=>`/${persona.workspaces[0]?.side||"brand"}/dashboard`;
+
+// Seeded personas from GET /api/v1/demo/personas. Signing in asks the API for a token for that
+// persona; every page then loads the persona's seeded data from Postgres through the API.
+function DemoSignIn({next,hasNext}){
+  const auth=useAuth(), nav=useNavigate();
+  const [personas,setPersonas]=useState(null),[key,setKey]=useState(demoPersona()),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  useEffect(()=>{fetchPersonas().then(list=>{setPersonas(list);setKey(k=>k&&list.some(p=>p.key===k)?k:list[0]?.key||"");}).catch(e=>setError(e.message));},[]);
+  const groups={};
+  for(const p of personas||[]){const w=p.workspaces[0];const label=`${w.side==="brand"?"Brand":"Creator"} · ${w.side==="brand"?w.name:w.role_key==="creator"?"Creators":`Managing ${w.name}`}`;(groups[label]||=[]).push(p);}
+  const go=async()=>{
+    const persona=personas.find(p=>p.key===key);
+    if(!persona)return;
+    setBusy(true);setError("");
+    await auth.signInDemo(key);
+    setBusy(false);
+    nav(hasNext&&next!=="/workspace"&&next.startsWith(`/${persona.workspaces[0].side}`)?next:homeOf(persona),{replace:true});
+  };
+  return <section className="mx-auto max-w-3xl p-6 sm:p-10">
+    <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
+    <h1 className="mt-5 text-2xl font-semibold">Local demo workspaces</h1>
+    <p className="mt-2 text-sm text-muted">Sign in as a seeded persona. The API issues a short-lived demo token, and every page loads that persona's data from the database through the API with the same permission checks as a real account. Demo sign-in only works when the API runs with DEMO_AUTH=true.</p>
+    {error&&<p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-bad">{error}</p>}
+    {!personas&&!error&&<p className="mt-6 text-sm text-muted">Loading personas…</p>}
+    {personas&&<>
+      <label className="mt-6 block text-sm font-medium">Demo persona
+        <select className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3" value={key} onChange={e=>setKey(e.target.value)}>
+          {Object.entries(groups).map(([label,list])=><optgroup key={label} label={label}>
+            {list.map(p=>{const w=p.workspaces[0];return <option key={p.key} value={p.key}>{p.full_name} · {w.role}{w.branch?` (${w.branch})`:""}</option>;})}
+          </optgroup>)}
+        </select>
+      </label>
+      <button disabled={busy||!key} onClick={go} className="mt-4 rounded-lg bg-ink px-4 py-2.5 text-white disabled:opacity-50">{busy?"Signing in…":"Continue"}</button>
+    </>}
+    {auth.status==="ready"&&<p className="mt-3 text-sm text-muted">Signed in as {auth.account.full_name}. <button className="text-accent" onClick={()=>nav(homeOf({workspaces:auth.account.workspaces}))}>Open workspace</button> · <button className="text-accent" onClick={auth.signOut}>Sign out</button></p>}
+    {["denied","api_rejected","configuration","unavailable"].includes(auth.status)&&<p role="alert" className="mt-3 text-sm text-bad">{auth.error}</p>}
+  </section>;
+}
 
 export default function AccountPage({workspace=false}){
-  const auth=useAuth(), app=useApp(), nav=useNavigate(), [params]=useSearchParams();
+  const auth=useAuth(), nav=useNavigate(), [params]=useSearchParams();
   const next=safeReturn(params.get("next"));
   const [persona,setPersona]=useState("creator"),[name,setName]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
-  const [demoKey,setDemoKey]=useState(app.session?.key||"creator");
   useEffect(()=>{
     if(!demoMode&&auth.status==="ready"&&!workspace&&params.has("next"))nav(next,{replace:true});
   },[auth.status,workspace,next,params,nav]);
@@ -23,30 +58,7 @@ export default function AccountPage({workspace=false}){
     try{await api("/account/onboard","POST",{persona,name:name.trim()});await auth.refresh();}
     catch(e){setError(e.message);}finally{setBusy(false);}
   };
-  if(demoMode){
-    const continueAsDemo=()=>{
-      app.signIn(demoKey);
-      nav(params.has("next")&&next!=="/workspace"?next:demoHome(demoKey),{replace:true});
-    };
-    return <section className="mx-auto max-w-3xl p-6 sm:p-10">
-      <Link to="/" className="text-sm text-accent">← CollaboNet</Link>
-      <h1 className="mt-5 text-2xl font-semibold">Local demo workspaces</h1>
-      <p className="mt-2 text-sm text-muted">Authentication is bypassed only in the local Vite development server. Choose a seeded demo role to explore the UI; live messaging and protected API requests still require a real sign-in.</p>
-      <label className="mt-6 block text-sm font-medium">Demo account
-        <select className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3" value={demoKey} onChange={e=>setDemoKey(e.target.value)}>
-          <optgroup label="Company · Lumen Beverages">
-            {PEOPLE_LIST.map(person=><option key={person.key} value={person.key}>{person.name} · {ROLE_LABEL[person.role]}{person.branch?` (${person.branch})`:""}</option>)}
-          </optgroup>
-          <optgroup label={`Creator · ${creatorById(CREATOR_ME).name}`}>
-            <option value="creator">{creatorById(CREATOR_ME).name} · Creator</option>
-            {Object.values(MANAGER_PEOPLE).map(manager=><option key={manager.key} value={manager.key}>{manager.name} · Manager ({manager.preset})</option>)}
-          </optgroup>
-        </select>
-      </label>
-      <button onClick={continueAsDemo} className="mt-4 rounded-lg bg-ink px-4 py-2.5 text-white">Continue to demo workspace</button>
-      {app.session&&<p className="mt-3 text-sm text-muted">Current demo role: {app.actor.name} · {app.actor.roleLabel}</p>}
-    </section>;
-  }
+  if(demoMode)return <DemoSignIn next={next} hasNext={params.has("next")}/>;
   const a=auth.account;
   return <section className="mx-auto max-w-3xl p-6 sm:p-10">
     <Link to="/" className="text-sm text-accent">← CollaboNet</Link>

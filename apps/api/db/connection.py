@@ -6,6 +6,7 @@ from dotenv import load_dotenv
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 load_dotenv(REPO_ROOT / ".env")
+load_dotenv(REPO_ROOT / ".env.local", override=True)  # machine-specific overrides, gitignored
 
 
 def database_url() -> str:
@@ -17,10 +18,17 @@ def database_url() -> str:
 
 
 def endpoint(url: str) -> str:
-    """Neon compute endpoint of a url. Pooled and direct urls of one branch share it."""
+    """Database server of a url. Pooled and direct urls of one Neon branch share it.
+
+    Local servers are identified by host and port, so a local dev database container and the
+    throwaway test server can run side by side.
+    """
     from urllib.parse import urlparse
 
-    host = urlparse(url).hostname or "localhost"
+    parsed = urlparse(url)
+    host = parsed.hostname or "localhost"
+    if not host.endswith(".neon.tech"):
+        return f"{host}:{parsed.port or 5432}"
     first, _, rest = host.partition(".")
     return first.removesuffix("-pooler") + ("." + rest if rest else "")
 

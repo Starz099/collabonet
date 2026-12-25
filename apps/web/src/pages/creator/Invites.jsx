@@ -32,12 +32,12 @@ export default function Invites() {
             return (
               <div key={i.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 text-sm font-medium">{s?.title}<Chip>{i.kind === "event" ? "Event, invite-only" : "Brief"}</Chip><StatusChip status={i.status} /></p>
-                  <p className="mt-0.5 text-xs text-muted">Lumen Beverages, contact {i.fromName} ({i.branch}) · {s && i.kind === "event" ? `${fmtDate(s.date)}, ${s.venue}` : s ? `${inr(s.budget)} budget, due ${fmtDate(s.deadline)}` : ""} · reply by {fmtDate(i.expires)}</p>
+                  <p className="flex items-center gap-2 text-sm font-medium">{s?.title || i.title}<Chip>{i.kind === "event" ? "Event, invite-only" : "Brief"}</Chip><StatusChip status={i.status} /></p>
+                  <p className="mt-0.5 text-xs text-muted">{i.orgName}, contact {i.fromName}{s?.branch ? ` (${s.branch})` : ""}{s && i.kind === "event" && s.date ? ` · ${fmtDate(s.date)}${s.venue ? `, ${s.venue}` : ""}` : s?.budget ? ` · ${inr(s.budget)} budget, due ${fmtDate(s.deadline)}` : ""} · reply by {fmtDate(i.expires)}</p>
                   {i.message && <p className="mt-1 text-sm text-muted">"{i.message}"</p>}
                 </div>
                 {i.status === "invited" && <><Button size="sm" disabled={!r.ok} title={r.ok ? "" : r.reason} onClick={() => act("INVITE_RESPOND", { inviteId: i.id, accept: true, label: `Accept invite to ${s?.title}` })}>Accept</Button><Button size="sm" variant="secondary" disabled={!r.ok} onClick={() => setDecline(i)}>Decline</Button></>}
-                {i.status === "accepted" && thread && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${thread.id}`)}>Open chat</Button>}
+                {i.status === "accepted" && (i.threadId || thread) && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${i.threadId || thread.id}`)}>Open chat</Button>}
               </div>
             );
           })}
@@ -49,13 +49,13 @@ export default function Invites() {
             const r = authorize(state, session, { type: "APPLICATION_WITHDRAW" });
             return (
               <div key={a.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
-                <div className="min-w-0 flex-1"><p className="flex items-center gap-2 text-sm font-medium">{b?.title}<StatusChip status={a.status} /></p><p className="mt-0.5 line-clamp-1 text-xs text-muted">{a.pitch} · {inr(a.rate)}{a.by !== "creator" ? ` · sent by ${a.by}` : ""}</p></div>
+                <div className="min-w-0 flex-1"><p className="flex items-center gap-2 text-sm font-medium">{b?.title || a.briefTitle}<StatusChip status={a.status} /></p><p className="mt-0.5 line-clamp-1 text-xs text-muted">{a.orgName} · {a.pitch}{a.rate ? ` · ${inr(a.rate)}` : ""}{a.by !== "creator" ? ` · sent by ${a.by}` : ""}</p></div>
                 {a.status === "applied" && <Button size="sm" variant="secondary" disabled={!r.ok} onClick={() => act("APPLICATION_WITHDRAW", { applicationId: a.id })}>Withdraw</Button>}
-                {a.status === "accepted" && thread && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${thread.id}`)}>Open chat</Button>}
+                {a.status === "accepted" && (a.threadId || thread) && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${a.threadId || thread.id}`)}>Open chat</Button>}
               </div>
             );
           })}
-          {walkins.map(({ e, a }) => <div key={e.id} className="flex items-center gap-4 px-5 py-4"><div className="flex-1"><p className="text-sm font-medium">{e.title}</p><p className="text-xs text-muted">Walk-in · {fmtDate(e.date)}</p></div><StatusChip status={a.status} /></div>)}
+          {walkins.map(({ e, a }) => <div key={e.id} className="flex items-center gap-4 px-5 py-4"><div className="flex-1"><p className="text-sm font-medium">{e.title}</p><p className="text-xs text-muted">{e.orgName ? `${e.orgName} · ` : ""}Walk-in · {fmtDate(e.date)}</p></div><StatusChip status={a.status} /></div>)}
         </Card>
       ))}
       <Modal open={!!decline} onClose={() => setDecline(null)} title="Decline this invite?"

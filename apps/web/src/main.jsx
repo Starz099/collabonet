@@ -8,8 +8,8 @@ import { AppProvider } from "./store.jsx";
 
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>
-    <AppProvider>
-      <AuthProvider><App /></AuthProvider>
-    </AppProvider>
+    <AuthProvider>
+      <AppProvider><App /></AppProvider>
+    </AuthProvider>
   </BrowserRouter>,
 );

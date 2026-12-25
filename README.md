@@ -24,7 +24,28 @@ npm run dev:web        # http://localhost:5173
 ```
 
 Fill `DATABASE_URL` in `.env` with your Neon **pooled** connection string first.
-For local feature work, set `VITE_DEMO_MODE=true` in `.env` (or `.env.local`) to open a demo workspace without Neon sign-in. Choose a company or creator role on `/start`; the dashboard is at `/brand/dashboard` or `/creator/dashboard`, and role switching is available in the workspace sidebar. This bypass is enabled only by the Vite development server. Live messaging and protected API routes still require real authentication.
+
+### Local demo with seeded personas
+
+Demo mode signs you in as one of the personas from `python -m db.seed` (brand team members of Lumen Beverages,
+creators and creator managers). Every page then loads that persona's data from Postgres through the API, with the
+same permission checks as a real account. Put the local settings in `.env.local` (gitignored, read after `.env`):
+
+```bash
+DATABASE_URL=postgresql://postgres:<password>@localhost:5433/collabonet   # local Postgres container
+DATABASE_URL_DIRECT=postgresql://postgres:<password>@localhost:5433/collabonet
+DEMO_AUTH=true                       # API: sign tokens for seeded demo personas (ignored when APP_ENV=production)
+DEMO_AUTH_SECRET=<32+ random characters>
+VITE_DEMO_MODE=true                  # web: show the persona picker on /start (Vite dev server only)
+```
+
+Then `python -m db.migrate up` and `python -m db.seed` (from `apps/api`), start the API and the web app, and open
+`/start`. The seed covers every company role (Olivia Owner, Bela Brandmanager, Meera Iyer as Branch Manager, Riya and
+Aman in Marketing, Fiona Finance, Sana Khan as Viewer), creators with deals at every stage (Cara, Farhan, Isha, Zoya,
+Tara, Rohan and others), Cara's three managers (Max, Tanvi, Pranav), a dispute waiting for evidence, completed deals
+with reviews, a custom role, a pending team invite and an offboarded member's creator in the reassignment queue.
+The write flows in `apps/web/tests/demo_flows_browser.py` change this data; to start again, recreate the database and
+run the migrate and seed commands again.
 
 ## API endpoints
 

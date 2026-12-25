@@ -51,7 +51,7 @@ export default function Network() {
         </Card>
       ))}
       {tab === "collabs" && (c.collabs.length === 0 ? <Empty title="No collaborations yet" text="Accepted requests become collaborations with their own chat." /> : (
-        <Card className="divide-y divide-line">{c.collabs.map((x) => <div key={x.id} className="flex items-center gap-3 px-5 py-3.5 text-sm"><div className="flex-1"><p className="font-medium">With {creatorById(x.withId).name}</p><p className="text-muted">{x.title}</p></div><Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/T-cc-${x.withId}`)}>Open chat</Button></div>)}</Card>
+        <Card className="divide-y divide-line">{c.collabs.map((x) => <div key={x.id} className="flex items-center gap-3 px-5 py-3.5 text-sm"><div className="flex-1"><p className="font-medium">With {creatorById(x.withId).name}</p><p className="text-muted">{x.title}</p></div>{x.threadId && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${x.threadId}`)}>Open chat</Button>}</div>)}</Card>
       ))}
       <Modal open={!!to} onClose={() => setTo(null)} title={`Collaborate with ${to?.name}`} footer={<><Button variant="secondary" onClick={() => setTo(null)}>Cancel</Button><Button disabled={!text.trim()} onClick={() => { if (act("COLLAB_REQUEST", { fromId: me, toId: to.id, text })) setTo(null); }}>Send request</Button></>}>
         <Field label="What would you like to do together?"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field>

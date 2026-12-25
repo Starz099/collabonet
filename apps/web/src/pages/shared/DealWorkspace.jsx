@@ -9,10 +9,13 @@ import { exportDealPack } from "../../lib/export.js";
 import { Biometric, Button, Card, CardHead, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Tabs, Textarea } from "../../components/ui.jsx";
 import { DealChip, Pipeline, StatusChip } from "../../components/bits.jsx";
 import { TermsForm } from "../../components/TermsForm.jsx";
+import { demoMode } from "../../auth.js";
 import { cn } from "../../lib/cn.js";
 
 const DELIV_TONE = { not_started: "muted", in_progress: "info", submitted: "warn", under_review: "warn", changes_requested: "bad", approved: "ok", rejected: "bad", disputed: "bad" };
 const FUND_TONE = { unfunded: "muted", held: "info", partially_released: "info", released: "ok", frozen: "bad", refunded: "muted", split: "accent" };
+const DISPUTE_LABEL = { pending: "Waiting for confirmation", evidence: "Evidence window open", recommended: "AI recommendation", panel: "With the review panel", resolved: "Resolved" };
+const DISPUTE_GROUND = { deadline_missed: "Deadline missed", revision_rounds_exhausted: "Revision rounds used up", unresponsive: "Unresponsive" };
 
 function diffVersions(prev, cur) {
   if (!prev) return [];
@@ -66,11 +69,13 @@ export default function DealWorkspace() {
   const seeAmounts = isBrand ? true : creatorCan(state, session, "payAmounts") === "y";
   const money = (n) => (seeAmounts && seeTerms ? inr(n) : "Hidden");
   const seeChat = isBrand ? true : creatorCan(state, session, "chat") === "y";
-  const request = (item) => act("ACCESS_REQUEST", { item });
+  const request = (item) => act("ACCESS_REQUEST", { item, dealId: deal.id });
   const elig = disputeEligibility(deal);
-  const canRaise = elig.ok && okTo("DISPUTE_RAISE");
-  const done = ["completed", "closed"].includes(deal.status);
   const dispute = deal.dispute;
+  // Only one dispute per deal is open at a time; a pending request already counts.
+  const openDispute = !!dispute && dispute.apiStatus !== "resolved";
+  const canRaise = elig.ok && !openDispute && okTo("DISPUTE_RAISE");
+  const done = ["completed", "closed"].includes(deal.status);
 
   const tabs = [
     { key: "overview", label: "Overview" },
@@ -99,7 +104,8 @@ export default function DealWorkspace() {
             <p className="mt-0.5 text-sm font-medium">{na.text}</p>
           </div>
           {canRaise && <Button className="mt-4" variant="danger" size="sm" onClick={() => setConfirmDispute(true)}><ShieldAlert size={14} />Raise dispute</Button>}
-          {deal.status === "active" && !elig.ok && <p className="mt-3 text-xs text-faint">{elig.reason}</p>}
+          {deal.status === "active" && openDispute && <p className="mt-3 text-xs text-faint">A dispute is waiting for confirmation. See the Dispute tab.</p>}
+          {deal.status === "active" && !elig.ok && !openDispute && <p className="mt-3 text-xs text-faint">{elig.reason}</p>}
           {deal.status === "active" && isBrand && allDeliverablesDone(deal) && allReleased(deal) && okTo("DEAL_COMPLETE") && <Button className="mt-4" onClick={() => act("DEAL_COMPLETE", { dealId: deal.id })}><Check size={14} />Mark complete</Button>}
         </Card>
         <Card>
@@ -108,7 +114,7 @@ export default function DealWorkspace() {
         </Card>
       </div>
       <Card className="divide-y divide-line px-5 py-2">
-        <Row label="Brand">Lumen Beverages, {deal.branch}</Row>
+        <Row label="Brand">{deal.orgName}, {deal.branch}</Row>
         <Row label="Brand contact">{deal.ownerName}</Row>
         <Row label="Creator">{cr.name}</Row>
         <Row label="Value">{money(dealTotal(deal))}</Row>
@@ -261,19 +267,27 @@ export default function DealWorkspace() {
   const disputeTab = dispute && (() => {
     const ai = dispute.ai;
     const myDecision = dispute.decisions[side];
+    const open = dispute.apiStatus === "evidence_open";
+    const decider = isBrand && ["owner", "brand_manager"].includes(session.person.role);
     return (
       <div className="space-y-6">
         <Card className="p-5">
-          <div className="flex items-start justify-between gap-3"><div><p className="font-medium">Dispute raised by the {dispute.side}</p><p className="mt-1 text-sm text-muted">{dispute.reason}</p></div><Chip tone={dispute.status === "resolved" ? "ok" : "bad"}>{dispute.status.replace("_", " ")}</Chip></div>
-          <p className="mt-3 text-xs text-muted">Funds are frozen: {money(heldAmount(deal) || ai?.amount || 0)} held.</p>
+          <div className="flex items-start justify-between gap-3"><div><p className="font-medium">Dispute {dispute.status === "pending" ? "requested" : "raised"} by the {dispute.side}{DISPUTE_GROUND[dispute.kind] ? ` · ${DISPUTE_GROUND[dispute.kind]}` : ""}</p><p className="mt-1 text-sm text-muted">{dispute.hidden ? "Dispute details are hidden for your scope. The creator can turn them on in Team & Manager." : dispute.reason}</p></div><Chip tone={dispute.status === "resolved" ? "ok" : dispute.status === "pending" ? "warn" : "bad"}>{dispute.apiStatus === "ai_review" ? "AI review" : DISPUTE_LABEL[dispute.status] || dispute.status}</Chip></div>
+          {dispute.status === "pending"
+            ? <p className="mt-3 text-xs text-muted">{isBrand ? `Requested by ${dispute.requestedBy || "a colleague"}. An Owner or Brand Manager confirms it in Approvals before the funds freeze.` : "The brand asked for this dispute. It opens, and the funds freeze, once an Owner or Brand Manager at the brand confirms it."}{decider && <> <Link className="draw" to="/brand/approvals">Open Approvals</Link></>}</p>
+            : dispute.status !== "resolved" && <p className="mt-3 text-xs text-muted">Funds are frozen: {money(dispute.amount ?? heldAmount(deal))} held.{open && dispute.closesAt ? ` The evidence window closes ${fmtDate(dispute.closesAt)}.` : ""}</p>}
           <div className="mt-4"><Button size="sm" variant="secondary" onClick={() => exportDealPack(state, deal)}><Download size={14} />Export contract, chat and timeline (PDF)</Button></div>
         </Card>
-        {["evidence"].includes(dispute.status) && (
+        {dispute.status === "evidence" && (
           <Card className="p-5">
             <p className="mb-3 font-medium">Evidence and statements</p>
-            {["brand", "creator"].map((s) => <div key={s} className="mb-3"><p className="text-xs font-medium text-muted">{s === "brand" ? "Brand" : "Creator"}</p>{dispute.evidence[s].length ? dispute.evidence[s].map((e) => <p key={e.id} className="text-sm">{e.text} <span className="text-xs text-faint">· {e.by}</span></p>) : <p className="text-sm text-faint">Nothing yet.</p>}</div>)}
-            <div className="flex gap-2"><Input value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Add a statement or evidence note" /><Button variant="secondary" disabled={!evidence.trim() || !okTo("DISPUTE_EVIDENCE")} onClick={() => { if (act("DISPUTE_EVIDENCE", { dealId: deal.id, side, text: evidence })) setEvidence(""); }}>Add</Button></div>
-            <Button className="mt-4" onClick={() => act("DISPUTE_AI", { dealId: deal.id })}>Close evidence window and run the AI mediator</Button>
+            {dispute.hidden ? <p className="mb-3 text-sm text-faint">Statements are hidden for your scope.</p> : ["brand", "creator"].map((s) => <div key={s} className="mb-3"><p className="text-xs font-medium text-muted">{s === "brand" ? "Brand" : "Creator"}</p>{dispute.evidence[s].length ? dispute.evidence[s].map((e) => <p key={e.id} className="text-sm">{e.text} <span className="text-xs text-faint">· {e.by}</span></p>) : <p className="text-sm text-faint">Nothing yet.</p>}</div>)}
+            {open ? (
+              <>
+                <div className="flex gap-2"><Input value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Add a statement or evidence note" /><Button variant="secondary" disabled={!evidence.trim() || !okTo("DISPUTE_EVIDENCE")} onClick={async () => { if (await act("DISPUTE_EVIDENCE", { dealId: deal.id, side, text: evidence })) setEvidence(""); }}>Add</Button></div>
+                <Button className="mt-4" disabled={!okTo("DISPUTE_AI")} title={okTo("DISPUTE_AI") ? "" : A("DISPUTE_AI").reason} onClick={() => act("DISPUTE_AI", { dealId: deal.id })}>Close evidence window and run the AI mediator</Button>
+              </>
+            ) : <p className="text-sm text-muted">The evidence window is closed. The AI mediator is reviewing the case.</p>}
           </Card>
         )}
         {ai && (
@@ -281,7 +295,7 @@ export default function DealWorkspace() {
             <p className="font-medium">AI mediator</p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">{[["Creator compliance", ai.scores.creator], ["Brand compliance", ai.scores.brand]].map(([l, sc]) => <div key={l}><div className="flex justify-between text-sm"><span>{l}</span><b>{sc}</b></div><div className="mt-1 h-1.5 rounded-full bg-soft"><div className="h-full rounded-full bg-accent" style={{ width: `${sc}%` }} /></div></div>)}</div>
             <p className="mt-4 text-sm">{ai.summary}</p>
-            <p className="mt-1 text-sm text-muted">Recommended: {ai.creatorPct}% to the creator ({inr(Math.round(ai.amount * ai.creatorPct / 100))}), {100 - ai.creatorPct}% back to the brand. Confidence {ai.confidence}.</p>
+            <p className="mt-1 text-sm text-muted">Recommended: {ai.creatorPct}% to the creator ({money(Math.round(ai.amount * ai.creatorPct / 100))}), {100 - ai.creatorPct}% back to the brand. Confidence {ai.confidence}.</p>
             {dispute.status === "recommended" && (
               <div className="mt-4 space-y-2">
                 <p className="text-xs text-muted">Brand: {dispute.decisions.brand === null ? "waiting" : dispute.decisions.brand ? "accepted" : "rejected"} · Creator: {dispute.decisions.creator === null ? "waiting" : dispute.decisions.creator ? "accepted" : "rejected"}</p>
@@ -293,25 +307,36 @@ export default function DealWorkspace() {
             )}
           </Card>
         )}
-        {dispute.status === "panel" && <Card className="p-5"><p className="font-medium">With the human review panel</p><p className="mt-1 text-sm text-muted">Confidence was low, the amount is high, or a side rejected the recommendation. The panel decision is final for both sides.</p><Button className="mt-4" variant="secondary" onClick={() => act("DISPUTE_PANEL", { dealId: deal.id })}>Simulate the panel decision (staff)</Button></Card>}
-        {dispute.status === "resolved" && <Card className="p-5"><p className="font-medium">Resolved</p><p className="mt-1 text-sm text-muted">{inr(dispute.outcome.toCreator)} to the creator, {inr(dispute.outcome.toBrand)} back to the brand. Both sides can now leave feedback.</p></Card>}
+        {dispute.status === "panel" && <Card className="p-5"><p className="font-medium">With the human review panel</p><p className="mt-1 text-sm text-muted">Confidence was low, the amount is high, or a side rejected the recommendation. The panel decision is final for both sides.</p>{demoMode && <Button className="mt-4" variant="secondary" disabled={!okTo("DISPUTE_PANEL")} onClick={() => act("DISPUTE_PANEL", { dealId: deal.id })}>Simulate the panel decision (staff)</Button>}</Card>}
+        {dispute.status === "resolved" && <Card className="p-5"><p className="font-medium">Resolved</p><p className="mt-1 text-sm text-muted">{dispute.outcome ? `${money(dispute.outcome.toCreator)} to the creator, ${money(dispute.outcome.toBrand)} back to the brand.` : "The outcome was applied."} Both sides can now leave feedback.</p></Card>}
       </div>
     );
   })();
 
-  const mine = deal.reviews[side];
-  const other = deal.reviews[side === "brand" ? "creator" : "brand"];
+  // The other side's review stays { hidden: true } until both are in or the window closes.
+  const R = deal.reviews;
+  const otherSide = side === "brand" ? "creator" : "brand";
+  const shown = (s) => !!R[s] && !R[s].hidden;
+  const revealed = R.revealed || (shown("brand") && shown("creator"));
+  const mine = R[side];
+  const reviewCard = (s) => (
+    <Card key={s} className="p-5">
+      <p className="text-xs text-muted">{s === "brand" ? "Brand review" : "Creator review"}{shown(s) ? ` · ${R[s].by}` : ""}</p>
+      {shown(s) ? <><p className="mt-1 font-medium">{"★".repeat(R[s].rating)}</p><p className="mt-2 text-sm">{R[s].text}</p></> : <p className="mt-2 text-sm text-muted">Not submitted before the review window closed.</p>}
+    </Card>
+  );
   const reviews = !done ? <Empty title="Reviews unlock when the deal ends" /> : (
     <div className="space-y-6">
-      {deal.reviews.brand && deal.reviews.creator ? (
-        <div className="grid gap-4 sm:grid-cols-2">{["brand", "creator"].map((s) => <Card key={s} className="p-5"><p className="text-xs text-muted">{s === "brand" ? "Brand review" : "Creator review"} · {deal.reviews[s].by}</p><p className="mt-1 font-medium">{"★".repeat(deal.reviews[s].rating)}</p><p className="mt-2 text-sm">{deal.reviews[s].text}</p></Card>)}</div>
-      ) : mine ? <Card className="p-5"><p className="font-medium">Your review is saved</p><p className="mt-1 text-sm text-muted">It is revealed together with the {side === "brand" ? "creator's" : "brand's"} review. {other ? "" : "Waiting for the other side."}</p></Card> : (
+      {revealed ? (
+        <div className="grid gap-4 sm:grid-cols-2">{["brand", "creator"].map((s) => reviewCard(s))}</div>
+      ) : mine ? <Card className="p-5"><p className="font-medium">Your review is saved</p><p className="mt-1 text-sm text-muted">It is revealed together with the {otherSide === "creator" ? "creator's" : "brand's"} review{R.closesAt ? `, or when the review window closes on ${fmtDate(R.closesAt)}` : ""}. Waiting for the other side.</p></Card> : (
         <Card className="p-5">
           <p className="font-medium">{isBrand ? "Review the creator" : "Review the brand"}</p>
+          {R[otherSide]?.hidden && <p className="mt-1 text-xs text-muted">The {otherSide} has already submitted a review. Both are revealed when you submit yours.</p>}
           {isBrand && <p className="mt-1 text-xs text-muted">Reviews belong to the brand and branch. Employee names are never public.</p>}
           <div className="mt-3 flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button key={n} onClick={() => setRating(n)} className={cn("text-xl", n <= rating ? "text-ink" : "text-line")}>★</button>)}</div>
           <Textarea className="mt-3" value={text} onChange={(e) => setText(e.target.value)} placeholder="How was working together?" />
-          <Button className="mt-3" disabled={!text.trim() || !okTo("REVIEW_SUBMIT")} title={okTo("REVIEW_SUBMIT") ? "" : A("REVIEW_SUBMIT").reason} onClick={() => { if (act("REVIEW_SUBMIT", { dealId: deal.id, side, rating, text })) setText(""); }}>Submit review</Button>
+          <Button className="mt-3" disabled={!text.trim() || !okTo("REVIEW_SUBMIT")} title={okTo("REVIEW_SUBMIT") ? "" : A("REVIEW_SUBMIT").reason} onClick={async () => { if (await act("REVIEW_SUBMIT", { dealId: deal.id, side, rating, text })) setText(""); }}>Submit review</Button>
           {!okTo("REVIEW_SUBMIT") && <p className="mt-2 text-xs text-muted">{A("REVIEW_SUBMIT").reason}</p>}
         </Card>
       )}
@@ -320,7 +345,7 @@ export default function DealWorkspace() {
 
   const people = (
     <div className="grid gap-6 md:grid-cols-2">
-      <Card><CardHead title="Brand side" /><div className="px-5 py-2"><Row label="Organization">Lumen Beverages, {deal.branch}</Row><Row label="Deal owner">{deal.ownerName}</Row><Row label="Named backup">{deal.backupName}</Row><Row label="Signatories">{c.signatures.brand.length ? c.signatures.brand.map((s) => s.by).join(", ") : "Not signed yet"}</Row></div></Card>
+      <Card><CardHead title="Brand side" /><div className="px-5 py-2"><Row label="Organization">{deal.orgName}, {deal.branch}</Row><Row label="Deal owner">{deal.ownerName}</Row><Row label="Named backup">{deal.backupName}</Row><Row label="Signatories">{c.signatures.brand.length ? c.signatures.brand.map((s) => s.by).join(", ") : "Not signed yet"}</Row></div></Card>
       <Card><CardHead title="Creator side" /><div className="px-5 py-2"><Row label="Creator">{cr.name}</Row><Row label="Payee (read-only)">{v.payee}</Row>
         {state.creatorSettings.managers.filter((m) => m.status === "active").map((m) => <Row key={m.key} label="Manager">{m.name} <Chip tone="accent">Authorized by creator</Chip>{!isBrand && <span className="block text-xs font-normal text-muted">{PRESET_INFO[m.preset].label}{m.toggles.delegatedSigning ? `, delegated signing to ${inr(m.toggles.signCap)}` : ""}{m.toggles.askFirst ? ", ask first" : ""}</span>}</Row>)}</div></Card>
     </div>
@@ -331,7 +356,7 @@ export default function DealWorkspace() {
     <>
       <PageHeader
         back={<Link to={`${base}/deals`} className="mb-2 inline-flex items-center gap-1 text-xs text-muted hover:text-ink"><ArrowLeft size={12} />Deals</Link>}
-        title={deal.title} sub={`${deal.id} · ${isBrand ? cr.name : "Lumen Beverages"} · ${deal.branch}`} actions={<DealChip status={deal.status} />} />
+        title={deal.title} sub={`${deal.number || deal.id} · ${isBrand ? cr.name : deal.orgName} · ${deal.branch}`} actions={<DealChip status={deal.status} />} />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       {body}
 
@@ -345,7 +370,7 @@ export default function DealWorkspace() {
       <Modal open={modal?.kind === "changes"} onClose={() => setModal(null)} title={`Request changes: ${modal?.d?.title}`} footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button onClick={() => submitText("REVIEW_DELIVERABLE", { deliverableId: modal.d.id, decision: "changes", comment: text })}>Send</Button></>}>
         <Field label="What should change?" hint={`Round ${modal?.d?.revisionsUsed + 1} of ${v.rounds}.`}><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field>
       </Modal>
-      <ConfirmRaise open={confirmDispute} onClose={() => setConfirmDispute(false)} reason={elig.reason} onSubmit={(reason) => act("DISPUTE_RAISE", { dealId: deal.id, reason }) && setTab("dispute")} />
+      <ConfirmRaise open={confirmDispute} onClose={() => setConfirmDispute(false)} reason={elig.reason} onSubmit={async (reason) => { if (await act("DISPUTE_RAISE", { dealId: deal.id, reason })) setTab("dispute"); }} />
       <Biometric open={!!bio} onClose={() => setBio(null)} title={bio?.label} detail={bio?.detail} onConfirm={() => bio?.fn()} />
     </>
   );

@@ -85,6 +85,44 @@ protected hold must be established before execution starts. Deliverable
 approval makes a finished milestone ready for release. Funding and releases
 are handled by the payment workflow.
 
+## Disputes and reviews
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /deals/{deal_id}/disputes` | Raise a dispute on an active deal once a deadline is missed or the included revision rounds are used. The creator, an Owner or a Brand Manager raise it directly with a `dispute_action` step-up proof, which freezes the funds and opens a 72 hour evidence window. A Branch Manager or the deal's Marketing owner creates a request that an Owner or Brand Manager confirms from the Approvals queue. |
+| `POST /deals/{deal_id}/disputes/{dispute_id}/evidence` | Add a statement while the evidence window is open. An Operator manager may prepare evidence for the creator. |
+| `POST /deals/{deal_id}/disputes/{dispute_id}/close-evidence` | Close the window and run the rules-based mediator. A confident recommendation under 3,00,000 goes to both parties; otherwise the dispute goes to the review panel. |
+| `POST /deals/{deal_id}/disputes/{dispute_id}/responses` | Accept or reject the recommendation (step-up required). Two acceptances apply the outcome: the frozen hold is paid out and refunded accordingly and the deal completes. A rejection sends the dispute to the panel. |
+| `POST /demo/disputes/{dispute_id}/panel-decision` | Demo only: records the seeded panel reviewer's decision and applies it. |
+| `POST /deals/{deal_id}/reviews` | Submit the brand or creator review of a completed deal. Reviews stay hidden from the other side until both are in or the window closes. |
+
+`GET /deals/{deal_id}/workspace` includes the current `dispute` and the `reviews` of the deal, limited to what the
+caller may see. Dispute confirmations appear in `GET /organizations/{org_id}/approvals` with `subject_type` `dispute`.
+
+## Team administration
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /organizations/{org_id}/team` | Members with their system role and custom roles, pending invites, the organization's custom roles and the reassignment queue. |
+| `POST /organizations/{org_id}/team/invites` | Invite a member by email to a role and branch. |
+| `POST /organizations/{org_id}/team/members/{member_id}/role` | Change a member's system role, or give a custom role on top of Viewer. |
+| `POST /organizations/{org_id}/team/members/{member_id}/offboard` | Suspend a member and queue their creator relationships and open deals for reassignment. |
+| `POST /organizations/{org_id}/team/roles` | Create a custom role from brand permissions. |
+| `POST /organizations/{org_id}/outreach/{creator_id}/reassign` | Owners and Brand Managers move a creator relationship, its open deals and the primary chat contact to another member. |
+
+Every write needs a `role_change` (or, for reassignment, `owner_change`) step-up proof. Nobody grants a role above
+their own, only an Owner changes an Owner, an organization keeps at least one active Owner, and Branch Managers manage
+Marketing and Viewer members of their own branch.
+
+## Creator administration
+
+| Method and path | Behavior |
+| --- | --- |
+| `POST /creators/{creator_id}/managers` | Invite a manager by email with a preset. |
+| `PATCH /creators/{creator_id}/managers/{manager_id}` | Also turns the payment amounts, earnings and dispute details toggles on or off. |
+| `POST /creators/{creator_id}/payout-account` | Replace the primary payout account (step-up required). The new account starts a 48 hour cooling-off; signed deals keep their payee. |
+| `GET/POST /creators/{creator_id}/access-requests` | A manager asks the creator for access to a locked item; the creator sees every request, a manager only their own. |
+
 ## Verification
 
 Run the API suite against a disposable instance or test branch configured through

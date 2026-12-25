@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
-import { CREATORS, TODAY, creatorById, fmtDate } from "../../lib/data.js";
+import { CREATORS, ORG, TODAY, creatorById, fmtDate } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
 import { authorize, brandMay } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
@@ -14,12 +14,13 @@ import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 
 const eventTone = { draft: "muted", pending_approval: "warn", published: "ok", full: "info", live: "accent", ended: "muted", cancelled: "bad" };
 const shown = (e) => (["published", "full"].includes(e.status) ? (e.date < TODAY ? "ended" : e.date === TODAY ? "live" : e.status) : e.status);
-export const confirmed = (e) => e.attendees.filter((a) => a.status === "confirmed").length;
+// The server count covers everyone, including attendees a creator cannot see.
+export const confirmed = (e) => (typeof e.confirmedCount === "number" ? e.confirmedCount : e.attendees.filter((a) => a.status === "confirmed").length);
 
 function EventEditor({ open, onClose }) {
   const { act, session } = useApp();
   const p = session.person;
-  const [f, setF] = useState({ title: "", mode: "walkin", date: "", venue: "", capacity: 20, approval: false, paid: false, description: "", branch: p.branch || "Mumbai" });
+  const [f, setF] = useState({ title: "", mode: "walkin", date: "", venue: "", capacity: 20, approval: false, paid: false, description: "", branch: p.branch || ORG.branches[0] || "" });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   return (
     <Modal open={open} onClose={onClose} wide title="New event" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!f.title || !f.date || !f.venue} onClick={() => { if (act("EVENT_SAVE", { event: { ...f, capacity: Number(f.capacity) } })) onClose(); }}>Save draft</Button></>}>
@@ -32,7 +33,7 @@ function EventEditor({ open, onClose }) {
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         {f.mode === "walkin" && <label className="flex items-center gap-3 text-sm"><Toggle checked={f.approval} onChange={(v) => set("approval", v)} />Host approves each walk-in</label>}
         <label className="flex items-center gap-3 text-sm"><Toggle checked={f.paid} onChange={(v) => set("paid", v)} />Paid participation (attach a deal)</label>
-        {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}><option>Mumbai</option><option>Delhi</option></Select></Field>}
+        {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
       </div>
     </Modal>
   );
@@ -81,7 +82,7 @@ export function EventDetail() {
   if (!e) return <Empty title="Event not found" />;
   const own = p.role !== "marketing" || e.ownerId === p.id;
   const invites = state.invites.filter((i) => i.refId === e.id);
-  const thread = (cid) => state.threads.find((t) => t.creatorId === cid && !t.kind);
+  const thread = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === e.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
   const candidates = CREATORS.filter((c) => !invites.some((i) => i.creatorId === c.id && ["invited", "accepted"].includes(i.status)));
 
   return (

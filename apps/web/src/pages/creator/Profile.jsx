@@ -18,14 +18,14 @@ export default function Profile() {
   const rateAuth = authorize(state, session, { type: "RATES_SAVE" });
   return (
     <>
-      <PageHeader title="Profile" sub="Your Media Kit, platforms, rates, portfolio and verification." actions={<Chip tone="ok"><BadgeCheck size={12} />Verified</Chip>} />
+      <PageHeader title="Profile" sub="Your Media Kit, platforms, rates, portfolio and verification." actions={cr.verified ? <Chip tone="ok"><BadgeCheck size={12} />Verified</Chip> : <Chip tone="muted">Not verified</Chip>} />
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-6">
           <Card>
             <CardHead title="Media Kit" sub={kit.ok ? "Bio and portfolio are public to every brand member." : kit.reason} />
             <div className="space-y-4 p-5">
               <Field label="Bio"><Textarea value={bio} disabled={!kit.ok} onChange={(e) => setBio(e.target.value)} /></Field>
-              <Field label="Portfolio, one per line"><Textarea value={port} disabled={!kit.ok} onChange={(e) => setPort(e.target.value)} /></Field>
+              <Field label="Portfolio, one per line" hint="Title | https://link"><Textarea value={port} disabled={!kit.ok} onChange={(e) => setPort(e.target.value)} /></Field>
               <Button disabled={!kit.ok} onClick={() => act("PROFILE_SAVE", { patch: { bio, portfolio: port.split("\n").map((x) => x.trim()).filter(Boolean) }, label: "Edit Media Kit" })}>Save Media Kit</Button>
             </div>
           </Card>
@@ -46,7 +46,7 @@ export default function Profile() {
           </Card>
           <Card>
             <CardHead title="Verification" />
-            <ul className="space-y-2 p-5 text-sm">{["Identity verified", "Instagram connected", "YouTube connected"].map((x) => <li key={x} className="flex items-center gap-2"><BadgeCheck size={14} className="text-accent" />{x}</li>)}<li className="flex items-center gap-2 text-muted"><Lock size={13} />Payout and tax details are creator-only and hidden from managers</li></ul>
+            <ul className="space-y-2 p-5 text-sm">{[...(cr.verified ? ["Identity verified"] : []), ...cr.platforms.map(([p]) => `${p} connected`)].map((x) => <li key={x} className="flex items-center gap-2"><BadgeCheck size={14} className="text-accent" />{x}</li>)}<li className="flex items-center gap-2 text-muted"><Lock size={13} />Payout and tax details are creator-only and hidden from managers</li></ul>
           </Card>
         </div>
       </div>

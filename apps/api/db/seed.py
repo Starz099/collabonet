@@ -1,6 +1,7 @@
 """Demo data for local development and previews.
 
     python -m db.seed                 load the demo data (does nothing if it is already there)
+    python -m db.seed --baseline      load only the baseline the rule tests use, without the extra demo data
     python -m db.seed --test          load it into TEST_DATABASE_URL (the Neon test branch)
     python -m db.seed --production-ok allow running when APP_ENV=production
 
@@ -9,8 +10,10 @@ rules hold: claims before invites, acceptance before chat, signatures before fun
 before release. IDs are derived from fixed keys (uuid5), so rows keep the same id on every database.
 The whole load is one transaction: it either lands completely or not at all.
 
-Seed users are fixture identities only; they have no Neon Auth subject or password and cannot sign in.
-Never link an Auth identity to these rows by email.
+Seed users are fixture identities. They have no password and no Neon Auth identity. Each one gets a
+"demo:<key>" subject, which only the local demo sign-in (DEMO_AUTH=true, never production) can use.
+Neon never issues that prefix and the API rejects it on Neon tokens. Never link an Auth identity to
+these rows by email.
 """
 import hashlib
 import os
@@ -582,8 +585,184 @@ def seed_audit(conn, now):
     )
 
 
-def run(url: str, allow_production: bool = False) -> str:
-    """Load the demo data. Returns 'seeded' or 'skipped'."""
+DEMO_KEYS = ("olivia", "bela", "riya", "aman", "fiona", "cara", "dev", "esha", "farhan", "max", "staff",
+             "maya", "arjun", "nisha", "nia", "kabir", "branch-manager", "viewer", "scheduler", "negotiator")
+
+
+def extra_parts():
+    """Demo sections kept in their own modules. Each has KEYS, seeded(conn) and seed(conn, now)."""
+    from . import seed_creator_admin, seed_disputes, seed_team
+
+    return (seed_disputes, seed_team, seed_creator_admin)
+
+
+def ensure_demo_identities(conn) -> bool:
+    """Give each seeded user a demo subject. Leaves any subject already set (for example by tests)."""
+    changed = 0
+    for key in DEMO_KEYS + tuple(key for part in extra_parts() for key in part.KEYS):
+        changed += conn.execute(
+            "UPDATE users SET neon_auth_subject=%s WHERE id=%s AND neon_auth_subject IS NULL",
+            (f"demo:{key}", sid(f"user:{key}"))).rowcount
+    return changed > 0
+
+
+def extras_seeded(conn) -> bool:
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM briefs WHERE id = %s)", (sid("brief:winter"),)).fetchone()[0]
+
+
+def claim_and_invite(conn, now, key, creator, member, branch, *, brief=None, event=None, message, sent_days_ago=1):
+    org = sid("org")
+    granted = conn.execute("SELECT granted FROM fn_claim_creator(%s,%s,%s,%s,%s,%s)",
+                           (org, sid(f"creator:{creator}"), sid(f"member:{member}"), sid(f"branch:{branch}"),
+                            sid(f"brief:{brief}") if brief else None,
+                            sid(f"event:{event}") if event else None)).fetchone()[0]
+    if not granted:
+        raise RuntimeError(f"seed claim for {creator} was refused")
+    claim = lookup(conn, "SELECT id FROM outreach_claims WHERE org_id=%s AND creator_id=%s AND released_at IS NULL",
+                   org, sid(f"creator:{creator}"))
+    insert(conn, "invitations", id=sid(f"invitation:{key}"), org_id=org, creator_id=sid(f"creator:{creator}"),
+           target="brief" if brief else "event", brief_id=sid(f"brief:{brief}") if brief else None,
+           event_id=sid(f"event:{event}") if event else None, claim_id=claim,
+           sent_by_member_id=sid(f"member:{member}"), status="invited", message=message,
+           sent_at=now - timedelta(days=sent_days_ago), expires_at=now + timedelta(days=7 - sent_days_ago))
+
+
+def seed_demo_extras(conn, now):
+    """More campaigns, requests and a deal in negotiation, so every demo page has live data."""
+    org = sid("org")
+    update(conn, "organizations", org, industry="Beverages", tagline="Sparkling water and citrus drinks, made in small batches.",
+           description="We work with creators who keep full editorial control and say what they actually think. "
+                       "Mumbai runs launches and food partnerships; Delhi runs street food series and community events.")
+    briefs = [
+        ("winter", "mum", "riya", "Winter Citrus Launch", "Introduce the new citrus line to a winter audience. "
+         "Honest tasting, clear product shots and a link in the description.", 40000, 50000, 24, "open", ["food"],
+         [("Long-form review", "youtube"), ("Three shorts", "instagram")]),
+        ("street", "del", "aman", "Delhi Street Food Series", "A four-part street food series with Lumen sparkling "
+         "water on the table. The creator keeps full editorial control.", 30000, 40000, 30, "open", ["food", "travel"],
+         [("Episode reel", "instagram")]),
+        ("diwali", "mum", "riya", "Diwali Gifting Series", "Gift box unboxings across three creators. Needs approval "
+         "because the budget is above the drafter's cap.", 80000, 50000, 50, "draft", ["lifestyle"],
+         [("Unboxing reel", "instagram")]),
+    ]
+    for key, branch, owner, title, description, budget, cap, days, status, genres, items in briefs:
+        brief_id = sid(f"brief:{key}")
+        insert(conn, "briefs", id=brief_id, org_id=org, branch_id=sid(f"branch:{branch}"),
+               owner_member_id=sid(f"member:{owner}"), title=title, description=description,
+               budget_amount=budget, budget_cap=cap, currency="INR", deadline=now + timedelta(days=days),
+               required_creator_count=1, status=status,
+               published_at=now - timedelta(days=3) if status == "open" else None)
+        for position, (item, platform) in enumerate(items, 1):
+            insert(conn, "brief_deliverables", brief_id=brief_id, position=position, title=item, platform=platform,
+                   quantity=1, due_at=now + timedelta(days=days - 5), acceptance_criteria="Product clearly shown, link present")
+        for platform in {platform for _item, platform in items}:
+            insert(conn, "brief_platforms", brief_id=brief_id, platform=platform)
+        for slug in genres:
+            conn.execute("INSERT INTO brief_genres(brief_id, genre_id) SELECT %s, id FROM genres WHERE slug = %s",
+                         (brief_id, slug))
+    insert(conn, "approval_requests", id=sid("approval:diwali"), org_id=org, branch_id=sid("branch:mum"),
+           approval_type="brief_publish", subject_type="brief", subject_id=sid("brief:diwali"),
+           requested_by_member_id=sid("member:riya"), amount=80000, currency="INR",
+           reason="Budget is above the drafter's cap", required_role_keys=["owner", "brand_manager", "branch_manager"],
+           created_at=now - timedelta(days=1))
+    update(conn, "briefs", sid("brief:diwali"), approval_request_id=sid("approval:diwali"))
+
+    start = now + timedelta(days=18)
+    insert(conn, "events", id=sid("event:mixer"), org_id=org, branch_id=sid("branch:del"),
+           owner_member_id=sid("member:aman"), mode="walk_in", title="Creator Mixer Delhi",
+           description="Open evening for verified creators to meet the Delhi team.", venue_name="Hauz Khas Social",
+           city="New Delhi", country="IN", starts_at=start, ends_at=start + timedelta(hours=3), capacity=30,
+           requires_approval=True, status="published", published_at=now - timedelta(days=1))
+    insert(conn, "event_platforms", event_id=sid("event:mixer"), platform="instagram")
+    insert(conn, "event_registrations", id=sid("registration:nisha"), org_id=org, event_id=sid("event:mixer"),
+           creator_id=sid("creator:nisha"), status="pending_approval", joined_by_user_id=sid("user:nisha"))
+
+    insert(conn, "applications", id=sid("application:maya"), org_id=org, brief_id=sid("brief:winter"),
+           creator_id=sid("creator:maya"), submitted_by_user_id=sid("user:maya"),
+           pitch="Winter citrus fits my slow-living kitchen series. One long-form tasting and three shorts.",
+           proposed_rate=38000, currency="INR")
+    insert(conn, "applications", id=sid("application:nisha"), org_id=org, brief_id=sid("brief:street"),
+           creator_id=sid("creator:nisha"), submitted_by_user_id=sid("user:nisha"),
+           pitch="I can shoot two Old Delhi episodes on my January trip.", proposed_rate=24000, currency="INR")
+
+    claim_and_invite(conn, now, "arjun", "arjun", "aman", "del", brief="street",
+                     message="Your travel films are lovely. Would you shoot an episode of our street food series?")
+    claim_and_invite(conn, now, "esha", "esha", "riya", "mum", event="dinner",
+                     message="We would love to host you at our VIP tasting dinner.")
+    claim_and_invite(conn, now, "dev", "dev", "aman", "del", brief="street", sent_days_ago=4,
+                     message="Would you film our Delhi street food series?")
+    update(conn, "invitations", sid("invitation:dev"), status="declined", responded_at=now - timedelta(days=3),
+           responded_by_user_id=sid("user:dev"), decline_reason="Fully booked this month")
+
+    # Farhan accepts Aman's invite, chat opens and a contract version is out for review.
+    claim_and_invite(conn, now, "farhan", "farhan", "aman", "del", brief="street", sent_days_ago=3,
+                     message="Fitness and street food is a fun mix. Want to join the series?")
+    update(conn, "invitations", sid("invitation:farhan"), status="accepted", responded_at=now - timedelta(days=2),
+           responded_by_user_id=sid("user:farhan"))
+    thread = sid("thread:farhan")
+    insert(conn, "chat_threads", id=thread, thread_type="brand_creator", org_id=org, creator_id=sid("creator:farhan"))
+    insert(conn, "chat_thread_origins", thread_id=thread, origin_type="invitation", invitation_id=sid("invitation:farhan"))
+    insert(conn, "chat_participants", id=sid("participant:farhan:aman"), thread_id=thread, user_id=sid("user:aman"),
+           side="brand", label="Lumen Beverages, contact Aman", org_member_id=sid("member:aman"),
+           branch_id=sid("branch:del"), is_primary_contact=True, role_label="Marketing, Delhi")
+    insert(conn, "chat_participants", id=sid("participant:farhan:farhan"), thread_id=thread,
+           user_id=sid("user:farhan"), side="creator", label="Creator")
+    for index, (who, capacity, body, minutes) in enumerate((
+            ("aman", "brand_member", "Thanks for joining! Sharing a first contract version shortly.", 240),
+            ("farhan", "self", "Great, I will review it tonight.", 200))):
+        insert(conn, "chat_messages", id=sid(f"message:farhan:{index}"), thread_id=thread,
+               sender_participant_id=sid(f"participant:farhan:{who}"), sender_user_id=sid(f"user:{who}"),
+               capacity=capacity, body=body, created_at=now - timedelta(minutes=minutes))
+    created = now - timedelta(days=5)
+    insert(conn, "creator_payout_accounts", id=sid("payout:farhan"), creator_id=sid("creator:farhan"),
+           provider="demo_psp", provider_ref="acct_demo_farhan", holder_name="Farhan Ali", account_mask="****1881",
+           country="IN", currency="INR", status="active", is_primary=True, created_by_user_id=sid("user:farhan"),
+           created_at=created, usable_from=created + timedelta(hours=48))
+    deal = sid("deal:street")
+    insert(conn, "deals", id=deal, org_id=org, branch_id=sid("branch:del"), creator_id=sid("creator:farhan"),
+           thread_id=thread, title="Delhi Street Food Series: Farhan", source="brief",
+           source_brief_id=sid("brief:street"), source_invitation_id=sid("invitation:farhan"),
+           owner_member_id=sid("member:aman"), currency="INR", created_by_user_id=sid("user:aman"))
+    insert(conn, "deal_participants", deal_id=deal, user_id=sid("user:aman"), party="brand", participant_role="owner",
+           org_member_id=sid("member:aman"), added_by_user_id=sid("user:aman"))
+    insert(conn, "deal_participants", deal_id=deal, user_id=sid("user:farhan"), party="creator",
+           participant_role="creator", added_by_user_id=sid("user:aman"))
+    version = sid("contract:street:v1")
+    insert(conn, "contract_versions", id=version, deal_id=deal, creator_id=sid("creator:farhan"), version_no=1,
+           authored_by_user_id=sid("user:aman"), authored_by_party="brand", total_amount=30000, currency="INR",
+           payee_payout_account_id=sid("payout:farhan"), revision_rounds_included=2)
+    insert(conn, "contract_milestones", id=sid("cms:street:1"), version_id=version, position=1,
+           title="Episode reel approved", amount=30000, due_at=now + timedelta(days=25))
+    insert(conn, "contract_deliverables", version_id=version, position=1, title="Episode reel", platform="instagram",
+           acceptance_criteria="60 second reel, Lumen on the table in the first 10 seconds",
+           due_at=now + timedelta(days=25), milestone_id=sid("cms:street:1"))
+    update(conn, "deals", deal, current_version_id=version, status="negotiating")
+    update(conn, "contract_versions", version, status="sent")
+
+    insert(conn, "calendar_entries", party="brand", org_id=org, branch_id=sid("branch:mum"), kind="manual",
+           title="Shortlist winter creators", starts_at=now + timedelta(days=2), all_day=True,
+           created_by_user_id=sid("user:riya"))
+    insert(conn, "calendar_entries", party="creator", creator_id=sid("creator:cara"), kind="manual",
+           title="Shoot story set", starts_at=now + timedelta(days=5), all_day=True, created_by_user_id=sid("user:cara"))
+    for actor, capacity, action, entity, entity_id, deal_id in (
+            ("aman", "brand_member", "invitation.sent", "invitation", sid("invitation:arjun"), None),
+            ("aman", "brand_member", "contract.sent", "contract_version", version, deal),
+            ("max", "manager_on_behalf", "deliverable.submitted", "deliverable", None, sid("deal:summer"))):
+        conn.execute("""
+            INSERT INTO audit_log(actor_user_id,actor_capacity,action,entity_type,entity_id,deal_id,
+                creator_manager_id,on_behalf_of_party,on_behalf_of_creator_id)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (sid(f"user:{actor}"), capacity, action, entity, entity_id, deal_id,
+                  sid("manager:cara:max") if capacity == "manager_on_behalf" else None,
+                  "creator" if capacity == "manager_on_behalf" else None,
+                  sid("creator:cara") if capacity == "manager_on_behalf" else None))
+
+
+def run(url: str, allow_production: bool = False, extras: bool = False) -> str:
+    """Load the demo data. Returns 'seeded' or 'skipped'.
+
+    The baseline is what the rule tests assert against. `extras` adds the richer demo workspace
+    (more briefs, events, requests and a second deal) that the CLI loads for manual testing.
+    """
     if os.getenv("APP_ENV", "").lower() == "production" and not allow_production:
         raise SystemExit("APP_ENV=production: refusing to load demo data. Pass --production-ok to override.")
     now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -601,19 +780,29 @@ def run(url: str, allow_production: bool = False) -> str:
         if not network_seeded(conn):
             seed_creator_network(conn, now)
             seeded = True
+        if extras and not extras_seeded(conn):
+            seed_demo_extras(conn, now)
+            seeded = True
+        if extras:
+            for part in extra_parts():
+                if not part.seeded(conn):
+                    part.seed(conn, now)
+                    seeded = True
+        if ensure_demo_identities(conn):
+            seeded = True
     return "seeded" if seeded else "skipped"
 
 
 def main(argv: list[str]) -> int:
     flags = set(argv)
-    if flags - {"--production-ok", "--test"}:
+    if flags - {"--production-ok", "--test", "--baseline"}:
         print(__doc__)
         return 2
     url = test_database_url() if "--test" in flags else database_url()
     if url is None:
         raise SystemExit("--test needs TEST_DATABASE_URL (your Neon test branch) in .env or the environment.")
     print(f"database: {describe(url)}")
-    print(run(url, allow_production="--production-ok" in flags))
+    print(run(url, allow_production="--production-ok" in flags, extras="--baseline" not in flags))
     return 0
 
 

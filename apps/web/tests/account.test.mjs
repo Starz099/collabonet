@@ -11,11 +11,15 @@ test('server-assigned role gates inboxes and deep links',()=>{
   const owner={sides:['brand'],inbox_sides:['brand'],workspaces:[{side:'brand',permissions:[{permission_key:'brand.chat.view'},{permission_key:'brand.team.view'}]}]};
   assert.equal(routeDecision(owner,'brand','inbox'),'allowed');
   assert.equal(routeDecision(owner,'creator','inbox'),'denied');
-  assert.equal(routeDecision(owner,'brand','team'),'unavailable');
+  // Every screen is served by the API now, so a granted section is allowed and the API re-checks it.
+  assert.equal(routeDecision(owner,'brand','team'),'allowed');
+  assert.equal(routeDecision(owner,'brand',''),'allowed');
+  assert.equal(routeDecision(owner,'brand','approvals'),'denied');
   const finance={sides:['brand'],inbox_sides:[],workspaces:[{side:'brand',permissions:[{permission_key:'brand.approvals.view_queue'}]}]};
   assert.equal(routeDecision(finance,'brand','inbox'),'denied');
   assert.equal(routeDecision(finance,'brand','team'),'denied');
-  assert.equal(routeDecision(finance,'brand','approvals'),'unavailable');
+  assert.equal(routeDecision(finance,'brand','approvals'),'allowed');
+  assert.equal(routeDecision(finance,'brand','unknown-section'),'denied');
   assert.deepEqual(inboxSides(null),[]);
 });
 test('brand and creator navigation expose a dashboard destination',()=>{

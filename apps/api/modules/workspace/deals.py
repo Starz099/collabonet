@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from psycopg import sql
+from pydantic import model_validator
 
 from .access import Context, brand_grant, conflict, creator_grant, missing, require_brand, require_creator
 from .outreach import lock_pair
@@ -18,8 +18,50 @@ DEAL = """SELECT d.id,d.deal_number,d.org_id,d.branch_id,d.creator_id,d.thread_i
 
 
 class DealInput(Input):
-    invitation_id: UUID
+    """A deal starts from exactly one accepted engagement: an invitation, an application or a walk-in spot."""
+    invitation_id: UUID | None = None
+    application_id: UUID | None = None
+    registration_id: UUID | None = None
     title: Name | None = None
+
+    @model_validator(mode="after")
+    def one_origin(self):
+        if sum(x is not None for x in (self.invitation_id, self.application_id, self.registration_id)) != 1:
+            raise ValueError("Give exactly one of invitation_id, application_id or registration_id")
+        return self
+
+
+ORIGIN_COMMON = """coalesce(b.branch_id,e.branch_id) AS branch_id,coalesce(b.title,e.title) AS title,
+               o.base_currency,c.owner_user_id"""
+ORIGIN_JOINS = """JOIN organizations o ON o.id=x.org_id AND o.status='active'
+        JOIN creators c ON c.id=x.creator_id AND c.status='active'"""
+
+
+def deal_origin(conn, org_id, data):
+    if data.invitation_id:
+        return conn.execute(f"""
+            SELECT x.id,x.creator_id,x.brief_id,x.event_id,x.target::text AS target,t.thread_id,oc.owner_member_id,
+                   {ORIGIN_COMMON},'source_invitation_id' AS origin_column
+            FROM invitations x JOIN outreach_claims oc ON oc.id=x.claim_id
+            JOIN chat_thread_origins t ON t.invitation_id=x.id
+            LEFT JOIN briefs b ON b.id=x.brief_id LEFT JOIN events e ON e.id=x.event_id {ORIGIN_JOINS}
+            WHERE x.org_id=%s AND x.id=%s AND x.status='accepted'
+            """, (org_id, data.invitation_id)).fetchone()
+    if data.application_id:
+        return conn.execute(f"""
+            SELECT x.id,x.creator_id,x.brief_id,NULL::uuid AS event_id,'brief' AS target,t.thread_id,
+                   b.owner_member_id,{ORIGIN_COMMON},'source_application_id' AS origin_column
+            FROM applications x JOIN briefs b ON b.id=x.brief_id LEFT JOIN events e ON false
+            JOIN chat_thread_origins t ON t.application_id=x.id {ORIGIN_JOINS}
+            WHERE x.org_id=%s AND x.id=%s AND x.status='accepted'
+            """, (org_id, data.application_id)).fetchone()
+    return conn.execute(f"""
+        SELECT x.id,x.creator_id,NULL::uuid AS brief_id,x.event_id,'event' AS target,t.thread_id,
+               e.owner_member_id,{ORIGIN_COMMON},'source_registration_id' AS origin_column
+        FROM event_registrations x JOIN events e ON e.id=x.event_id LEFT JOIN briefs b ON false
+        JOIN chat_thread_origins t ON t.registration_id=x.id {ORIGIN_JOINS}
+        WHERE x.org_id=%s AND x.id=%s AND x.status IN ('confirmed','attended')
+        """, (org_id, data.registration_id)).fetchone()
 
 
 def brand_deal_grant(conn, uid, deal, key="brand.deals.view", **options):
@@ -98,31 +140,23 @@ def creator_deals(creator_id: UUID, ctx: Context, limit: int = Query(30, ge=1, l
 @router.post("/organizations/{org_id}/deals", status_code=201)
 def create_deal(org_id: UUID, data: DealInput, ctx: Context):
     conn, uid = ctx
-    invitation = conn.execute("""
-        SELECT i.id,i.creator_id,i.brief_id,i.event_id,i.target,t.thread_id,oc.owner_member_id,
-               coalesce(b.branch_id,e.branch_id) AS branch_id,coalesce(b.title,e.title) AS title,
-               o.base_currency,c.owner_user_id
-        FROM invitations i JOIN outreach_claims oc ON oc.id=i.claim_id
-        JOIN chat_thread_origins t ON t.invitation_id=i.id
-        LEFT JOIN briefs b ON b.id=i.brief_id LEFT JOIN events e ON e.id=i.event_id
-        JOIN organizations o ON o.id=i.org_id AND o.status='active'
-        JOIN creators c ON c.id=i.creator_id AND c.status='active'
-        WHERE i.org_id=%s AND i.id=%s AND i.status='accepted'
-        """, (org_id, data.invitation_id)).fetchone()
+    invitation = deal_origin(conn, org_id, data)
     if invitation is None:
         raise missing()
+    origin_id = invitation["id"]
     grant = require_brand(conn, uid, org_id, "brand.contracts.draft_send", branch=invitation["branch_id"],
                           owners=(invitation["owner_member_id"],),
                           conditions=("up_to_approval_limit_else_internal_approval",), limit="approval")
     lock_pair(conn, org_id, invitation["creator_id"])
     existing = conn.execute("""
-        SELECT id,source_invitation_id FROM deals WHERE org_id=%s AND creator_id=%s
+        SELECT id,source_invitation_id,source_application_id,source_registration_id FROM deals
+        WHERE org_id=%s AND creator_id=%s
         AND status<>'cancelled' AND ((%s::uuid IS NOT NULL AND source_brief_id=%s)
                                   OR (%s::uuid IS NOT NULL AND source_event_id=%s))
         """, (org_id, invitation["creator_id"], invitation["brief_id"], invitation["brief_id"],
               invitation["event_id"], invitation["event_id"])).fetchone()
     if existing:
-        if existing["source_invitation_id"] != data.invitation_id:
+        if existing[invitation["origin_column"]] != origin_id:
             raise conflict("This campaign already has a deal for the creator")
         deal = load_deal(conn, existing["id"])
         deal_access(conn, uid, deal)
@@ -133,13 +167,17 @@ def create_deal(org_id: UUID, data: DealInput, ctx: Context):
         """, (invitation["owner_member_id"],)).fetchone()
     if owner is None:
         raise conflict("The relationship needs an active owner before creating a deal")
+    origins = {column: (origin_id if invitation["origin_column"] == column else None)
+               for column in ("source_invitation_id", "source_application_id", "source_registration_id")}
     deal_id = conn.execute("""
         INSERT INTO deals(org_id,branch_id,creator_id,thread_id,title,source,source_brief_id,source_event_id,
-                          source_invitation_id,owner_member_id,currency,created_by_user_id)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+                          source_invitation_id,source_application_id,source_registration_id,owner_member_id,
+                          currency,created_by_user_id)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
         """, (org_id, invitation["branch_id"], invitation["creator_id"], invitation["thread_id"],
               data.title or invitation["title"], invitation["target"], invitation["brief_id"],
-              invitation["event_id"], invitation["id"], owner["id"], invitation["base_currency"], uid)).fetchone()["id"]
+              invitation["event_id"], origins["source_invitation_id"], origins["source_application_id"],
+              origins["source_registration_id"], owner["id"], invitation["base_currency"], uid)).fetchone()["id"]
     conn.execute("""
         INSERT INTO deal_participants(deal_id,user_id,party,participant_role,org_member_id,added_by_user_id)
         VALUES (%s,%s,'brand','owner',%s,%s),(%s,%s,'creator','creator',NULL,%s)

@@ -1,0 +1,568 @@
+"""Briefs, events, applications and walk-in registrations (design doc sections 10 and 11)."""
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from pydantic import AwareDatetime, Field, model_validator
+
+from .access import Context, brand_grant, conflict, missing, require_brand, require_creator
+from .common import audit, engage_relationship, membership, open_brand_thread
+from .schemas import Input, Name, Note, Platform, ShortText
+
+router = APIRouter(prefix="/api/v1", tags=["briefs and events"])
+Money = Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
+MANAGERS = ("owner", "brand_manager", "branch_manager")
+
+BRIEF = """
+SELECT b.id,b.org_id,o.name AS organization_name,b.branch_id,br.name AS branch,b.owner_member_id,
+    u.full_name AS owner_name,b.title,b.description,b.budget_amount,b.budget_cap,b.currency,b.deadline,
+    b.min_followers,b.required_creator_count,
+    CASE WHEN b.status='draft' AND ar.status='pending' THEN 'pending_approval' ELSE b.status::text END AS status,
+    b.published_at,b.closed_at,b.created_at,b.approval_request_id,
+    ARRAY(SELECT p.platform::text FROM brief_platforms p WHERE p.brief_id=b.id ORDER BY 1) AS platforms,
+    ARRAY(SELECT g.name FROM brief_genres bg JOIN genres g ON g.id=bg.genre_id WHERE bg.brief_id=b.id ORDER BY g.name) AS genres,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('position',d.position,'title',d.title,'platform',d.platform,
+        'quantity',d.quantity,'due_at',d.due_at,'acceptance_criteria',d.acceptance_criteria) ORDER BY d.position)
+        FROM brief_deliverables d WHERE d.brief_id=b.id),'[]') AS deliverables
+FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
+JOIN org_members m ON m.id=b.owner_member_id JOIN users u ON u.id=m.user_id
+LEFT JOIN org_branches br ON br.id=b.branch_id
+LEFT JOIN approval_requests ar ON ar.id=b.approval_request_id"""
+
+EVENT = """
+SELECT e.id,e.org_id,o.name AS organization_name,e.branch_id,br.name AS branch,e.owner_member_id,
+    u.full_name AS owner_name,e.mode::text AS mode,e.title,e.description,e.venue_name,e.city,e.starts_at,e.ends_at,
+    e.capacity,e.requires_approval,e.verified_creators_only,e.min_followers,e.is_paid,
+    CASE WHEN e.status='draft' AND ar.status='pending' THEN 'pending_approval' ELSE e.status::text END AS status,
+    e.published_at,e.cancelled_at,e.approval_request_id,
+    ARRAY(SELECT p.platform::text FROM event_platforms p WHERE p.event_id=e.id ORDER BY 1) AS platforms,
+    (SELECT count(*) FROM event_registrations r WHERE r.event_id=e.id AND r.status IN ('confirmed','attended')) AS confirmed_count
+FROM events e JOIN organizations o ON o.id=e.org_id AND o.status='active'
+JOIN org_members m ON m.id=e.owner_member_id JOIN users u ON u.id=m.user_id
+LEFT JOIN org_branches br ON br.id=e.branch_id
+LEFT JOIN approval_requests ar ON ar.id=e.approval_request_id"""
+
+REGISTRATIONS = """
+SELECT r.id,r.event_id,r.creator_id,c.display_name AS creator_name,c.handle,r.status::text AS status,
+    CASE WHEN r.invitation_id IS NULL THEN 'walk_in' ELSE 'invite' END AS via,r.requested_at,r.confirmed_at,
+    o.thread_id
+FROM event_registrations r JOIN creators c ON c.id=r.creator_id
+LEFT JOIN chat_thread_origins o ON o.registration_id=r.id"""
+
+APPLICATION = """
+SELECT a.id,a.org_id,o.name AS organization_name,a.brief_id,b.title AS brief_title,b.branch_id,
+    b.owner_member_id,a.creator_id,c.display_name AS creator_name,c.handle,a.pitch,a.proposed_rate,a.currency,
+    a.status::text AS status,a.submitted_via_manager_id,a.created_at,a.decided_at,a.withdrawn_at,t.thread_id
+FROM applications a JOIN briefs b ON b.id=a.brief_id JOIN organizations o ON o.id=a.org_id AND o.status='active'
+JOIN creators c ON c.id=a.creator_id
+LEFT JOIN chat_thread_origins t ON t.application_id=a.id"""
+
+
+class Deliverable(Input):
+    title: Name
+    platform: Platform | None = None
+    quantity: int = Field(1, ge=1, le=1000)
+    due_at: AwareDatetime | None = None
+    acceptance_criteria: Note | None = None
+
+
+class BriefInput(Input):
+    title: Name
+    description: Note
+    budget_amount: Money
+    deadline: AwareDatetime | None = None
+    branch_id: UUID | None = None
+    platforms: list[Platform] = Field(default_factory=list, max_length=12)
+    genres: list[Name] = Field(default_factory=list, max_length=20)
+    deliverables: list[Deliverable] = Field(default_factory=list, max_length=50)
+    required_creator_count: int = Field(1, ge=1, le=100)
+    min_followers: int | None = Field(None, ge=0)
+
+
+class EventInput(Input):
+    title: Name
+    description: Note | None = None
+    mode: Literal["walk_in", "invite_only"]
+    venue_name: ShortText | None = None
+    city: Name | None = None
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    capacity: int = Field(ge=1, le=100000)
+    requires_approval: bool = False
+    is_paid: bool = False
+    branch_id: UUID | None = None
+    platforms: list[Platform] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def valid_event(self):
+        if self.ends_at <= self.starts_at:
+            raise ValueError("The event must end after it starts")
+        if self.mode == "invite_only" and self.requires_approval:
+            raise ValueError("Host approval applies to walk-in events only")
+        return self
+
+
+class Decision(Input):
+    decision: Literal["accepted", "rejected"]
+    note: Note | None = None
+
+
+class RegistrationDecision(Input):
+    decision: Literal["confirmed", "rejected"]
+
+
+class ApplicationInput(Input):
+    brief_id: UUID
+    pitch: Note
+    proposed_rate: Money | None = None
+
+
+# ---------------------------------------------------------------- visibility
+def campaign_grant(conn, uid, org_id, kind, branch_id, owner_member_id):
+    return (brand_grant(conn, uid, org_id, f"brand.{kind}.draft", branch=branch_id, owners=(owner_member_id,))
+            or brand_grant(conn, uid, org_id, "brand.creators.discover", branch=branch_id, conditions=("view_only",)))
+
+
+def require_campaign_collection(conn, uid, org_id, kind):
+    if not (brand_grant(conn, uid, org_id, f"brand.{kind}.draft", collection=True)
+            or brand_grant(conn, uid, org_id, "brand.creators.discover", collection=True, conditions=("view_only",))):
+        raise missing()
+
+
+def branch_for(conn, uid, org_id, grant_key, requested):
+    member = membership(conn, uid, org_id)
+    collection = brand_grant(conn, uid, org_id, grant_key, collection=True)
+    if collection is None:
+        raise missing()
+    branch = requested or collection["role_branch_id"] or member["home_branch_id"]
+    if branch and not conn.execute("SELECT 1 FROM org_branches WHERE id=%s AND org_id=%s AND status='active'",
+                                   (branch, org_id)).fetchone():
+        raise missing()
+    require_brand(conn, uid, org_id, grant_key, branch=branch, owners=(member["id"],))
+    return member, branch
+
+
+def genre_ids(conn, names):
+    ids = []
+    for name in dict.fromkeys(names):
+        row = conn.execute("SELECT id FROM genres WHERE slug=lower(%s) OR lower(name)=lower(%s)", (name, name)).fetchone()
+        if row is None:
+            raise HTTPException(422, f"Unknown genre: {name}")
+        ids.append(row["id"])
+    return ids
+
+
+def load_brief(conn, org_id, brief_id, *, lock=False):
+    row = conn.execute("SELECT * FROM briefs WHERE id=%s AND org_id=%s" + (" FOR UPDATE" if lock else ""),
+                       (brief_id, org_id)).fetchone()
+    if row is None:
+        raise missing()
+    return row
+
+
+def read_brief(conn, brief_id):
+    return conn.execute(BRIEF + " WHERE b.id=%s", (brief_id,)).fetchone()
+
+
+def load_event(conn, org_id, event_id, *, lock=False):
+    row = conn.execute("SELECT * FROM events WHERE id=%s AND org_id=%s" + (" FOR UPDATE" if lock else ""),
+                       (event_id, org_id)).fetchone()
+    if row is None:
+        raise missing()
+    return row
+
+
+def read_event(conn, event_id, *, registrations=True):
+    row = conn.execute(EVENT + " WHERE e.id=%s", (event_id,)).fetchone()
+    if row and registrations:
+        row["registrations"] = conn.execute(REGISTRATIONS + " WHERE r.event_id=%s ORDER BY r.requested_at,r.id",
+                                            (event_id,)).fetchall()
+    return row
+
+
+def approval_request(conn, org_id, branch_id, kind, subject_type, subject_id, member_id, amount, currency, reason):
+    existing = conn.execute("""
+        SELECT id FROM approval_requests WHERE subject_type=%s AND subject_id=%s AND status='pending'
+        """, (subject_type, subject_id)).fetchone()
+    if existing:
+        raise conflict("This request is already waiting for approval")
+    return conn.execute("""
+        INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
+            amount,currency,reason,required_role_keys)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,ARRAY['owner','brand_manager','branch_manager']) RETURNING id
+        """, (org_id, branch_id, kind, subject_type, subject_id, member_id, amount, currency, reason)).fetchone()["id"]
+
+
+# ---------------------------------------------------------------- briefs (brand)
+@router.get("/organizations/{org_id}/briefs")
+def briefs(org_id: UUID, ctx: Context):
+    conn, uid = ctx
+    require_campaign_collection(conn, uid, org_id, "briefs")
+    rows = conn.execute(BRIEF + " WHERE b.org_id=%s ORDER BY b.created_at DESC,b.id", (org_id,)).fetchall()
+    return {"briefs": [r for r in rows if campaign_grant(conn, uid, org_id, "briefs", r["branch_id"], r["owner_member_id"])]}
+
+
+@router.post("/organizations/{org_id}/briefs", status_code=201)
+def create_brief(org_id: UUID, data: BriefInput, ctx: Context):
+    conn, uid = ctx
+    member, branch = branch_for(conn, uid, org_id, "brand.briefs.draft", data.branch_id)
+    currency = conn.execute("SELECT base_currency FROM organizations WHERE id=%s", (org_id,)).fetchone()["base_currency"]
+    # The drafter's approval limit is the brief's cap. Above it, publishing needs a manager's approval.
+    cap = member["approval_limit"] if member["approval_limit"] is not None else data.budget_amount
+    brief_id = conn.execute("""
+        INSERT INTO briefs(org_id,branch_id,owner_member_id,title,description,budget_amount,budget_cap,currency,
+            deadline,min_followers,required_creator_count)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (org_id, branch, member["id"], data.title, data.description, data.budget_amount, cap, currency,
+              data.deadline, data.min_followers, data.required_creator_count)).fetchone()["id"]
+    write_brief_children(conn, brief_id, data)
+    audit(conn, uid, "brief.drafted", "brief", brief_id, org_id=org_id)
+    return read_brief(conn, brief_id)
+
+
+def write_brief_children(conn, brief_id, data):
+    conn.execute("DELETE FROM brief_platforms WHERE brief_id=%s", (brief_id,))
+    conn.execute("DELETE FROM brief_genres WHERE brief_id=%s", (brief_id,))
+    conn.execute("DELETE FROM brief_deliverables WHERE brief_id=%s", (brief_id,))
+    for platform in dict.fromkeys(data.platforms):
+        conn.execute("INSERT INTO brief_platforms(brief_id,platform) VALUES (%s,%s)", (brief_id, platform))
+    for genre in genre_ids(conn, data.genres):
+        conn.execute("INSERT INTO brief_genres(brief_id,genre_id) VALUES (%s,%s)", (brief_id, genre))
+    for position, item in enumerate(data.deliverables, 1):
+        conn.execute("""
+            INSERT INTO brief_deliverables(brief_id,position,title,platform,quantity,due_at,acceptance_criteria)
+            VALUES (%s,%s,%s,%s,%s,%s,%s)
+            """, (brief_id, position, item.title, item.platform, item.quantity, item.due_at, item.acceptance_criteria))
+
+
+def editable_brief(conn, uid, org_id, brief_id):
+    brief = load_brief(conn, org_id, brief_id, lock=True)
+    member = membership(conn, uid, org_id)
+    grant = require_brand(conn, uid, org_id, "brand.briefs.draft", branch=brief["branch_id"], owners=(member["id"],))
+    if brief["owner_member_id"] != member["id"] and grant["system_key"] not in MANAGERS:
+        raise missing()
+    return brief, member
+
+
+@router.put("/organizations/{org_id}/briefs/{brief_id}")
+def update_brief(org_id: UUID, brief_id: UUID, data: BriefInput, ctx: Context):
+    conn, uid = ctx
+    brief, _member = editable_brief(conn, uid, org_id, brief_id)
+    if brief["status"] != "draft" or brief["approval_request_id"] and conn.execute(
+            "SELECT 1 FROM approval_requests WHERE id=%s AND status='pending'", (brief["approval_request_id"],)).fetchone():
+        raise conflict("Only a draft that is not waiting for approval can be edited")
+    if data.branch_id and data.branch_id != brief["branch_id"]:
+        raise conflict("Create a new brief to move it to another branch")
+    conn.execute("""
+        UPDATE briefs SET title=%s,description=%s,budget_amount=%s,deadline=%s,min_followers=%s,
+            required_creator_count=%s,approval_request_id=NULL WHERE id=%s
+        """, (data.title, data.description, data.budget_amount, data.deadline, data.min_followers,
+              data.required_creator_count, brief_id))
+    write_brief_children(conn, brief_id, data)
+    return read_brief(conn, brief_id)
+
+
+@router.post("/organizations/{org_id}/briefs/{brief_id}/publish")
+def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
+    conn, uid = ctx
+    brief = load_brief(conn, org_id, brief_id, lock=True)
+    member = membership(conn, uid, org_id)
+    grant = require_brand(conn, uid, org_id, "brand.briefs.publish", branch=brief["branch_id"],
+                          owners=(brief["owner_member_id"],), conditions=("within_brief_budget_cap",))
+    if brief["status"] != "draft":
+        raise conflict("Only a draft brief can be published")
+    if brief["budget_amount"] > brief["budget_cap"]:
+        decider = brand_grant(conn, uid, org_id, "brand.approvals.decide", branch=brief["branch_id"])
+        if decider is None or decider["system_key"] not in MANAGERS or brief["owner_member_id"] == member["id"]:
+            request = approval_request(conn, org_id, brief["branch_id"], "brief_publish", "brief", brief_id,
+                                       member["id"], brief["budget_amount"], brief["currency"],
+                                       "Budget is above the drafter's cap")
+            conn.execute("UPDATE briefs SET approval_request_id=%s WHERE id=%s", (request, brief_id))
+            audit(conn, uid, "brief.publish_requested", "brief", brief_id, org_id=org_id)
+            return read_brief(conn, brief_id)
+        # A manager publishing someone else's brief above the cap is the approval, recorded as such.
+        request = conn.execute("""
+            INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
+                amount,currency,reason,required_role_keys,status,decided_by_member_id,decided_at)
+            VALUES (%s,%s,'brief_publish','brief',%s,%s,%s,%s,'Published by a manager above the drafter cap',
+                    ARRAY['owner','brand_manager','branch_manager'],'approved',%s,now()) RETURNING id
+            """, (org_id, brief["branch_id"], brief_id, brief["owner_member_id"], brief["budget_amount"],
+                  brief["currency"], member["id"])).fetchone()["id"]
+        conn.execute("UPDATE briefs SET approval_request_id=%s WHERE id=%s", (request, brief_id))
+    elif grant["condition_key"] == "within_brief_budget_cap" and brief["owner_member_id"] != member["id"]:
+        raise missing()
+    conn.execute("UPDATE briefs SET status='open',published_at=now() WHERE id=%s", (brief_id,))
+    audit(conn, uid, "brief.published", "brief", brief_id, org_id=org_id)
+    return read_brief(conn, brief_id)
+
+
+@router.post("/organizations/{org_id}/briefs/{brief_id}/close")
+def close_brief(org_id: UUID, brief_id: UUID, ctx: Context):
+    conn, uid = ctx
+    brief = load_brief(conn, org_id, brief_id, lock=True)
+    member = membership(conn, uid, org_id)
+    grant = require_brand(conn, uid, org_id, "brand.briefs.publish", branch=brief["branch_id"])
+    if grant["system_key"] not in MANAGERS:
+        raise missing()
+    if brief["status"] not in ("open", "filled"):
+        raise conflict("Only an open or filled brief can be closed")
+    conn.execute("UPDATE briefs SET status='closed',closed_at=now(),closed_by_member_id=%s WHERE id=%s",
+                 (member["id"], brief_id))
+    audit(conn, uid, "brief.closed", "brief", brief_id, org_id=org_id)
+    return read_brief(conn, brief_id)
+
+
+# ---------------------------------------------------------------- applications (brand)
+@router.get("/organizations/{org_id}/applications")
+def organization_applications(org_id: UUID, ctx: Context):
+    conn, uid = ctx
+    require_campaign_collection(conn, uid, org_id, "briefs")
+    rows = conn.execute(APPLICATION + " WHERE a.org_id=%s ORDER BY a.created_at DESC,a.id", (org_id,)).fetchall()
+    return {"applications": [r for r in rows
+                             if campaign_grant(conn, uid, org_id, "briefs", r["branch_id"], r["owner_member_id"])]}
+
+
+@router.post("/organizations/{org_id}/applications/{application_id}/decision")
+def decide_application(org_id: UUID, application_id: UUID, data: Decision, ctx: Context):
+    conn, uid = ctx
+    application = conn.execute("""
+        SELECT a.*,b.branch_id,b.owner_member_id,b.status AS brief_status,b.required_creator_count
+        FROM applications a JOIN briefs b ON b.id=a.brief_id WHERE a.id=%s AND a.org_id=%s FOR UPDATE OF a
+        """, (application_id, org_id)).fetchone()
+    if application is None:
+        raise missing()
+    member = membership(conn, uid, org_id)
+    require_brand(conn, uid, org_id, "brand.applications.decide", branch=application["branch_id"],
+                  owners=(application["owner_member_id"],), conditions=("own_briefs",))
+    if application["status"] != "applied":
+        raise conflict("This application was already decided or withdrawn")
+    conn.execute("""
+        UPDATE applications SET status=%s,decided_by_member_id=%s,decision_note=%s WHERE id=%s
+        """, (data.decision, member["id"], data.note, application_id))
+    if data.decision == "accepted":
+        engage_relationship(conn, org_id, application["creator_id"], application["owner_member_id"],
+                            application["branch_id"], brief_id=application["brief_id"])
+        open_brand_thread(conn, org_id, application["creator_id"], "application", application_id,
+                          application["owner_member_id"], application["branch_id"])
+        accepted = conn.execute("""
+            SELECT (SELECT count(*) FROM applications WHERE brief_id=%s AND status='accepted')
+                 + (SELECT count(*) FROM invitations WHERE brief_id=%s AND status='accepted') AS n
+            """, (application["brief_id"], application["brief_id"])).fetchone()["n"]
+        if application["brief_status"] == "open" and accepted >= application["required_creator_count"]:
+            conn.execute("UPDATE briefs SET status='filled',filled_at=now() WHERE id=%s", (application["brief_id"],))
+    audit(conn, uid, f"application.{data.decision}", "application", application_id, org_id=org_id)
+    return conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone()
+
+
+# ---------------------------------------------------------------- events (brand)
+@router.get("/organizations/{org_id}/events")
+def events(org_id: UUID, ctx: Context):
+    conn, uid = ctx
+    require_campaign_collection(conn, uid, org_id, "events")
+    rows = conn.execute(EVENT + " WHERE e.org_id=%s ORDER BY e.starts_at,e.id", (org_id,)).fetchall()
+    visible = [r for r in rows if campaign_grant(conn, uid, org_id, "events", r["branch_id"], r["owner_member_id"])]
+    for row in visible:
+        row["registrations"] = conn.execute(REGISTRATIONS + " WHERE r.event_id=%s ORDER BY r.requested_at,r.id",
+                                            (row["id"],)).fetchall()
+    return {"events": visible}
+
+
+@router.post("/organizations/{org_id}/events", status_code=201)
+def create_event(org_id: UUID, data: EventInput, ctx: Context):
+    conn, uid = ctx
+    member, branch = branch_for(conn, uid, org_id, "brand.events.draft", data.branch_id)
+    event_id = conn.execute("""
+        INSERT INTO events(org_id,branch_id,owner_member_id,mode,title,description,venue_name,city,starts_at,ends_at,
+            capacity,requires_approval,is_paid)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (org_id, branch, member["id"], data.mode, data.title, data.description, data.venue_name, data.city,
+              data.starts_at, data.ends_at, data.capacity, data.requires_approval, data.is_paid)).fetchone()["id"]
+    for platform in dict.fromkeys(data.platforms):
+        conn.execute("INSERT INTO event_platforms(event_id,platform) VALUES (%s,%s)", (event_id, platform))
+    audit(conn, uid, "event.drafted", "event", event_id, org_id=org_id)
+    return read_event(conn, event_id)
+
+
+@router.post("/organizations/{org_id}/events/{event_id}/publish")
+def publish_event(org_id: UUID, event_id: UUID, ctx: Context):
+    conn, uid = ctx
+    event = load_event(conn, org_id, event_id, lock=True)
+    member = membership(conn, uid, org_id)
+    if event["status"] != "draft":
+        raise conflict("Only a draft event can be published")
+    host = brand_grant(conn, uid, org_id, "brand.events.publish", branch=event["branch_id"])
+    if host is None:
+        # Marketing drafts events. A Branch Manager or above publishes them.
+        require_brand(conn, uid, org_id, "brand.events.draft", branch=event["branch_id"], owners=(member["id"],))
+        if event["owner_member_id"] != member["id"]:
+            raise missing()
+        request = approval_request(conn, org_id, event["branch_id"], "event_publish", "event", event_id, member["id"],
+                                   None, None, "Marketing drafts events; a Branch Manager or above publishes")
+        conn.execute("UPDATE events SET approval_request_id=%s WHERE id=%s", (request, event_id))
+        audit(conn, uid, "event.publish_requested", "event", event_id, org_id=org_id)
+        return read_event(conn, event_id)
+    conn.execute("UPDATE events SET status='published',published_at=now() WHERE id=%s", (event_id,))
+    audit(conn, uid, "event.published", "event", event_id, org_id=org_id)
+    return read_event(conn, event_id)
+
+
+@router.post("/organizations/{org_id}/events/{event_id}/cancel")
+def cancel_event(org_id: UUID, event_id: UUID, ctx: Context):
+    conn, uid = ctx
+    event = load_event(conn, org_id, event_id, lock=True)
+    require_brand(conn, uid, org_id, "brand.events.publish", branch=event["branch_id"])
+    if event["status"] not in ("published", "full"):
+        raise conflict("Only a published event can be cancelled")
+    conn.execute("UPDATE events SET status='cancelled',cancelled_at=now() WHERE id=%s", (event_id,))
+    audit(conn, uid, "event.cancelled", "event", event_id, org_id=org_id)
+    return read_event(conn, event_id)
+
+
+@router.post("/organizations/{org_id}/events/{event_id}/registrations/{registration_id}/decision")
+def decide_registration(org_id: UUID, event_id: UUID, registration_id: UUID, data: RegistrationDecision, ctx: Context):
+    conn, uid = ctx
+    event = load_event(conn, org_id, event_id, lock=True)
+    member = membership(conn, uid, org_id)
+    require_brand(conn, uid, org_id, "brand.applications.decide", branch=event["branch_id"],
+                  owners=(event["owner_member_id"],), conditions=("own_briefs",))
+    registration = conn.execute("""
+        SELECT * FROM event_registrations WHERE id=%s AND event_id=%s FOR UPDATE
+        """, (registration_id, event_id)).fetchone()
+    if registration is None:
+        raise missing()
+    if registration["status"] != "pending_approval":
+        raise conflict("This request was already decided")
+    conn.execute("""
+        UPDATE event_registrations SET status=%s,decided_by_member_id=%s,decided_at=now() WHERE id=%s
+        """, (data.decision, member["id"], registration_id))
+    if data.decision == "confirmed":
+        engage_relationship(conn, org_id, registration["creator_id"], event["owner_member_id"], event["branch_id"],
+                            event_id=event_id)
+        open_brand_thread(conn, org_id, registration["creator_id"], "event_registration", registration_id,
+                          event["owner_member_id"], event["branch_id"])
+    audit(conn, uid, f"registration.{data.decision}", "event_registration", registration_id, org_id=org_id)
+    return read_event(conn, event_id)
+
+
+# ---------------------------------------------------------------- creator side
+def creator_actor(conn, uid, creator_id, key, *, binding=False):
+    actor = require_creator(conn, uid, creator_id, key)
+    if binding and actor["manager_id"] and actor["ask_me_first"]:
+        raise HTTPException(403, "The creator must confirm this action")
+    return actor
+
+
+@router.get("/creators/{creator_id}/opportunities")
+def opportunities(creator_id: UUID, ctx: Context):
+    conn, uid = ctx
+    creator_actor(conn, uid, creator_id, "creator.briefs.apply")
+    open_briefs = conn.execute(BRIEF + """
+        WHERE b.status='open' ORDER BY b.published_at DESC,b.id
+        """).fetchall()
+    walk_ins = conn.execute(EVENT + """
+        WHERE e.mode='walk_in' AND e.status IN ('published','full') AND e.starts_at>now()
+        ORDER BY e.starts_at,e.id
+        """).fetchall()
+    for row in walk_ins:
+        row["my_registration"] = conn.execute("""
+            SELECT id,status::text AS status FROM event_registrations
+            WHERE event_id=%s AND creator_id=%s ORDER BY requested_at DESC LIMIT 1
+            """, (row["id"], creator_id)).fetchone()
+    return {"briefs": open_briefs, "events": walk_ins}
+
+
+@router.get("/creators/{creator_id}/applications")
+def creator_applications(creator_id: UUID, ctx: Context):
+    conn, uid = ctx
+    creator_actor(conn, uid, creator_id, "creator.invites.view")
+    return {"applications": conn.execute(APPLICATION + " WHERE a.creator_id=%s ORDER BY a.created_at DESC,a.id",
+                                         (creator_id,)).fetchall()}
+
+
+@router.post("/creators/{creator_id}/applications", status_code=201)
+def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
+    conn, uid = ctx
+    actor = creator_actor(conn, uid, creator_id, "creator.briefs.apply", binding=True)
+    brief = conn.execute("""
+        SELECT b.id,b.org_id,b.status,b.currency FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
+        WHERE b.id=%s FOR SHARE OF b
+        """, (data.brief_id,)).fetchone()
+    if brief is None:
+        raise missing()
+    if brief["status"] != "open":
+        raise conflict("This brief is not open for applications")
+    if conn.execute("SELECT 1 FROM applications WHERE brief_id=%s AND creator_id=%s AND status IN ('applied','accepted')",
+                    (data.brief_id, creator_id)).fetchone():
+        raise conflict("You already applied to this brief")
+    application_id = conn.execute("""
+        INSERT INTO applications(org_id,brief_id,creator_id,submitted_by_user_id,submitted_via_manager_id,pitch,
+            proposed_rate,currency)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (brief["org_id"], data.brief_id, creator_id, uid, actor["manager_id"], data.pitch, data.proposed_rate,
+              brief["currency"] if data.proposed_rate is not None else None)).fetchone()["id"]
+    audit(conn, uid, "application.submitted", "application", application_id, creator_id=creator_id,
+          manager_id=actor["manager_id"])
+    return conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone()
+
+
+@router.post("/creators/{creator_id}/applications/{application_id}/withdraw")
+def withdraw_application(creator_id: UUID, application_id: UUID, ctx: Context):
+    conn, uid = ctx
+    actor = creator_actor(conn, uid, creator_id, "creator.briefs.apply", binding=True)
+    row = conn.execute("SELECT status FROM applications WHERE id=%s AND creator_id=%s FOR UPDATE",
+                       (application_id, creator_id)).fetchone()
+    if row is None:
+        raise missing()
+    if row["status"] != "applied":
+        raise conflict("Only an open application can be withdrawn")
+    conn.execute("UPDATE applications SET status='withdrawn',withdrawn_at=now() WHERE id=%s", (application_id,))
+    audit(conn, uid, "application.withdrawn", "application", application_id, creator_id=creator_id,
+          manager_id=actor["manager_id"])
+    return conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone()
+
+
+@router.get("/creators/{creator_id}/registrations")
+def creator_registrations(creator_id: UUID, ctx: Context):
+    conn, uid = ctx
+    creator_actor(conn, uid, creator_id, "creator.invites.view")
+    return {"registrations": conn.execute("""
+        SELECT r.id,r.event_id,e.title AS event_title,e.org_id,o.name AS organization_name,e.starts_at,
+            r.status::text AS status,CASE WHEN r.invitation_id IS NULL THEN 'walk_in' ELSE 'invite' END AS via
+        FROM event_registrations r JOIN events e ON e.id=r.event_id JOIN organizations o ON o.id=e.org_id
+        WHERE r.creator_id=%s ORDER BY e.starts_at,r.id
+        """, (creator_id,)).fetchall()}
+
+
+@router.post("/creators/{creator_id}/events/{event_id}/join", status_code=201)
+def join_event(creator_id: UUID, event_id: UUID, ctx: Context):
+    conn, uid = ctx
+    actor = creator_actor(conn, uid, creator_id, "creator.events.join", binding=True)
+    event = conn.execute("""
+        SELECT e.* FROM events e JOIN organizations o ON o.id=e.org_id AND o.status='active'
+        WHERE e.id=%s FOR UPDATE OF e
+        """, (event_id,)).fetchone()
+    if event is None or event["mode"] != "walk_in":
+        raise missing()
+    if event["status"] != "published":
+        raise conflict("This event is not open to join")
+    if conn.execute("""SELECT 1 FROM event_registrations WHERE event_id=%s AND creator_id=%s
+                       AND status IN ('pending_approval','confirmed','attended')""", (event_id, creator_id)).fetchone():
+        raise conflict("You already joined this event")
+    verified = conn.execute("SELECT verification_status='verified' AS ok FROM creators WHERE id=%s",
+                            (creator_id,)).fetchone()["ok"]
+    if event["verified_creators_only"] and not verified:
+        raise conflict("Walk-in events are for verified creators. Finish verification first.")
+    status = "pending_approval" if event["requires_approval"] else "confirmed"
+    registration = conn.execute("""
+        INSERT INTO event_registrations(org_id,event_id,creator_id,status,joined_by_user_id,joined_via_manager_id)
+        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (event["org_id"], event_id, creator_id, status, uid, actor["manager_id"])).fetchone()["id"]
+    if status == "confirmed":
+        engage_relationship(conn, event["org_id"], creator_id, event["owner_member_id"], event["branch_id"],
+                            event_id=event_id)
+        open_brand_thread(conn, event["org_id"], creator_id, "event_registration", registration,
+                          event["owner_member_id"], event["branch_id"])
+    audit(conn, uid, "event.joined", "event_registration", registration, creator_id=creator_id,
+          manager_id=actor["manager_id"])
+    return {"id": registration, "status": status, "event": read_event(conn, event_id, registrations=False)}

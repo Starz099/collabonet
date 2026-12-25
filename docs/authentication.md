@@ -3,14 +3,20 @@
 ## Client configuration
 
 The frontend uses Neon Managed Better Auth when `VITE_NEON_AUTH_URL` is
-configured. For local UI work only, `VITE_DEMO_MODE=true` enables a demo
-workspace picker in the Vite development server, with sample company and creator
-roles. The bypass is compiled out of production builds. Demo mode does not
-disable API authentication: all `/api/v1` routes still require a verified Neon
-JWT, and live messaging is unavailable to demo identities. Without either a
-configured Neon Auth URL or local demo mode, the account page reports that
-sign-in is not configured. Workspace permissions for real accounts are derived
-from the server-side account and role tables.
+configured. For local work only, `VITE_DEMO_MODE=true` replaces the sign-in page
+in the Vite development server with a picker of the personas seeded by
+`python -m db.seed`. The bypass is compiled out of production builds. Demo mode
+does not disable API authentication: the API (with `DEMO_AUTH=true` and a
+`DEMO_AUTH_SECRET` of 32 or more characters) signs a short-lived token for the
+chosen persona's `demo:<key>` subject, and every `/api/v1` call, including live
+messaging, goes through the same token verification and permission checks as a
+Neon account. The API rejects demo tokens when `DEMO_AUTH` is off or
+`APP_ENV=production`, and rejects `demo:` subjects on Neon tokens. Steps that
+need a second factor (signing, funding, releases, disputes, role and payout
+changes) get a single-use proof from `POST /api/v1/demo/step-up`, which is also
+demo-only. Without either a configured Neon Auth URL or local demo mode, the
+account page reports that sign-in is not configured. Workspace permissions are
+derived from the server-side account and role tables.
 
 ## Why a signed-in user could not reach the inbox
 

@@ -12,7 +12,7 @@ const live = (c) => c && ["invited", "engaged"].includes(c.status) || (c?.status
 export function outreachChip(state, creatorId, person) {
   const c = state.claims[creatorId] || { status: "available", delegations: [] };
   const mine = c.ownerId === person.id;
-  if (c.needsReassign) return { kind: "unassigned", tone: "warn", label: "Unassigned, in reassignment queue", mine: false, ownerName: null, claim: c, canClaim: false, note: "A Brand Manager or Branch Manager reassigns this creator." };
+  if (c.needsReassign) return { kind: "unassigned", tone: "warn", label: "Unassigned, in reassignment queue", mine: false, ownerName: null, claim: c, canClaim: false, note: "An Owner or Brand Manager reassigns this creator." };
   if (c.status === "cooldown" && c.cooldownUntil >= TODAY) {
     // Cooldown is per brief or event. It is brand-wide only when the creator chose "Not interested in this brand".
     const scope = c.cooldownScope === "brief" && c.cooldownRef ? "brief" : "brand";

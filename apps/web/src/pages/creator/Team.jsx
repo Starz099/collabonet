@@ -3,16 +3,19 @@ import { Lock, UserPlus } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { fmtDate } from "../../lib/data.js";
 import { PRESET_INFO } from "../../lib/perms.js";
+import { payoutInput } from "../../features/workspace/adapters.js";
 import { Avatar, Biometric, Button, Card, CardHead, Chip, Confirm, Field, Input, Modal, PageHeader, Row, Select, Tabs, Toggle } from "../../components/ui.jsx";
+import { StatusChip } from "../../components/bits.jsx";
 
 const TOGGLES = [["amounts", "Payment amounts", "Lets the manager see payment amounts."], ["earnings", "Earnings history", "Lets the manager see what you earned."], ["disputes", "Dispute details", "Lets the manager read dispute details. Decisions stay yours."], ["delegatedSigning", "Delegated signing", "Off by default. The manager can sign up to the cap below."], ["askFirst", "Ask me first", "Every binding manager action waits for your confirmation."]];
+const isEmail = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 
 // Creator only. Never shown to a manager.
 export default function CreatorTeam() {
   const { state, act } = useApp();
   const [tab, setTab] = useState("managers");
   const [invite, setInvite] = useState(false);
-  const [f, setF] = useState({ name: "", preset: "negotiator" });
+  const [f, setF] = useState({ email: "", preset: "negotiator" });
   const [revoke, setRevoke] = useState(null);
   const [acct, setAcct] = useState("");
   const [bio, setBio] = useState(false);
@@ -64,7 +67,7 @@ export default function CreatorTeam() {
           <Card>
             <CardHead title="Payout account" sub="Creator-only. Step-up authentication and a 48 hour cooling-off after any change." />
             <div className="px-5 py-2"><Row label="Account">{s.payout.account}</Row><Row label="Cooling-off">{s.payout.cooldownUntil ? `Until ${fmtDate(s.payout.cooldownUntil)}` : "None"}</Row></div>
-            <div className="space-y-3 border-t border-line p-5"><Field label="New account"><Input value={acct} onChange={(e) => setAcct(e.target.value)} placeholder="Bank name •• last four" /></Field><Button variant="secondary" disabled={!acct.trim()} onClick={() => setBio(true)}>Change payout account</Button></div>
+            <div className="space-y-3 border-t border-line p-5"><Field label="New account" hint="For example: HDFC Bank 4821"><Input value={acct} onChange={(e) => setAcct(e.target.value)} placeholder="Bank name and last four digits" /></Field><Button variant="secondary" disabled={!payoutInput(acct)} onClick={() => setBio(true)}>Change payout account</Button></div>
           </Card>
           <Card>
             <CardHead title="Security and routing" />
@@ -74,13 +77,13 @@ export default function CreatorTeam() {
         </div>
       )}
 
-      {tab === "access" && (state.accessRequests.length === 0 ? <Card className="p-8 text-center text-sm text-muted">No access requests. Locked items show as 🔒 to managers, who can ask for access.</Card> : <Card className="divide-y divide-line">{state.accessRequests.map((r) => <div key={r.id} className="px-5 py-3.5 text-sm"><b>{r.by}</b> asked for access to <b>{r.item}</b> <span className="text-xs text-faint">· {fmtDate(r.at)}</span></div>)}</Card>)}
+      {tab === "access" && (state.accessRequests.length === 0 ? <Card className="p-8 text-center text-sm text-muted">No access requests. Locked items show as 🔒 to managers, who can ask for access.</Card> : <Card className="divide-y divide-line">{state.accessRequests.map((r) => <div key={r.id} className="flex flex-wrap items-center gap-3 px-5 py-3.5 text-sm"><span className="min-w-0 flex-1"><b>{r.by}</b> asked for access to <b>{r.item}</b> <span className="text-xs text-faint">· {fmtDate(r.at)}</span></span>{r.status && <StatusChip status={r.status} />}</div>)}</Card>)}
 
-      <Modal open={invite} onClose={() => setInvite(false)} title="Invite a manager" footer={<><Button variant="secondary" onClick={() => setInvite(false)}>Cancel</Button><Button disabled={!f.name.trim()} onClick={() => { if (act("MANAGER_INVITE", f)) setInvite(false); }}>Send invite</Button></>}>
-        <div className="space-y-3"><Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field><Field label="Scope preset" hint={PRESET_INFO[f.preset].does}><Select value={f.preset} onChange={(e) => setF({ ...f, preset: e.target.value })}>{Object.entries(PRESET_INFO).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
+      <Modal open={invite} onClose={() => setInvite(false)} title="Invite a manager" footer={<><Button variant="secondary" onClick={() => setInvite(false)}>Cancel</Button><Button disabled={!isEmail(f.email)} onClick={async () => { if (await act("MANAGER_INVITE", f)) { setInvite(false); setF({ ...f, email: "" }); } }}>Send invite</Button></>}>
+        <div className="space-y-3"><Field label="Manager's email"><Input type="email" required autoComplete="off" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@agency.com" /></Field><Field label="Scope preset" hint={PRESET_INFO[f.preset].does}><Select value={f.preset} onChange={(e) => setF({ ...f, preset: e.target.value })}>{Object.entries(PRESET_INFO).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field></div>
       </Modal>
       <Confirm open={!!revoke} onClose={() => setRevoke(null)} danger title={`Revoke ${revoke?.name}?`} text="Their sessions end and pending actions freeze. The history stays and running deals continue with you. Brands are told your contact changed." cta="Revoke" onConfirm={() => act("MANAGER_REVOKE", { key: revoke.key })} />
-      <Biometric open={bio} onClose={() => setBio(false)} title="Step-up authentication" detail="Changing the payout account needs biometrics, starts a 48 hour cooling-off and sends an alert." onConfirm={() => { act("PAYOUT_CHANGE", { account: acct }); setAcct(""); }} />
+      <Biometric open={bio} onClose={() => setBio(false)} title="Step-up authentication" detail="Changing the payout account needs biometrics, starts a 48 hour cooling-off and sends an alert." onConfirm={async () => { if (await act("PAYOUT_CHANGE", { account: acct })) setAcct(""); }} />
     </>
   );
 }

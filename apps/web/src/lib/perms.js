@@ -123,6 +123,8 @@ const ownDeal = (p, deal) => deal && (["owner", "brand_manager", "finance"].incl
 
 export function canDecideApproval(state, session, ap) {
   if (session.persona !== "brand") return false;
+  // The API computes this per request from the caller's grants, branch and role.
+  if (typeof ap.canDecide === "boolean") return ap.canDecide;
   const p = session.person;
   if (ap.status !== "pending" || ap.requesterId === p.id) return false;
   if (ap.type === "handoff") {
@@ -152,7 +154,7 @@ export function authorize(state, session, a) {
     case "SEND_INVITES":
     case "INVITE_WITHDRAW":
     case "FORCE_REASSIGN":
-      if (a.type === "FORCE_REASSIGN") return ["owner", "brand_manager", "branch_manager"].includes(p.role) ? { ok: true } : deny("Only a Branch Manager, Brand Manager or Owner reassigns a creator.");
+      if (a.type === "FORCE_REASSIGN") return ["owner", "brand_manager"].includes(p.role) ? { ok: true } : deny("Only a Brand Manager or Owner reassigns a creator.");
       return need("claimInvite", "Finance cannot contact creators.") || { ok: true };
     case "BRIEF_SAVE":
     case "EVENT_SAVE":
@@ -226,9 +228,10 @@ export function authorize(state, session, a) {
     }
     case "TEAM_ADD_MEMBER":
     case "TEAM_SET_ROLE":
-    case "CUSTOM_ROLE_SAVE":
     case "TEAM_OFFBOARD":
       return need("manageTeam") || { ok: true };
+    case "CUSTOM_ROLE_SAVE":
+      return need("manageTeam") || (p.role === "branch_manager" ? deny("Only an Owner or Brand Manager creates custom roles.") : { ok: true });
     case "APPROVAL_DECIDE": {
       const ap = state.approvals.find((x) => x.id === a.approvalId);
       return ap && canDecideApproval(state, session, ap) ? { ok: true } : deny("This request is not yours to decide, or is above your limit.");

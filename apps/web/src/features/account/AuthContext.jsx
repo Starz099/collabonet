@@ -2,18 +2,38 @@ import {createContext,useContext,useCallback,useEffect,useRef,useState} from "re
 import {authClient,demoMode} from "../../auth.js";
 import {api,invalidateTokens,onApiAuthFailure} from "../messaging/api.js";
 import {initialState,resolveAccount,accountFailure} from "./session-state.js";
-import {useApp} from "../../store.jsx";
+import {demoPersona,setDemoPersona} from "./demo-session.js";
 
 const Context=createContext(null);
 export const useAuth=()=>useContext(Context);
 
+// Demo mode signs in as a seeded persona through POST /api/v1/demo/session, then loads the
+// same /account the real sign-in uses. The account, roles and data all come from the API.
+async function resolveDemoAccount(){
+  const key=demoPersona();
+  if(!key)return initialState("signedout");
+  try{
+    const result=await api("/account");
+    if(result.state!=="ready")throw Object.assign(Error("This demo persona has no workspace."),{status:403});
+    return {...initialState("ready"),identity:{id:result.subject,name:result.user.full_name,email:`${key}@demo`,demoKey:key},account:result.user};
+  }catch(e){return accountFailure(e,{id:"demo:"+key,demoKey:key});}
+}
+
 export function AuthProvider({children}){
-  const app=useApp();
-  const [state,setState]=useState(()=>initialState(!demoMode&&authClient?"loading":demoMode?"signedout":"unconfigured"));
+  const [state,setState]=useState(()=>initialState(demoMode?(demoPersona()?"loading":"signedout"):authClient?"loading":"unconfigured"));
   const current=useRef(state), epoch=useRef(0), inFlight=useRef(null), signingOut=useRef(false), lastCheck=useRef(0);
   const publish=useCallback(next=>{current.current=next;setState(next);},[]);
   const refresh=useCallback(({restart=false}={})=>{
-    if(demoMode||!authClient||signingOut.current)return Promise.resolve();
+    if(demoMode){
+      if(restart||!inFlight.current){
+        invalidateTokens();
+        const n=++epoch.current;
+        if(demoPersona())publish({...initialState("loading"),identity:current.current.identity});
+        inFlight.current=resolveDemoAccount().then(next=>{if(n===epoch.current)publish(next);}).finally(()=>{inFlight.current=null;});
+      }
+      return inFlight.current;
+    }
+    if(!authClient||signingOut.current)return Promise.resolve();
     if(inFlight.current&&!restart)return inFlight.current;
     if(restart)invalidateTokens({block:true});
     const n=++epoch.current;
@@ -46,7 +66,7 @@ export function AuthProvider({children}){
     return work;
   },[publish]);
   useEffect(()=>{
-    if(demoMode)return;
+    if(demoMode){refresh({restart:true});return;}
     refresh();
     const check=()=>{
       // Recheck healthy sessions and cross-tab sign-ins, but stop automatic
@@ -65,8 +85,14 @@ export function AuthProvider({children}){
     });
     return()=>{epoch.current++;inFlight.current=null;invalidateTokens({block:true});off();clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[refresh,publish]);
+  // Demo only: switch to another seeded persona. Clears cached tokens and reloads the account.
+  const signInDemo=useCallback(key=>{
+    setDemoPersona(key);
+    invalidateTokens();
+    return refresh({restart:true});
+  },[refresh]);
   const signOut=async()=>{
-    if(demoMode){app.signOut();return;}
+    if(demoMode){setDemoPersona("");invalidateTokens();++epoch.current;publish(initialState("signedout"));return;}
     if(signingOut.current)return;
     signingOut.current=true;
     ++epoch.current;inFlight.current=null;
@@ -81,11 +107,6 @@ export function AuthProvider({children}){
       await refresh();throw e;
     }finally{signingOut.current=false;}
   };
-  const actor=app.actor;
-  const demoIdentity=demoMode&&actor?{id:app.session.key,name:actor.name,email:`${app.session.key}@demo.local`}:null;
-  const demoAccount=demoMode&&actor?{id:app.session.key,full_name:actor.name,sides:[actor.persona],inbox_sides:[],workspaces:[]}:null;
-  const value=demoMode
-    ?{...initialState(actor?"ready":"signedout"),identity:demoIdentity,account:demoAccount,refresh,signOut}
-    :{...state,refresh,signOut};
+  const value={...state,refresh,signOut,signInDemo};
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

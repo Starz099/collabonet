@@ -36,7 +36,7 @@ export default function FindWork() {
                   <div className="flex items-start justify-between gap-2"><h3 className="font-medium">{b.title}</h3><Chip>{b.genre}</Chip></div>
                   <p className="mt-1 text-sm text-muted">{b.description}</p>
                   <p className="mt-3 text-xs text-muted">{b.deliverables} · {b.platforms.join(", ")} · due {fmtDate(b.deadline)}</p>
-                  <p className="mt-1 text-xs text-muted">Lumen Beverages, {b.branch} · budget {inr(b.budget)}</p>
+                  <p className="mt-1 text-xs text-muted">{b.orgName}, {b.branch} · budget {inr(b.budget)}</p>
                   <div className="mt-auto pt-4">{a ? <Chip tone={a.status === "accepted" ? "ok" : "info"}>{a.status === "accepted" ? "Accepted" : "Applied"}</Chip> : <Button size="sm" disabled={!ok.ok} title={ok.ok ? "" : ok.reason} onClick={() => { setApply(b); setPitch(""); setRate(profile.rates.Reel || profile.rates.Video || 30000); }}>Apply</Button>}</div>
                 </Card>
               </BlurFade>

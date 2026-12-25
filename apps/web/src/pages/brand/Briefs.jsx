@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
-import { CREATORS, creatorById, fmtDate, inr } from "../../lib/data.js";
+import { CREATORS, GENRES, ORG, creatorById, fmtDate, inr } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
 import { authorize, brandMay } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
@@ -17,7 +17,7 @@ export const briefTone = { draft: "muted", pending_approval: "warn", open: "ok",
 function BriefEditor({ open, onClose }) {
   const { act, session } = useApp();
   const p = session.person;
-  const [f, setF] = useState({ title: "", description: "", deliverables: "", budget: 100000, deadline: "", genre: "Food", platforms: ["Instagram"], needed: 1, branch: p.branch || "Mumbai" });
+  const [f, setF] = useState({ title: "", description: "", deliverables: "", budget: 20000, deadline: "", genre: "Food & Beverage", platforms: ["Instagram"], needed: 1, branch: p.branch || ORG.branches[0] || "" });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const ok = f.title.trim() && f.deliverables.trim() && f.deadline && f.budget > 0;
   return (
@@ -26,14 +26,14 @@ function BriefEditor({ open, onClose }) {
         <Field label="Title" className="sm:col-span-2"><Input value={f.title} onChange={(e) => set("title", e.target.value)} /></Field>
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         <Field label="Deliverables" hint="Comma separated. They prefill the contract." className="sm:col-span-2"><Input value={f.deliverables} onChange={(e) => set("deliverables", e.target.value)} placeholder="2 reels, 1 story set" /></Field>
-        <Field label="Budget (₹)" hint={p.role === "marketing" ? "Publishing above ₹1,50,000 needs a Branch or Brand Manager." : undefined}><Input type="number" value={f.budget} onChange={(e) => set("budget", e.target.value)} /></Field>
+        <Field label="Budget (₹)" hint={Number.isFinite(p.limits.approval) ? `Publishing above your approval limit of ${inr(p.limits.approval)} needs a Branch or Brand Manager.` : undefined}><Input type="number" value={f.budget} onChange={(e) => set("budget", e.target.value)} /></Field>
         <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
-        <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}>{["Food", "Lifestyle", "Tech", "Beverages", "Fitness", "Travel"].map((g) => <option key={g}>{g}</option>)}</Select></Field>
+        <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}>{GENRES.map((g) => <option key={g}>{g}</option>)}</Select></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.needed} onChange={(e) => set("needed", e.target.value)} /></Field>
         <Field label="Platforms" className="sm:col-span-2">
           <div className="flex gap-4 pt-1.5 text-sm">{["Instagram", "YouTube"].map((pl) => <label key={pl} className="flex items-center gap-2"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.platforms.includes(pl)} onChange={(e) => set("platforms", e.target.checked ? [...f.platforms, pl] : f.platforms.filter((x) => x !== pl))} />{pl}</label>)}</div>
         </Field>
-        {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}><option>Mumbai</option><option>Delhi</option></Select></Field>}
+        {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
       </div>
     </Modal>
   );
@@ -95,7 +95,7 @@ export function BriefDetail() {
   const mineOrManager = p.role !== "marketing" || b.ownerId === p.id || (state.claims && Object.values(state.claims).some((c) => c.delegations.some((d) => d.briefId === b.id && d.personId === p.id)));
   const canHandle = brandMay(p, "handleApplications") && mineOrManager && (p.scope !== "branch" || p.role === "marketing" || p.branch === b.branch);
   const canPublish = b.status === "draft" && brandMay(p, "publishBrief") && (p.role !== "marketing" || b.ownerId === p.id);
-  const threadOf = (cid) => state.threads.find((t) => t.creatorId === cid && !t.kind);
+  const threadOf = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === b.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
 
   return (
     <>

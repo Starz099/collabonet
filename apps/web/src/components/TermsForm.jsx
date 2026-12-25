@@ -78,10 +78,10 @@ export function ProposeContract({ thread, onClose }) {
   return (
     <Modal open onClose={onClose} wide title="Propose contract">
       {existing ? (
-        <div className="space-y-3 text-sm"><p>A deal for this source already exists: <b>{existing.title}</b> ({existing.id}).</p><Button onClick={() => nav(`/brand/deals/${existing.id}`)}>Open deal room</Button></div>
+        <div className="space-y-3 text-sm"><p>A deal for this source already exists: <b>{existing.title}</b> ({existing.number || existing.id}).</p><Button onClick={() => nav(`/brand/deals/${existing.id}`)}>Open deal room</Button></div>
       ) : (
         <TermsForm withTitle initial={prefillTerms(state, thread)} submitLabel="Open deal room" onCancel={onClose} hint={`Prefilled from ${thread.source.kind} "${thread.source.title}" and the chat so far. You can edit before sending.`}
-          onSubmit={(terms) => { if (act("DEAL_CREATE", { threadId: thread.id, terms })) { const id = getState().lastDealId; onClose(); nav(`/brand/deals/${id}`); } }} />
+          onSubmit={async (terms) => { if (await act("DEAL_CREATE", { threadId: thread.id, originId: thread.source.originId, terms })) { const id = getState().lastDealId; onClose(); nav(`/brand/deals/${id}`); } }} />
       )}
     </Modal>
   );
