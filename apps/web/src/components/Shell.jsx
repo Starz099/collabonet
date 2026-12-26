@@ -14,6 +14,7 @@ import { ActingAsBanner } from "../features/creator-team/ManagerView.jsx";
 import InviteNotice from "../features/creator-team/InviteNotice.jsx";
 import NotificationBell from "../features/company/NotificationBell.jsx";
 import { Brandmark } from "./Brandmark.jsx";
+import { ShellUtilitiesCtx } from "./PageLayout.jsx";
 import TabStrip from "./tabs/TabStrip.jsx";
 import TabHost from "./tabs/TabHost.jsx";
 import { TabsProvider, useTabs } from "./tabs/TabsContext.jsx";
@@ -97,6 +98,20 @@ function ShellInner() {
 
   const sections = useMemo(() => groupNav(nav), [nav]);
   const go = (to) => { tabs.navigateActive(to); setOpen(false); };
+
+  // Workspace controls render on the page header row (see PageLayout).
+  const utilities = useMemo(() => (
+    <>
+      {session.persona === "brand" && p.scope === "org" && !current.startsWith("/brand/discover") && (
+        <Select value={branchView} onChange={(e) => setBranchView(e.target.value)} className="h-8 w-40 text-[13px]">
+          <option>All branches</option>
+          {ORGDATA.branches.map((b) => <option key={b}>{b}</option>)}
+        </Select>
+      )}
+      {session.persona === "brand" && p.scope === "branch" && <Chip>Branch: {p.branch}</Chip>}
+      {isBrand && session.orgId && <NotificationBell orgId={session.orgId} />}
+    </>
+  ), [session.persona, session.orgId, p.scope, p.branch, current, branchView, setBranchView, isBrand]);
 
   const cta = isAgency
     ? { label: "New Pitch", to: "/agency/campaigns", allowed: canAny(session, ["org.pitches.list.view"]) }
@@ -203,21 +218,13 @@ function ShellInner() {
               onHome={() => tabs.navigateActive(tabs.home.path)}
             />
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {session.persona === "brand" && p.scope === "org" && !current.startsWith("/brand/discover") && (
-              <Select value={branchView} onChange={(e) => setBranchView(e.target.value)} className="h-8 w-40 text-[13px]">
-                <option>All branches</option>
-                {ORGDATA.branches.map((b) => <option key={b}>{b}</option>)}
-              </Select>
-            )}
-            {session.persona === "brand" && p.scope === "branch" && <Chip>Branch: {p.branch}</Chip>}
-            {isBrand && session.orgId && <NotificationBell orgId={session.orgId} />}
-          </div>
         </div>
         <InviteNotice />
         {session.isManager && <ActingAsBanner />}
         <main className="relative min-h-0 flex-1">
-          <TabHost persona={session.persona} />
+          <ShellUtilitiesCtx.Provider value={utilities}>
+            <TabHost persona={session.persona} />
+          </ShellUtilitiesCtx.Provider>
         </main>
       </div>
       <Toast toast={state.toast} />
