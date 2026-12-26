@@ -211,16 +211,16 @@ export const BRAND_NAV = [
   { to: "/brand/discover", label: "Discover Creators", icon: "Search", keys: [ORG.discover] },
   { to: "/brand/briefs", label: "Briefs", icon: "FileText", keys: [ORG.briefs] },
   { to: "/brand/events", label: "Events", icon: "Ticket", keys: [ORG.events] },
-  { to: "/brand/roster", label: "Roster", icon: "Users", keys: [ORG.roster] },
-  { to: "/brand/inbox", label: "Inbox", icon: "MessageSquare", keys: [ORG.inbox] },
-  { to: "/brand/deals", label: "Deals", icon: "Handshake", keys: [ORG.deals] },
-  { to: "/brand/calendar", label: "Calendar", icon: "Calendar", keys: [ORG.calendar] },
-  { to: "/brand/portfolio", label: "Company Portfolio", icon: "Building2", keys: [ORG.portfolio, ORG.portfolioEdit] },
-  { to: "/brand/approvals", label: "Approvals", icon: "ShieldCheck", keys: [ORG.approvals] },
-  { to: "/brand/audit", label: "Audit log", icon: "ScrollText", keys: ["org.audit.own.view", "org.audit.activity.view", "org.audit.money.view", "org.audit.security.view"] },
-  { to: "/brand/settings", label: "Settings", icon: "Settings", keys: ["org.settings.general.view"] },
-  { to: "/brand/agencies", label: "Agencies", icon: "Briefcase", keys: BRAND_AGENCY_KEYS },
-  { to: "/brand/team", label: "Team & Access", icon: "KeyRound", keys: [ORG.team, ORG.roles] },
+  { to: "/brand/roster", label: "Roster", icon: "Users", group: "Workspace", keys: [ORG.roster] },
+  { to: "/brand/inbox", label: "Inbox", icon: "MessageSquare", group: "Workspace", badge: "inbox", keys: [ORG.inbox] },
+  { to: "/brand/deals", label: "Deals", icon: "Handshake", group: "Workspace", keys: [ORG.deals] },
+  { to: "/brand/calendar", label: "Calendar", icon: "Calendar", group: "Workspace", keys: [ORG.calendar] },
+  { to: "/brand/portfolio", label: "Company Portfolio", icon: "Building2", group: "Company", keys: [ORG.portfolio, ORG.portfolioEdit] },
+  { to: "/brand/approvals", label: "Approvals", icon: "ShieldCheck", group: "Company", keys: [ORG.approvals] },
+  { to: "/brand/agencies", label: "Agencies", icon: "Briefcase", group: "Company", keys: BRAND_AGENCY_KEYS },
+  { to: "/brand/team", label: "Team & Access", icon: "KeyRound", group: "Company", keys: [ORG.team, ORG.roles] },
+  { to: "/brand/audit", label: "Audit log", icon: "ScrollText", group: "Company", keys: ["org.audit.own.view", "org.audit.activity.view", "org.audit.money.view", "org.audit.security.view"] },
+  { to: "/brand/settings", label: "Settings", icon: "Settings", group: "Company", keys: ["org.settings.general.view"] },
 ];
 
 export const CREATOR_NAV = [
@@ -228,14 +228,14 @@ export const CREATOR_NAV = [
   { to: "/creator/find-work", label: "Find Work", icon: "Search", keys: [CREATOR.briefs] },
   { to: "/creator/invites", label: "Invites & Applications", icon: "Mail", keys: [CREATOR.invites] },
   { to: "/creator/network", label: "Network", icon: "Share2", keys: [CREATOR.network] },
-  { to: "/creator/inbox", label: "Inbox", icon: "MessageSquare", keys: [CREATOR.inbox] },
-  { to: "/creator/deals", label: "Deals", icon: "Handshake", keys: [CREATOR.terms, CREATOR.deliverables] },
-  { to: "/creator/earnings", label: "Earnings", icon: "Wallet", keys: [CREATOR.earnings] },
-  { to: "/creator/calendar", label: "Calendar", icon: "Calendar", keys: [CREATOR.calendar] },
-  { to: "/creator/profile", label: "Profile", icon: "UserRound", keys: [CREATOR.profile] },
-  { to: "/creator/team", label: "Team & Manager", icon: "KeyRound", keys: [CREATOR.team], ownerOnly: true },
-  { to: "/creator/agency", label: "Agency", icon: "Building2", keys: [CREATOR.team], ownerOnly: true },
-  { to: "/creator/activity", label: "Activity", icon: "Activity", keys: [CREATOR.activity] },
+  { to: "/creator/inbox", label: "Inbox", icon: "MessageSquare", group: "Workspace", badge: "inbox", keys: [CREATOR.inbox] },
+  { to: "/creator/deals", label: "Deals", icon: "Handshake", group: "Workspace", keys: [CREATOR.terms, CREATOR.deliverables] },
+  { to: "/creator/earnings", label: "Earnings", icon: "Wallet", group: "Workspace", keys: [CREATOR.earnings] },
+  { to: "/creator/calendar", label: "Calendar", icon: "Calendar", group: "Workspace", keys: [CREATOR.calendar] },
+  { to: "/creator/profile", label: "Profile", icon: "UserRound", group: "Account", keys: [CREATOR.profile] },
+  { to: "/creator/team", label: "Team & Manager", icon: "KeyRound", group: "Account", keys: [CREATOR.team], ownerOnly: true },
+  { to: "/creator/agency", label: "Agency", icon: "Building2", group: "Account", keys: [CREATOR.team], ownerOnly: true },
+  { to: "/creator/activity", label: "Activity", icon: "Activity", group: "Account", keys: [CREATOR.activity] },
 ];
 
 const BINDING = new Set(["respondInvite", "joinEvent", "apply", "counter", "sign", "submit"]);
@@ -276,12 +276,12 @@ export const AGENCY_NAV = [
   { to: "/agency/find-creators", label: "Find Creators", icon: "Search", keys: ["org.talent.creators.search"] },
   { to: "/agency/talent", label: "Talent", icon: "Users", keys: ["org.talent.roster.view", "org.talent.requests.view"] },
   { to: "/agency/opportunities", label: "Opportunities", icon: "Briefcase", keys: ["org.opportunities.briefs.view"] },
-  { to: "/agency/brands", label: "Brands", icon: "Handshake", keys: ["org.brands.directory.view"] },
-  { to: "/agency/campaigns", label: "Pitches & Campaigns", icon: "Megaphone", keys: ["org.pitches.list.view", "org.campaigns.list.view"] },
-  { to: "/agency/inbox", label: "Inbox", icon: "MessageSquare", keys: ["org.inbox.threads.view"] },
-  { to: "/agency/team", label: "Team & Access", icon: "KeyRound", keys: ["org.team.members.view", "org.team.roles.view"] },
-  { to: "/agency/branches", label: "Branches", icon: "GitBranch", keys: ["org.branches.list.view"] },
-  { to: "/agency/portfolio", label: "Agency Portfolio", icon: "Building2", keys: ["org.portfolio.draft.view", "org.portfolio.basics.edit"] },
+  { to: "/agency/brands", label: "Brands", icon: "Handshake", group: "Workspace", keys: ["org.brands.directory.view"] },
+  { to: "/agency/campaigns", label: "Pitches & Campaigns", icon: "Megaphone", group: "Workspace", keys: ["org.pitches.list.view", "org.campaigns.list.view"] },
+  { to: "/agency/inbox", label: "Inbox", icon: "MessageSquare", group: "Workspace", badge: "inbox", keys: ["org.inbox.threads.view"] },
+  { to: "/agency/team", label: "Team & Access", icon: "KeyRound", group: "Company", keys: ["org.team.members.view", "org.team.roles.view"] },
+  { to: "/agency/branches", label: "Branches", icon: "GitBranch", group: "Company", keys: ["org.branches.list.view"] },
+  { to: "/agency/portfolio", label: "Agency Portfolio", icon: "Building2", group: "Company", keys: ["org.portfolio.draft.view", "org.portfolio.basics.edit"] },
 ];
 
 export function navFor(state, session) {
@@ -292,6 +292,19 @@ export function navFor(state, session) {
   }
   if (!session.isManager) return CREATOR_NAV.map((n) => ({ ...n, state: "ok" }));
   return CREATOR_NAV.filter((n) => !n.ownerOnly).map((n) => ({ ...n, state: canAny(session, n.keys) ? "ok" : "locked" }));
+}
+
+// Collapses a nav list into ordered sections. Items with no `group` form the
+// leading unlabelled section, matching the sidebar reference.
+export function groupNav(nav) {
+  const out = [];
+  for (const item of nav) {
+    const name = item.group || "";
+    const last = out[out.length - 1];
+    if (last && last.name === name) last.items.push(item);
+    else out.push({ name, items: [item] });
+  }
+  return out;
 }
 
 // ---- resource-aware checks -------------------------------------------------
