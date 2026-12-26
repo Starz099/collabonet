@@ -39,14 +39,14 @@ const preview = (m) => (!m ? "" : m.kind === "voice" ? "🎤 Voice message" : m.
 function Rich({ text, q }) {
   const parts = text.split(URL_RE);
   return parts.map((p, i) => {
-    if (/^https?:\/\//.test(p)) return <a key={i} href={p} target="_blank" rel="noreferrer" className="break-all text-[#027eb5] underline">{p}</a>;
+    if (/^https?:\/\//.test(p)) return <a key={i} href={p} target="_blank" rel="noreferrer" className="break-all text-info underline">{p}</a>;
     if (!q) return <Fragment key={i}>{p}</Fragment>;
-    return <Fragment key={i}>{p.split(new RegExp(`(${esc(q)})`, "ig")).map((x, k) => (x.toLowerCase() === q.toLowerCase() ? <mark key={k} className="rounded bg-[#ffd279] px-0.5 text-black">{x}</mark> : x))}</Fragment>;
+    return <Fragment key={i}>{p.split(new RegExp(`(${esc(q)})`, "ig")).map((x, k) => (x.toLowerCase() === q.toLowerCase() ? <mark key={k} className="rounded bg-highlight px-0.5 text-black">{x}</mark> : x))}</Fragment>;
   });
 }
 
 const DarkAvatar = ({ name, size = 40 }) => (
-  <span style={{ width: size, height: size, fontSize: size * 0.36 }} className="grid shrink-0 place-items-center rounded-full bg-[#d1fae5] font-semibold text-[#065f46]">{name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span>
+  <span style={{ width: size, height: size, fontSize: size * 0.36 }} className="grid shrink-0 place-items-center rounded-full bg-soft font-semibold text-accent">{name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span>
 );
 
 const kindOf = mediaKind;
@@ -94,31 +94,31 @@ function InboxView({inbox,side,workspaceId}) {
   const preference=async(id,v)=>{try{await api(pathFor(id)+"/preferences","PATCH",v);refresh();}catch(e){setError(e.message);}};
   const openThread=async e=>{e.preventDefault();if(!isUuid(originId.trim())){setError("Enter a valid accepted collaboration UUID.");return;}try{const d=await api("/conversations","POST",{origin_type:originType,origin_id:originId.trim()});await refresh();nav(base+"/inbox/"+d.id);setOpenForm(false);setError("");}catch(e){setError(e.message);}};
   return (
-    <div className="flex h-full min-h-0 w-full overflow-hidden bg-white text-[#171717]" data-testid="inbox">
+    <div className="flex h-full min-h-0 w-full overflow-hidden bg-white text-ink" data-testid="inbox">
       {/* chat list */}
-      <aside className={cn("flex w-80 shrink-0 flex-col border-r border-[#e5e5e5] max-lg:w-64 max-md:w-full",threadId&&t&&"max-md:hidden")}>
-        <div className="flex items-center justify-between px-4 pb-4 pt-4"><h1 className="text-2xl font-semibold">Chats</h1><span className="flex items-center gap-3">{side==="brand"&&<PrivilegedOpen/>}{side!=="agency"&&<button onClick={()=>setOpenForm(v=>!v)} className="text-sm text-[#12685b]">Open chat</button>}</span></div>
+      <aside className={cn("flex w-80 shrink-0 flex-col border-r border-line max-lg:w-64 max-md:w-full",threadId&&t&&"max-md:hidden")}>
+        <div className="flex items-center justify-between px-4 pb-4 pt-4"><h1 className="text-2xl font-semibold">Chats</h1><span className="flex items-center gap-3">{side==="brand"&&<PrivilegedOpen/>}{side!=="agency"&&<button onClick={()=>setOpenForm(v=>!v)} className="text-sm text-accent">Open chat</button>}</span></div>
         {openForm&&<form onSubmit={openThread} className="mx-3 mb-2 space-y-2 rounded-lg border border-line p-3 text-sm"><label className="block text-xs">Accepted collaboration<select className="block w-full border rounded p-1" value={originType} onChange={e=>setOriginType(e.target.value)}>{["invitation","application","event_registration","collab_request"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label><input aria-label="Accepted collaboration ID" placeholder="Collaboration UUID" required className="w-full rounded border p-1" value={originId} onChange={e=>setOriginId(e.target.value)}/><button className="text-accent">Open accepted chat</button></form>}
         {error&&<p role="alert" className="px-3 text-xs text-red-600">{error}<button className="ml-2 underline" onClick={()=>setError("")}>Dismiss</button></p>}
         <div className="px-4">
-          <div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-[#737373]" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search conversations" className="h-9 w-full rounded-lg bg-[#f3f2f1] pl-9 pr-3 text-sm outline-none placeholder:text-[#737373]" data-testid="chat-list-search" /></div>
+          <div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search conversations" className="h-9 w-full rounded-lg bg-soft pl-9 pr-3 text-sm outline-none placeholder:text-muted" data-testid="chat-list-search" /></div>
           <div className="mt-3 flex flex-wrap gap-1.5 pb-4">
-            {[["all", "All"], ["unread", `Unread ${threads.filter((x) => unread(x)).length || ""}`], ["fav", "Pinned"], ["archived","Archived"]].map(([k, l]) => <button key={k} onClick={() => setFilter(k)} className={cn("rounded-full px-3 py-1 text-xs", filter === k ? "bg-[#12685b] text-white" : "bg-[#f3f2f1] text-[#171717] hover:bg-[#e9e8e7]")}>{l}</button>)}
+            {[["all", "All"], ["unread", `Unread ${threads.filter((x) => unread(x)).length || ""}`], ["fav", "Pinned"], ["archived","Archived"]].map(([k, l]) => <button key={k} onClick={() => setFilter(k)} className={cn("rounded-full px-3 py-1 text-xs", filter === k ? "bg-accent text-white" : "bg-soft text-ink hover:bg-line")}>{l}</button>)}
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {list.length === 0 && <p className="p-6 text-center text-sm text-[#737373]">{threads.length?"No chats match.":"No conversations yet. Open an accepted collaboration."}</p>}
+          {list.length === 0 && <p className="p-6 text-center text-sm text-muted">{threads.length?"No chats match.":"No conversations yet. Open an accepted collaboration."}</p>}
           {list.map((x) => {
             const hit = searchHits[x.id];
             const last = hit || (x.last_message_at?{t:x.last_message_at,text:x.preview,kind:"text",from:x.preview_mine?"mine":"other"}:null);
             const n = unread(x);
             return (
-              <Link key={x.id} to={`${base}/inbox/${x.id}`} className={cn("flex items-center gap-3 border-b border-[#e5e5e5] px-4 py-4 hover:bg-[#f5f5f5]", t?.id === x.id && "bg-[#f3f2f1]")}>
+              <Link key={x.id} to={`${base}/inbox/${x.id}`} className={cn("flex items-center gap-3 border-b border-line px-4 py-4 hover:bg-soft", t?.id === x.id && "bg-soft")}>
                 <DarkAvatar name={nameOf(x)} size={40} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-medium">{nameOf(x)}</p><span className={cn("text-xs", n ? "text-[#12685b]" : "text-[#737373]")}>{last && timeOf(last) || (last?.t.length === 10 ? new Date(last.t + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "")}</span></div>
-                  <div className="flex items-center justify-between gap-2"><p className="truncate text-[13px] text-[#737373]">{last?.from === "mine" ? "You: " : ""}{preview(last)}</p>
-                    <span className="flex items-center gap-1">{x.pinned && <Star size={12} className="fill-[#667781] text-[#737373]" />}{n > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-[#12685b] px-1.5 text-[11px] font-medium text-white">{n}</span>}</span></div>
+                  <div className="flex items-center justify-between gap-2"><p className="truncate text-sm font-medium">{nameOf(x)}</p><span className={cn("text-xs", n ? "text-accent" : "text-muted")}>{last && timeOf(last) || (last?.t.length === 10 ? new Date(last.t + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "")}</span></div>
+                  <div className="flex items-center justify-between gap-2"><p className="truncate text-[13px] text-muted">{last?.from === "mine" ? "You: " : ""}{preview(last)}</p>
+                    <span className="flex items-center gap-1">{x.pinned && <Star size={12} className="fill-muted text-muted" />}{n > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-medium text-white">{n}</span>}</span></div>
                 </div>
               </Link>
             );
@@ -127,7 +127,7 @@ function InboxView({inbox,side,workspaceId}) {
       </aside>
 
       {/* conversation */}
-      {!t ? <div className="grid flex-1 place-items-center text-[#737373] max-md:hidden">{threadId?"Conversation unavailable":"Select a conversation"}</div> : (
+      {!t ? <div className="grid flex-1 place-items-center text-muted max-md:hidden">{threadId?"Conversation unavailable":"Select a conversation"}</div> : (
         <Conversation mobileSelected={!!threadId} key={t.id} t={t} nameOf={nameOf} fav={t.pinned} onFav={()=>preference(t.id,{pinned:!t.pinned})} onPref={v=>preference(t.id,v)} nav={nav} base={base} refreshList={refresh} account={data.user} />
       )}
     </div>
@@ -184,24 +184,24 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
     <section className={cn("relative flex min-w-0 flex-1",!mobileSelected&&"max-md:hidden")} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={dropFile}>
       <div className="flex min-w-0 flex-1 flex-col">
         {/* header */}
-        <header className="flex h-[62px] shrink-0 items-center gap-1 border-b border-[#e5e5e5] bg-white px-3">
+        <header className="flex h-[62px] shrink-0 items-center gap-1 border-b border-line bg-white px-3">
           <button aria-label="Back to chats" className="md:hidden" onClick={()=>nav(base+"/inbox")}><ArrowLeft size={18}/></button>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{nameOf(t)}</p>
-            <p className="truncate text-xs text-[#737373]">{live.typing?"Typing…":"Accepted collaboration"}</p>
+            <p className="truncate text-xs text-muted">{live.typing?"Typing…":"Accepted collaboration"}</p>
           </div>
 
 
-          <IconBtn label={fav ? "Unpin conversation" : "Pin conversation"} onClick={onFav}><Star size={18} className={fav?"fill-[#12685b] text-[#12685b]":""}/></IconBtn>
+          <IconBtn label={fav ? "Unpin conversation" : "Pin conversation"} onClick={onFav}><Star size={18} className={fav?"fill-accent text-accent":""}/></IconBtn>
           <span className="max-sm:hidden"><IconBtn label={t.muted?"Unmute conversation":"Mute conversation"} active={t.muted} onClick={()=>onPref({muted:!t.muted})}><BellOff size={18}/></IconBtn></span>
           <span className="max-sm:hidden"><IconBtn label={t.archived?"Unarchive conversation":"Archive conversation"} active={t.archived} onClick={()=>onPref({archived:!t.archived})}><Archive size={18}/></IconBtn></span>
           {t.thread_type==="brand_creator"&&t.can_notes&&<span className="max-sm:hidden"><IconBtn label={mode==="notes"?"Back to messages":"Private notes"} active={mode==="notes"} onClick={()=>setMode(mode==="notes"?"chat":"notes")}><FileText size={18}/></IconBtn></span>}
-          <button onClick={()=>setPanel(panel==="search"?null:"search")} className="hidden h-[30px] w-36 rounded-lg border border-[#e5e5e5] px-2 text-left text-sm text-[#737373] hover:bg-[#f5f5f5] lg:block">Search messages</button>
+          <button onClick={()=>setPanel(panel==="search"?null:"search")} className="hidden h-[30px] w-36 rounded-lg border border-line px-2 text-left text-sm text-muted hover:bg-soft lg:block">Search messages</button>
           <span className="lg:hidden"><IconBtn label="Search messages" active={panel==="search"} onClick={()=>setPanel(panel==="search"?null:"search")}><Search size={18}/></IconBtn></span>
           <div className="relative">
             <IconBtn label="Menu" onClick={() => setMenu((v) => !v)}><MoreVertical size={19} /></IconBtn>
             {menu && (
-              <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-lg border border-[#e5e5e5] bg-white py-1.5 text-sm shadow-2xl" onMouseLeave={() => setMenu(false)}>
+              <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-lg border border-line bg-white py-1.5 text-sm shadow-2xl" onMouseLeave={() => setMenu(false)}>
                 <MenuItem onClick={()=>{setPanel("media");setMenu(false);}}>Media, docs and links</MenuItem>
                 <MenuItem onClick={()=>{setPanel("pinned");setMenu(false);}}>Pinned messages {pinned.length?("("+pinned.length+")"):""}</MenuItem>
                 {t.thread_type==="brand_creator"&&t.can_notes&&<MenuItem onClick={()=>{setMode(mode==="notes"?"chat":"notes");setMenu(false);}}>{mode==="notes"?"Back to messages":isBrand?"Internal notes":"Private notes"}</MenuItem>}
@@ -217,27 +217,27 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
         {(error||live.error)&&<div role="alert" className="flex justify-between bg-red-50 px-3 py-2 text-xs text-red-700">{error||live.error}<button onClick={()=>{setError("");live.refresh();}}>Dismiss / retry</button></div>}
         {/* pinned banner */}
         {mode === "chat" && pinned.length > 0 && (
-          <button onClick={() => { const i = pinIdx % pinned.length; goTo(pinned[i].id); setPinIdx(i + 1); }} className="flex items-center gap-3 border-b border-[#e5e5e5] bg-[#f7f8f9] px-4 py-2 text-left hover:bg-[#f5f5f5]" data-testid="pinned-banner">
-            <Pin size={14} className="shrink-0 text-[#12685b]" />
-            <div className="min-w-0 flex-1"><p className="text-xs text-[#12685b]">Pinned message {pinned.length > 1 ? `${(pinIdx % pinned.length) + 1} of ${pinned.length}` : ""}</p><p className="truncate text-[13px] text-[#3b4a54]">{preview(pinned[pinIdx % pinned.length])}</p></div>
+          <button onClick={() => { const i = pinIdx % pinned.length; goTo(pinned[i].id); setPinIdx(i + 1); }} className="flex items-center gap-3 border-b border-line bg-soft px-4 py-2 text-left hover:bg-soft" data-testid="pinned-banner">
+            <Pin size={14} className="shrink-0 text-accent" />
+            <div className="min-w-0 flex-1"><p className="text-xs text-accent">Pinned message {pinned.length > 1 ? `${(pinIdx % pinned.length) + 1} of ${pinned.length}` : ""}</p><p className="truncate text-[13px] text-muted">{preview(pinned[pinIdx % pinned.length])}</p></div>
           </button>
         )}
 
         {/* messages */}
-        <div className="relative min-h-0 flex-1 bg-[#bee1e3] bg-repeat" style={{ backgroundImage: `url(${chatWallpaper})`, backgroundSize: "720px auto" }}>
+        <div className="relative min-h-0 flex-1 bg-soft bg-repeat" style={{ backgroundImage: `url(${chatWallpaper})`, backgroundSize: "720px auto" }}>
           <div className="relative h-full space-y-3 overflow-y-auto px-6 py-6 max-sm:px-3" data-testid="messages">
             <ThreadBanner caps={caps}/>
             <ThreadDialogs t={t} caps={caps} reload={reloadCaps} tool={tool} onClose={()=>setTool(null)}/>
-            {mode==="notes"&&<p className="mb-3 text-center text-xs text-[#737373]">{isBrand?"Brand-internal notes. The creator never sees these.":"Private to the creator side. The brand never sees these."}</p>}
-            {mode==="chat"&&live.cursor&&<button className="mx-auto block rounded-lg bg-white p-2 text-xs text-[#12685b]" onClick={live.older}>Load older messages</button>}
+            {mode==="notes"&&<p className="mb-3 text-center text-xs text-muted">{isBrand?"Brand-internal notes. The creator never sees these.":"Private to the creator side. The brand never sees these."}</p>}
+            {mode==="chat"&&live.cursor&&<button className="mx-auto block rounded-lg bg-white p-2 text-xs text-accent" onClick={live.older}>Load older messages</button>}
             {mode === "notes" ? (
-              <>{notes.map((n) => <div key={n.id} className="ml-auto max-w-[70%] rounded-lg bg-[#d4fbd1] px-3 py-1.5 text-sm"><p className="text-[11px] text-[#737373]">{n.by}</p><p className="whitespace-pre-wrap">{n.text}</p></div>)}{notes.length === 0 && <p className="text-center text-sm text-[#737373]">No notes yet.</p>}</>
+              <>{notes.map((n) => <div key={n.id} className="ml-auto max-w-[70%] rounded-lg bg-mine px-3 py-1.5 text-sm"><p className="text-[11px] text-muted">{n.by}</p><p className="whitespace-pre-wrap">{n.text}</p></div>)}{notes.length === 0 && <p className="text-center text-sm text-muted">No notes yet.</p>}</>
             ) : groups.map((g) => (
               <div key={g.key} className="space-y-3">
-                {groups.length>1&&<div className="my-3 flex justify-center"><span className="rounded-lg bg-white/90 px-3 py-1 text-xs text-[#54656f] shadow-sm">{dayLabel(g.key)}</span></div>}
+                {groups.length>1&&<div className="my-3 flex justify-center"><span className="rounded-lg bg-white/90 px-3 py-1 text-xs text-muted shadow-sm">{dayLabel(g.key)}</span></div>}
                 {g.items.map(({ m, i }) => (
                   <AnimatedListItem key={m.id} animate={i >= initial.current}>
-                    {m.from === "system" ? <p className="mx-auto my-2 w-fit max-w-[80%] rounded-lg bg-white/90 shadow-sm px-3 py-1 text-center text-xs text-[#737373]">{m.text}</p> : (
+                    {m.from === "system" ? <p className="mx-auto my-2 w-fit max-w-[80%] rounded-lg bg-white/90 shadow-sm px-3 py-1 text-center text-xs text-muted">{m.text}</p> : (
                       <Bubble m={m} mine={m.mine} q={panel === "search" ? sq.trim() : ""} active={activeId === m.id} flash={flash === m.id} canPin={canChat} onPin={()=>pin(m)} receipt={receipt(m)} replyText={msgs.find(x=>x.id===m.replyTo)?.text} onReply={()=>setReply(m)} onReact={()=>action("/messages/"+m.id+"/reactions","POST",{emoji:"👍",active:!m.reactions.some(x=>x.emoji==="👍"&&x.mine)})} onEdit={()=>{const body=window.prompt("Edit message",m.text);if(body?.trim())action("/messages/"+m.id,"PATCH",{body});}} onDelete={()=>{if(window.confirm("Delete message?"))action("/messages/"+m.id,"DELETE");}} onOpen={setLight} />
                     )}
                   </AnimatedListItem>
@@ -246,7 +246,7 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
             ))}
             <div ref={endRef} />
           </div>
-          {drag && <div className="absolute inset-0 z-20 grid place-items-center bg-white/85 text-lg text-[#12685b]">Drop a file to send</div>}
+          {drag && <div className="absolute inset-0 z-20 grid place-items-center bg-white/85 text-lg text-accent">Drop a file to send</div>}
         </div>
 
         <Composer key={mode} caps={caps} t={t} canChat={mode==="notes"?!!t.can_notes_write:canChat} mode={mode} send={send} toast={toast} onType={live.type} reply={reply} clearReply={()=>setReply(null)} />
@@ -254,8 +254,8 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
 
       {/* side panels */}
       {panel && (
-        <aside className="flex w-[21rem] shrink-0 flex-col border-l border-[#e5e5e5] bg-white max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-20 max-xl:shadow-2xl" data-testid={`panel-${panel}`}>
-          <div className="flex h-[3.75rem] items-center gap-3 bg-[#f3f2f1] px-4"><button onClick={() => setPanel(null)} aria-label="Close panel" className="text-[#737373] hover:text-[#12685b]"><X size={19} /></button><p className="text-[15px]">{panel === "search" ? "Search messages" : panel === "media" ? "Media, links and docs" : "Pinned messages"}</p></div>
+        <aside className="flex w-[21rem] shrink-0 flex-col border-l border-line bg-white max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-20 max-xl:shadow-2xl" data-testid={`panel-${panel}`}>
+          <div className="flex h-[3.75rem] items-center gap-3 bg-soft px-4"><button onClick={() => setPanel(null)} aria-label="Close panel" className="text-muted hover:text-accent"><X size={19} /></button><p className="text-[15px]">{panel === "search" ? "Search messages" : panel === "media" ? "Media, links and docs" : "Pinned messages"}</p></div>
           {panel === "search" && <SearchPanel sq={sq} setSq={setSq} matches={matches} idx={idx} setIdx={setIdx} />}
           {panel === "media" && <MediaPanel msgs={msgs} onGo={(id) => { goTo(id); }} onOpen={setLight} />}
           {panel === "pinned" && <PinnedPanel pinned={pinned} canPin={canChat} onGo={goTo} onUnpin={pin} />}
@@ -267,17 +267,17 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
   );
 }
 
-const IconBtn = ({ label, active, onClick, children }) => <button onClick={onClick} aria-label={label} title={label} className={cn("relative grid size-9 place-items-center rounded-full text-[#737373] hover:bg-black/5 hover:text-[#12685b]", active && "bg-[#e1f4ec] text-[#12685b]")}>{children}</button>;
-const MenuItem = ({ children, onClick, disabled }) => <button disabled={disabled} onClick={onClick} className="block w-full px-4 py-2.5 text-left text-[#3b4a54] hover:bg-[#f5f5f5] disabled:opacity-40">{children}</button>;
+const IconBtn = ({ label, active, onClick, children }) => <button onClick={onClick} aria-label={label} title={label} className={cn("relative grid size-9 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-accent", active && "bg-accent-soft text-accent")}>{children}</button>;
+const MenuItem = ({ children, onClick, disabled }) => <button disabled={disabled} onClick={onClick} className="block w-full px-4 py-2.5 text-left text-muted hover:bg-soft disabled:opacity-40">{children}</button>;
 
 // ---------- bubble ----------
 function SecureMedia({media,kind,id,mine,onOpen,thumb=false,light=false}) {
   const [url,setUrl]=useState(""),[error,setError]=useState(""),[retry,setRetry]=useState(0);
   useEffect(()=>{if(kind==="file")return;let dead=false;setError("");setUrl("");attachmentURL(media.id,true).then(v=>{if(!dead)setUrl(v);}).catch(e=>{if(!dead)setError(e.message);});return()=>{dead=true;};},[media.id,kind,retry]);
   const download=async()=>{try{const u=await attachmentURL(media.id);window.location.assign(u);}catch(e){setError(e.message);}};
-  if(kind==="file")return <><button onClick={download} className="mb-1 flex w-full items-center gap-3 rounded-md bg-black/5 p-2.5 text-left"><FileText size={26} className="shrink-0 text-[#737373]"/><span className="min-w-0 flex-1"><span className="block truncate text-sm">{media.name}</span><span className="text-[11px] text-[#737373]">{kb(media.size)}</span></span><Download size={16}/></button>{error&&<p role="alert" className="text-xs text-red-600">{error}</p>}</>;
-  if(error)return <button onClick={()=>setRetry(x=>x+1)} className="text-xs text-[#12685b]">{error} · Retry preview</button>;
-  if(!url)return <span className="text-xs text-[#737373]">Loading {media.name}…</span>;
+  if(kind==="file")return <><button onClick={download} className="mb-1 flex w-full items-center gap-3 rounded-md bg-black/5 p-2.5 text-left"><FileText size={26} className="shrink-0 text-muted"/><span className="min-w-0 flex-1"><span className="block truncate text-sm">{media.name}</span><span className="text-[11px] text-muted">{kb(media.size)}</span></span><Download size={16}/></button>{error&&<p role="alert" className="text-xs text-red-600">{error}</p>}</>;
+  if(error)return <button onClick={()=>setRetry(x=>x+1)} className="text-xs text-accent">{error} · Retry preview</button>;
+  if(!url)return <span className="text-xs text-muted">Loading {media.name}…</span>;
   const failed=()=>setError("Preview unavailable");
   if(kind==="voice")return <VoicePlayer id={id+media.id} src={url} duration={media.duration} mine={mine} onError={failed}/>;
   if(kind==="image")return light?<img src={url} onError={failed} alt={media.name} className="max-h-full max-w-full object-contain"/>:<img onClick={onOpen} src={url} onError={failed} alt={media.name} className={thumb?"size-full object-cover":"mb-1 max-h-64 max-w-full cursor-pointer rounded-md object-cover"}/>;
@@ -290,21 +290,21 @@ function Bubble({ m, mine, q, active, flash, canPin, onPin, onOpen, receipt, rep
   const download=async()=>{try{window.location.assign(await attachmentURL(media.id));}catch(e){window.alert(e.message);}};
   return (
     <div id={`msg-${m.id}`} className={cn("group flex", mine ? "justify-end" : "justify-start")}>
-      <div className={cn("relative max-w-[80%] rounded-xl px-3 py-2 text-[14px] leading-snug shadow-sm transition-shadow max-sm:max-w-[90%]", mine ? "bg-[#d4fbd1]" : "bg-white", (active || flash) && "ring-2 ring-[#ffd279]")}>
-        <p className="mb-0.5 text-xs font-semibold text-[#065f46]">{mine?"You":m.label||m.by}</p>
-        {m.replyTo&&<p className="mb-1 border-l-2 border-[#12685b] pl-2 text-xs text-[#737373]">{replyText||"Earlier message"}</p>}
+      <div className={cn("relative max-w-[80%] rounded-xl px-3 py-2 text-[14px] leading-snug shadow-sm transition-shadow max-sm:max-w-[90%]", mine ? "bg-mine" : "bg-white", (active || flash) && "ring-2 ring-highlight")}>
+        <p className="mb-0.5 text-xs font-semibold text-accent">{mine?"You":m.label||m.by}</p>
+        {m.replyTo&&<p className="mb-1 border-l-2 border-accent pl-2 text-xs text-muted">{replyText||"Earlier message"}</p>}
         {m.attachments.map(f=><SecureMedia key={f.id} id={m.id} media={f} kind={f.kind} mine={mine} onOpen={()=>onOpen({...m,kind:f.kind,media:f})}/>)}
         {m.text && <p className="whitespace-pre-wrap break-words"><Rich text={m.text} q={q} /></p>}
-        <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-[#737373]">{m.pinned && <Pin size={10} />}{m.edited&&"edited · "}{timeOf(m)}{mine&&(receipt==="sent"?<Check size={13}/>:<CheckCheck size={14} className={receipt==="read"?"text-[#12685b]":""}/>)}</p>
-        {!m.deleted&&<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#737373]">
-          {canPin&&<><button className="hover:text-[#12685b]" onClick={onReply}>Reply</button><button className="hover:text-[#12685b]" onClick={onPin}>{m.pinned?"Unpin":"Pin"}</button><button aria-label="React with thumbs up" className="hover:text-[#12685b]" onClick={onReact}>👍</button>{mine&&m.kind==="text"&&<button className="hover:text-[#12685b]" onClick={onEdit}>Edit</button>}{mine&&<button className="hover:text-red-600" onClick={onDelete}>Delete</button>}</>}
-          <button aria-label="Message options" onClick={()=>setOpen(v=>!v)} className="hover:text-[#12685b]"><MoreVertical size={13}/></button>
+        <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-muted">{m.pinned && <Pin size={10} />}{m.edited&&"edited · "}{timeOf(m)}{mine&&(receipt==="sent"?<Check size={13}/>:<CheckCheck size={14} className={receipt==="read"?"text-accent":""}/>)}</p>
+        {!m.deleted&&<div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
+          {canPin&&<><button className="hover:text-accent" onClick={onReply}>Reply</button><button className="hover:text-accent" onClick={onPin}>{m.pinned?"Unpin":"Pin"}</button><button aria-label="React with thumbs up" className="hover:text-accent" onClick={onReact}>👍</button>{mine&&m.kind==="text"&&<button className="hover:text-accent" onClick={onEdit}>Edit</button>}{mine&&<button className="hover:text-red-600" onClick={onDelete}>Delete</button>}</>}
+          <button aria-label="Message options" onClick={()=>setOpen(v=>!v)} className="hover:text-accent"><MoreVertical size={13}/></button>
         </div>}
         {m.reactions.length>0&&<p className="text-xs">{m.reactions.map(r=><span key={r.emoji}>{r.emoji} {r.count} </span>)}</p>}
         {open && !m.deleted && (
-          <div className={cn("absolute top-7 z-20 w-40 overflow-hidden rounded-lg border border-[#e5e5e5] bg-white py-1 text-sm shadow-2xl", mine ? "right-1" : "left-full ml-1")} onMouseLeave={() => setOpen(false)}>
-            {(m.text || media) && <button onClick={copy} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[#f5f5f5]"><Copy size={14} />Copy</button>}
-            {media&&<button onClick={download} className="flex w-full gap-2 px-3 py-2 hover:bg-[#f5f5f5]"><Download size={14}/>Download</button>}
+          <div className={cn("absolute top-7 z-20 w-40 overflow-hidden rounded-lg border border-line bg-white py-1 text-sm shadow-2xl", mine ? "right-1" : "left-full ml-1")} onMouseLeave={() => setOpen(false)}>
+            {(m.text || media) && <button onClick={copy} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-soft"><Copy size={14} />Copy</button>}
+            {media&&<button onClick={download} className="flex w-full gap-2 px-3 py-2 hover:bg-soft"><Download size={14}/>Download</button>}
 
           </div>
         )}
@@ -368,15 +368,15 @@ function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply,caps }
     finally{if(operation.current===controller){guard.current=false;if(mounted.current)setBusy(false);}}
   };
   const sendVoice=async({blob})=>{setRec(false);const ext=blob.type.startsWith("audio/mp4")?"mp4":blob.type.startsWith("audio/ogg")?"ogg":"webm";await take(new File([blob],"Voice message."+ext,{type:blob.type}));};
-  if (!canChat) return <div className="bg-[#f3f2f1] px-4 py-4 text-center text-sm text-[#737373]">You have read-only access to this thread.</div>;
+  if (!canChat) return <div className="bg-soft px-4 py-4 text-center text-sm text-muted">You have read-only access to this thread.</div>;
   return (
-    <div ref={wrap} className="relative border-t border-[#e5e5e5] bg-white px-3 py-2.5">
+    <div ref={wrap} className="relative border-t border-line bg-white px-3 py-2.5">
       {reply&&mode==="chat"&&<div className="mb-2 flex justify-between text-xs text-muted">Replying to {reply.by}: {reply.text}<button aria-label="Cancel reply" onClick={clearReply}><X size={14}/></button></div>}
       {emoji && <div className="absolute bottom-[4.2rem] left-3 z-30"><EmojiPicker onPick={insert} /></div>}
       {attach && mode === "chat" && (
-        <div className="absolute bottom-[4.2rem] left-12 z-30 w-52 overflow-hidden rounded-xl border border-[#e5e5e5] bg-white py-2 text-sm shadow-2xl">
-          <button disabled={!!may&&!may.send_media} title={may&&!may.send_media?"You may not send photos or videos here.":""} onClick={() => photo.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-[#f5f5f5] disabled:opacity-40"><ImageIcon size={18} className="text-[#027eb5]" />Photos and videos</button>
-          <button disabled={!!may&&!may.send_document} title={may&&!may.send_document?"You may not send documents here.":""} onClick={() => doc.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-[#f5f5f5] disabled:opacity-40"><FileText size={18} className="text-[#a78bfa]" />Document</button>
+        <div className="absolute bottom-[4.2rem] left-12 z-30 w-52 overflow-hidden rounded-xl border border-line bg-white py-2 text-sm shadow-2xl">
+          <button disabled={!!may&&!may.send_media} title={may&&!may.send_media?"You may not send photos or videos here.":""} onClick={() => photo.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-soft disabled:opacity-40"><ImageIcon size={18} className="text-info" />Photos and videos</button>
+          <button disabled={!!may&&!may.send_document} title={may&&!may.send_document?"You may not send documents here.":""} onClick={() => doc.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-soft disabled:opacity-40"><FileText size={18} className="text-[#a78bfa]" />Document</button>
         </div>
       )}
       <input ref={photo} type="file" accept="image/*,video/*" hidden data-testid="file-photo" onChange={(e) => { take(e.target.files[0]); e.target.value = ""; }} />
@@ -385,23 +385,23 @@ function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply,caps }
         <div className="flex items-center gap-1.5">
           <IconBtn label="Emoji" active={emoji} onClick={() => { setEmoji((v) => !v); setAttach(false); }}><Smile size={22} /></IconBtn>
           {mode === "chat" && <IconBtn label="Attach" active={attach} onClick={() => { setAttach((v) => !v); setEmoji(false); }}><Paperclip size={21} /></IconBtn>}
-          {mode==="chat"&&<button onClick={()=>setRec(true)} aria-label="Record voice message" data-testid="mic" disabled={busy||(!!may&&!may.send_voice)} title={may&&!may.send_voice?"You may not send voice notes here.":""} className="grid size-9 shrink-0 place-items-center rounded-full text-[#737373] hover:bg-black/5"><Mic size={20}/></button>}
+          {mode==="chat"&&<button onClick={()=>setRec(true)} aria-label="Record voice message" data-testid="mic" disabled={busy||(!!may&&!may.send_voice)} title={may&&!may.send_voice?"You may not send voice notes here.":""} className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5"><Mic size={20}/></button>}
           <textarea ref={area} rows={1} value={text} onChange={(e) => {draftId.current=null;setText(e.target.value);if(mode==="chat")onType();}} disabled={busy} maxLength={8000} placeholder={mode === "notes" ? "Add a private note" : "Type a message"} data-testid="composer"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
-            className="max-h-32 min-h-10 flex-1 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full bg-[#f3f2f1] px-4 py-2 text-sm text-[#171717] outline-none placeholder:text-[#737373]" />
-          <button onClick={submit} disabled={busy||!text.trim()||blocked} aria-label="Send" data-testid="send" title={blockedWhy} className="grid size-[42px] shrink-0 place-items-center rounded-full bg-[#12685b] text-white transition-opacity hover:opacity-90 disabled:opacity-40"><Send size={19}/></button>
+            className="max-h-32 min-h-10 flex-1 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full bg-soft px-4 py-2 text-sm text-ink outline-none placeholder:text-muted" />
+          <button onClick={submit} disabled={busy||!text.trim()||blocked} aria-label="Send" data-testid="send" title={blockedWhy} className="grid size-[42px] shrink-0 place-items-center rounded-full bg-accent text-white transition-opacity hover:opacity-90 disabled:opacity-40"><Send size={19}/></button>
         </div>
       )}
       {pending && (
         <div className="fixed inset-0 z-50 flex flex-col bg-white/95" data-testid="attach-preview">
-          <div className="flex items-center gap-3 bg-[#f3f2f1] px-4 py-3"><button onClick={cancelPending} disabled={status==="Sending…"} aria-label="Cancel upload"><X size={20} /></button><p className="text-[15px]">{pending.name}</p><span className="text-xs text-[#737373]">{kb(pending.size)}</span></div>
+          <div className="flex items-center gap-3 bg-soft px-4 py-3"><button onClick={cancelPending} disabled={status==="Sending…"} aria-label="Cancel upload"><X size={20} /></button><p className="text-[15px]">{pending.name}</p><span className="text-xs text-muted">{kb(pending.size)}</span></div>
           <div className="grid flex-1 place-items-center overflow-hidden p-6">
             {pending.kind === "image" && <img src={pending.url} alt="" className="max-h-full max-w-full rounded-lg object-contain" />}
             {pending.kind === "video" && <video src={pending.url} controls className="max-h-full max-w-full rounded-lg" />}
             {pending.kind === "voice" && <audio src={pending.url} controls />}
-            {pending.kind === "file" && <div className="text-center"><FileText size={72} className="mx-auto text-[#737373]" /><p className="mt-3">{pending.name}</p><p className="text-sm text-[#737373]">No preview available</p></div>}
+            {pending.kind === "file" && <div className="text-center"><FileText size={72} className="mx-auto text-muted" /><p className="mt-3">{pending.name}</p><p className="text-sm text-muted">No preview available</p></div>}
           </div>
-          {status&&<p role="status" className="px-6 py-2 text-sm">{status}</p>}<div className="flex items-center gap-3 bg-[#f3f2f1] px-6 py-3"><input autoFocus disabled={busy} value={caption} onChange={(e) => {mediaId.current=null;setCaption(e.target.value);}} onKeyDown={(e) => e.key === "Enter" && sendMedia()} placeholder="Add a caption" className="h-11 flex-1 rounded-lg border border-[#e5e5e5] bg-white px-4 text-[15px] outline-none placeholder:text-[#737373]" /><PulsatingButton onClick={sendMedia} disabled={busy} aria-label="Send file" data-testid="send-media" className="size-11"><Send size={20} /></PulsatingButton></div>
+          {status&&<p role="status" className="px-6 py-2 text-sm">{status}</p>}<div className="flex items-center gap-3 bg-soft px-6 py-3"><input autoFocus disabled={busy} value={caption} onChange={(e) => {mediaId.current=null;setCaption(e.target.value);}} onKeyDown={(e) => e.key === "Enter" && sendMedia()} placeholder="Add a caption" className="h-11 flex-1 rounded-lg border border-line bg-white px-4 text-[15px] outline-none placeholder:text-muted" /><PulsatingButton onClick={sendMedia} disabled={busy} aria-label="Send file" data-testid="send-media" className="size-11"><Send size={20} /></PulsatingButton></div>
         </div>
       )}
     </div>
@@ -413,15 +413,15 @@ function SearchPanel({ sq, setSq, matches, idx, setIdx }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="p-3">
-        <div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-[#737373]" /><input autoFocus value={sq} onChange={(e) => setSq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && matches.length) setIdx((i) => (e.shiftKey ? (i - 1 + matches.length) % matches.length : (i + 1) % matches.length)); }} placeholder="Search in this chat" className="h-9 w-full rounded-lg bg-[#f3f2f1] pl-9 pr-3 text-sm outline-none placeholder:text-[#737373]" data-testid="thread-search" /></div>
-        {sq.trim() && <div className="mt-2 flex items-center justify-between text-xs text-[#737373]"><span data-testid="match-count">{matches.length ? `${idx + 1} of ${matches.length}` : "No results"}</span><span className="flex gap-1"><button disabled={!matches.length} onClick={() => setIdx((i) => (i - 1 + matches.length) % matches.length)} aria-label="Previous match" className="rounded p-1 hover:bg-[#f5f5f5] disabled:opacity-40"><ChevronUp size={16} /></button><button disabled={!matches.length} onClick={() => setIdx((i) => (i + 1) % matches.length)} aria-label="Next match" className="rounded p-1 hover:bg-[#f5f5f5] disabled:opacity-40"><ChevronDown size={16} /></button></span></div>}
+        <div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-muted" /><input autoFocus value={sq} onChange={(e) => setSq(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && matches.length) setIdx((i) => (e.shiftKey ? (i - 1 + matches.length) % matches.length : (i + 1) % matches.length)); }} placeholder="Search in this chat" className="h-9 w-full rounded-lg bg-soft pl-9 pr-3 text-sm outline-none placeholder:text-muted" data-testid="thread-search" /></div>
+        {sq.trim() && <div className="mt-2 flex items-center justify-between text-xs text-muted"><span data-testid="match-count">{matches.length ? `${idx + 1} of ${matches.length}` : "No results"}</span><span className="flex gap-1"><button disabled={!matches.length} onClick={() => setIdx((i) => (i - 1 + matches.length) % matches.length)} aria-label="Previous match" className="rounded p-1 hover:bg-soft disabled:opacity-40"><ChevronUp size={16} /></button><button disabled={!matches.length} onClick={() => setIdx((i) => (i + 1) % matches.length)} aria-label="Next match" className="rounded p-1 hover:bg-soft disabled:opacity-40"><ChevronDown size={16} /></button></span></div>}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {!sq.trim() && <p className="px-6 py-10 text-center text-sm text-[#737373]">Search for messages, file names and links in this chat.</p>}
+        {!sq.trim() && <p className="px-6 py-10 text-center text-sm text-muted">Search for messages, file names and links in this chat.</p>}
         {matches.map((m, i) => (
           <BlurFade key={m.id} duration={0.2}>
-            <button onClick={() => setIdx(i)} className={cn("block w-full border-b border-[#e5e5e5] px-4 py-2.5 text-left hover:bg-[#f5f5f5]", i === idx && "bg-[#f3f2f1]")}>
-              <p className="text-xs text-[#737373]">{m.by} · {dayLabel(dayKey(m))} {timeOf(m)}</p>
+            <button onClick={() => setIdx(i)} className={cn("block w-full border-b border-line px-4 py-2.5 text-left hover:bg-soft", i === idx && "bg-soft")}>
+              <p className="text-xs text-muted">{m.by} · {dayLabel(dayKey(m))} {timeOf(m)}</p>
               <p className="line-clamp-2 text-sm"><Rich text={preview(m)} q={sq.trim()} /></p>
             </button>
           </BlurFade>
@@ -452,16 +452,16 @@ function MediaPanel({ msgs, onGo, onOpen }) {
   const voice = fil(items.voice, (m) => `${m.by} ${m.media.name}`);
   const links = fil(items.links, (x) => `${x.u} ${x.m.by}`);
   const tabs = [["media", "Media", items.media.length], ["docs", "Docs", items.docs.length], ["voice", "Voice", items.voice.length], ["links", "Links", items.links.length]];
-  const empty = <p className="px-6 py-10 text-center text-sm text-[#737373]">{ql ? "Nothing matches your search." : "Nothing shared yet."}</p>;
+  const empty = <p className="px-6 py-10 text-center text-sm text-muted">{ql ? "Nothing matches your search." : "Nothing shared yet."}</p>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="p-3"><div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-[#737373]" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search media, files and links" className="h-9 w-full rounded-lg bg-[#f3f2f1] pl-9 pr-3 text-sm outline-none placeholder:text-[#737373]" data-testid="media-search" /></div></div>
-      <div className="flex border-b border-[#e5e5e5] px-2">{tabs.map(([k, l, n]) => <button key={k} onClick={() => setTab(k)} className={cn("flex-1 border-b-2 px-2 py-2 text-[13px]", tab === k ? "border-[#12685b] text-[#12685b]" : "border-transparent text-[#737373]")}>{l} {n}</button>)}</div>
+      <div className="p-3"><div className="relative"><Search size={14} className="absolute left-3 top-2.5 text-muted" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search media, files and links" className="h-9 w-full rounded-lg bg-soft pl-9 pr-3 text-sm outline-none placeholder:text-muted" data-testid="media-search" /></div></div>
+      <div className="flex border-b border-line px-2">{tabs.map(([k, l, n]) => <button key={k} onClick={() => setTab(k)} className={cn("flex-1 border-b-2 px-2 py-2 text-[13px]", tab === k ? "border-accent text-accent" : "border-transparent text-muted")}>{l} {n}</button>)}</div>
       <div className="min-h-0 flex-1 overflow-y-auto p-2" data-testid={`media-${tab}`}>
-        {tab === "media" && (media.length ? <div className="grid grid-cols-3 gap-1">{media.map((m) => <button key={m.media.id} onClick={() => onOpen(m)} className="relative aspect-square overflow-hidden rounded bg-[#f3f2f1]" title={m.media.name}><SecureMedia media={m.media} kind={m.kind} id={m.id} thumb/>{m.kind==="video"&&<Play size={22} className="absolute inset-0 m-auto text-white" fill="white"/>}</button>)}</div> : empty)}
-        {tab === "docs" && (docs.length ? docs.map((m) => <button key={m.media.id} onClick={() => onGo(m.id)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-[#f5f5f5]"><FileText size={24} className="shrink-0 text-[#737373]" /><span className="min-w-0 flex-1"><span className="block truncate text-sm">{m.media.name}</span><span className="text-xs text-[#737373]">{kb(m.media.size)} · {m.by}</span></span></button>) : empty)}
-        {tab === "voice" && (voice.length ? voice.map((m) => <button key={m.media.id} onClick={() => onGo(m.id)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-[#f5f5f5]"><Mic size={20} className="shrink-0 text-[#12685b]" /><span className="min-w-0 flex-1"><span className="block text-sm">{m.by}</span><span className="text-xs text-[#737373]">Voice note · {dayLabel(dayKey(m))}</span></span></button>) : empty)}
-        {tab === "links" && (links.length ? links.map((x, i) => <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-[#f5f5f5]"><Link2 size={20} className="shrink-0 text-[#737373]" /><span className="min-w-0 flex-1"><a href={x.u} target="_blank" rel="noreferrer" className="block truncate text-sm text-[#027eb5]">{x.u}</a><button onClick={() => onGo(x.m.id)} className="text-xs text-[#737373] hover:underline">{x.m.by} · go to message</button></span></div>) : empty)}
+        {tab === "media" && (media.length ? <div className="grid grid-cols-3 gap-1">{media.map((m) => <button key={m.media.id} onClick={() => onOpen(m)} className="relative aspect-square overflow-hidden rounded bg-soft" title={m.media.name}><SecureMedia media={m.media} kind={m.kind} id={m.id} thumb/>{m.kind==="video"&&<Play size={22} className="absolute inset-0 m-auto text-white" fill="white"/>}</button>)}</div> : empty)}
+        {tab === "docs" && (docs.length ? docs.map((m) => <button key={m.media.id} onClick={() => onGo(m.id)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-soft"><FileText size={24} className="shrink-0 text-muted" /><span className="min-w-0 flex-1"><span className="block truncate text-sm">{m.media.name}</span><span className="text-xs text-muted">{kb(m.media.size)} · {m.by}</span></span></button>) : empty)}
+        {tab === "voice" && (voice.length ? voice.map((m) => <button key={m.media.id} onClick={() => onGo(m.id)} className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-soft"><Mic size={20} className="shrink-0 text-accent" /><span className="min-w-0 flex-1"><span className="block text-sm">{m.by}</span><span className="text-xs text-muted">Voice note · {dayLabel(dayKey(m))}</span></span></button>) : empty)}
+        {tab === "links" && (links.length ? links.map((x, i) => <div key={i} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-soft"><Link2 size={20} className="shrink-0 text-muted" /><span className="min-w-0 flex-1"><a href={x.u} target="_blank" rel="noreferrer" className="block truncate text-sm text-info">{x.u}</a><button onClick={() => onGo(x.m.id)} className="text-xs text-muted hover:underline">{x.m.by} · go to message</button></span></div>) : empty)}
       </div>
     </div>
   );
@@ -470,12 +470,12 @@ function MediaPanel({ msgs, onGo, onOpen }) {
 function PinnedPanel({ pinned, canPin, onGo, onUnpin }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      {pinned.length === 0 && <p className="px-6 py-10 text-center text-sm text-[#737373]">No pinned messages. Choose Pin on a message. Up to 3 can be pinned.</p>}
+      {pinned.length === 0 && <p className="px-6 py-10 text-center text-sm text-muted">No pinned messages. Choose Pin on a message. Up to 3 can be pinned.</p>}
       {pinned.map((m) => (
-        <div key={m.id} className="border-b border-[#e5e5e5] px-4 py-3">
-          <p className="text-xs text-[#737373]">{m.by} · pinned</p>
+        <div key={m.id} className="border-b border-line px-4 py-3">
+          <p className="text-xs text-muted">{m.by} · pinned</p>
           <button onClick={() => onGo(m.id)} className="mt-0.5 block w-full text-left text-sm hover:underline">{preview(m)}</button>
-          <button disabled={!canPin} onClick={() => onUnpin(m)} className="mt-1.5 flex items-center gap-1 text-xs text-[#12685b] disabled:opacity-40"><PinOff size={12} />Unpin</button>
+          <button disabled={!canPin} onClick={() => onUnpin(m)} className="mt-1.5 flex items-center gap-1 text-xs text-accent disabled:opacity-40"><PinOff size={12} />Unpin</button>
         </div>
       ))}
     </div>

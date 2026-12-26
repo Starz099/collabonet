@@ -77,7 +77,7 @@ export function Auth1({
                     </button>
                   </div>
                 </div>
-                <Button type="submit" variant="accent" disabled={busy} className="h-11 w-full bg-linear-to-b from-accent to-[#0a5045] text-sm font-semibold">
+                <Button type="submit" variant="accent" disabled={busy} className="h-11 w-full bg-linear-to-b from-accent to-accent text-sm font-semibold">
                   {busy?"Please wait…":submitLabel}
                 </Button>
                 {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-bad">{error}</p>}

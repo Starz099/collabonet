@@ -27,6 +27,9 @@
   --color-hero: #e4e4fb;
   --color-hero-ink: #1c1c3a;
 
+  /* Own-message bubble in the inbox: a pale tint of the highlight. */
+  --color-mine: #eef7d6;
+
   --color-ok: #15803d;
   --color-warn: #b45309;
   --color-bad: #b91c1c;
