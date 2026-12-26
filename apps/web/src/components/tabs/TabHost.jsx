@@ -10,7 +10,10 @@
 // restored around hiding, because a subtree hidden with display:none is not
 // guaranteed to keep scrollTop when it is shown again.
 import { Activity, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MemoryRouter, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import {
+  MemoryRouter, useLocation, useNavigate, useNavigationType,
+  UNSAFE_LocationContext, UNSAFE_RouteContext,
+} from "react-router-dom";
 import PersonaRoutes from "../../routes/PersonaRoutes.jsx";
 import { TabIdCtx, useTabs } from "./TabsContext.jsx";
 import { cn } from "../../lib/cn.js";
@@ -65,6 +68,20 @@ function TabFrame({ active, children }) {
   );
 }
 
+// The shell lives inside the app's BrowserRouter, and React Router refuses to
+// render a Router inside another one. Each tab needs its own history, so we
+// hide the outer router from the subtree: LocationContext = null passes the
+// "already in a router" check, and an empty RouteContext stops the tab's
+// absolute-path routes from resolving relative to the outer /brand/* match.
+const EMPTY_ROUTE = { outlet: null, matches: [], isDataRoute: false };
+const IsolatedRouter = ({ entry, children }) => (
+  <UNSAFE_LocationContext.Provider value={null}>
+    <UNSAFE_RouteContext.Provider value={EMPTY_ROUTE}>
+      <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter>
+    </UNSAFE_RouteContext.Provider>
+  </UNSAFE_LocationContext.Provider>
+);
+
 export default function TabHost({ persona }) {
   const { tabs, activeId, reportPath } = useTabs();
   return (
@@ -75,10 +92,10 @@ export default function TabHost({ persona }) {
           <Activity key={t.treeKey} mode={active ? "visible" : "hidden"}>
             <div className={cn("h-full", !active && "hidden")}>
               <TabIdCtx.Provider value={t.id}>
-                <MemoryRouter initialEntries={[t.path]}>
+                <IsolatedRouter entry={t.path}>
                   <TabBridge id={t.id} onReport={reportPath} />
                   <TabFrame active={active}><PersonaRoutes persona={persona} /></TabFrame>
-                </MemoryRouter>
+                </IsolatedRouter>
               </TabIdCtx.Provider>
             </div>
           </Activity>
