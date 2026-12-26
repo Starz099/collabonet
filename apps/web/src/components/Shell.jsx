@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate, Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import * as Icons from "lucide-react";
 import { FilePlus2, Lock, LogOut, Menu, RefreshCw, ChevronsUpDown, Users } from "lucide-react";
 import { useApp, workspaceKey } from "../store.jsx";
@@ -15,6 +15,8 @@ import InviteNotice from "../features/creator-team/InviteNotice.jsx";
 import NotificationBell from "../features/company/NotificationBell.jsx";
 import { Brandmark } from "./Brandmark.jsx";
 import TabStrip from "./tabs/TabStrip.jsx";
+import TabHost from "./tabs/TabHost.jsx";
+import { TabsProvider, useTabs } from "./tabs/TabsContext.jsx";
 import { useNavBadges } from "../features/workspace/useNavBadges.js";
 import { useRecents, pushRecent, shortAgo } from "../lib/recents.js";
 
@@ -61,32 +63,41 @@ function ContextCard({ kind, name, sub }) {
   );
 }
 
-export default function Shell() {
+function ShellInner() {
   const { state, session, branchView, setBranchView, reload, status } = useApp();
   const auth = useAuth();
-  const navigate = useNavigate();
-  const signOut = async () => { await auth.signOut(); navigate("/start"); };
-  const [open, setOpen] = useState(false);
+  const navigateOuter = useNavigate();
   const loc = useLocation();
+  const tabs = useTabs();
+  const signOut = async () => { await auth.signOut(); navigateOuter("/start"); };
+  const [open, setOpen] = useState(false);
   const nav = navFor(state, session);
   const badges = useNavBadges(session);
-  const inbox = /\/inbox(\/|$)/.test(loc.pathname);
   const isAgency = session.persona === "agency";
   const isBrand = session.persona === "brand" || isAgency;
   const p = session.person;
 
   const scope = session.persona === "creator" ? `creator:${session.creatorId}` : `${session.persona}:${session.orgId}`;
   const recents = useRecents(scope);
-  const active = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)));
 
-  // Module-level trail. Part 3 re-pushes with a resolved entity title once a tab has one.
+  // Sidebar state follows the active tab, not the browser URL.
+  const current = tabs.active?.path || "";
+  const active = nav.find((n) => (n.end ? current === n.to : current.startsWith(n.to)));
+
+  // Keep the address bar on the active tab so a refresh or a copied link lands
+  // in the right place. Replace, never push: tab history lives in the tabs.
   useEffect(() => {
-    if (active && !active.end) pushRecent(scope, { path: loc.pathname, title: active.label, icon: active.icon });
-  }, [scope, loc.pathname, active?.label, active?.icon, active?.end]);
+    if (current && current !== loc.pathname + loc.search) navigateOuter(current, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current]);
+
+  useEffect(() => {
+    if (active && !active.end) pushRecent(scope, { path: current, title: tabs.active?.title || active.label, icon: active.icon });
+  }, [scope, current, active, tabs.active?.title]);
 
   const sections = useMemo(() => groupNav(nav), [nav]);
+  const go = (to) => { tabs.navigateActive(to); setOpen(false); };
 
-  // Persona primary action, mirroring the reference's sidebar CTA.
   const cta = isAgency
     ? { label: "New Pitch", to: "/agency/campaigns", allowed: canAny(session, ["org.pitches.list.view"]) }
     : isBrand
@@ -107,7 +118,7 @@ export default function Shell() {
 
       {cta.allowed && (
         <div className="px-3 pb-1 pt-3">
-          <Button className="w-full" onClick={() => { setOpen(false); navigate(cta.to); }}>
+          <Button className="w-full" onClick={() => go(cta.to)}>
             <FilePlus2 size={15} strokeWidth={1.8} />{cta.label}
           </Button>
         </div>
@@ -121,14 +132,15 @@ export default function Shell() {
               {sec.items.map((n) => {
                 const Icon = Icons[n.icon];
                 const count = n.badge ? badges[n.badge] : undefined;
+                const on = n.end ? current === n.to : current.startsWith(n.to);
                 return (
-                  <NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)}
-                    className={({ isActive }) => cn("press flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] transition-colors", isActive ? "bg-soft font-medium text-ink" : "text-muted hover:bg-soft hover:text-ink", n.state === "locked" && "opacity-70")}>
+                  <button key={n.to} type="button" onClick={() => go(n.to)} aria-current={on ? "page" : undefined}
+                    className={cn("press flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] transition-colors", on ? "bg-soft font-medium text-ink" : "text-muted hover:bg-soft hover:text-ink", n.state === "locked" && "opacity-70")}>
                     <Icon size={16} strokeWidth={1.8} />
                     <span className="flex-1 truncate">{n.label}</span>
                     {count ? <span className="text-xs font-medium text-muted">{count > 99 ? "99+" : count}</span> : null}
                     {n.state === "locked" && <Lock size={12} />}
-                  </NavLink>
+                  </button>
                 );
               })}
             </div>
@@ -142,12 +154,12 @@ export default function Shell() {
               {recents.map((r) => {
                 const Icon = Icons[r.icon] || Icons.File;
                 return (
-                  <Link key={r.path} to={r.path} onClick={() => setOpen(false)}
-                    className="press flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] text-muted transition-colors hover:bg-soft hover:text-ink">
+                  <button key={r.path} type="button" onClick={() => go(r.path)}
+                    className="press flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] text-muted transition-colors hover:bg-soft hover:text-ink">
                     <Icon size={16} strokeWidth={1.8} />
                     <span className="flex-1 truncate">{r.title}</span>
                     <span className="shrink-0 text-[11px] text-faint">{shortAgo(r.at)}</span>
-                  </Link>
+                  </button>
                 );
               })}
             </div>
@@ -171,22 +183,28 @@ export default function Shell() {
     </div>
   );
 
-  // Part 2 renders the strip with the current page as a single pinned tab.
-  // Part 3 replaces these props with the real multi-tab engine.
-  const stripTabs = active ? [{ id: "home", title: active.label, icon: active.icon, closable: false }] : [];
-
   return (
     <div className="flex h-full bg-bg">
       <aside className="hidden w-60 shrink-0 border-r border-line md:block">{sidebar}</aside>
       {open && <div className="fixed inset-0 z-40 bg-black/30 md:hidden" onClick={() => setOpen(false)}><aside className="h-full w-64" onClick={(e) => e.stopPropagation()}>{sidebar}</aside></div>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-1 border-b border-line bg-bg pr-3 md:pr-0">
+        <div className="flex items-center gap-1 border-b border-line bg-bg pr-3">
           <button className="ml-2 rounded-md p-1.5 hover:bg-soft md:hidden" onClick={() => setOpen(true)}><Menu size={18} /></button>
           <div className="min-w-0 flex-1 [&>div]:border-b-0">
-            <TabStrip tabs={stripTabs} activeId="home" canBack={false} canAdd={false} onHome={() => navigate(`/${session.persona}/dashboard`)} />
+            <TabStrip
+              tabs={tabs.tabs}
+              activeId={tabs.activeId}
+              canBack={tabs.canBack}
+              canAdd={tabs.canAdd}
+              onSelect={tabs.select}
+              onClose={tabs.close}
+              onAdd={tabs.saveActiveAsTab}
+              onBack={tabs.backActive}
+              onHome={() => tabs.navigateActive(tabs.home.path)}
+            />
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {session.persona === "brand" && p.scope === "org" && !loc.pathname.startsWith("/brand/discover") && (
+            {session.persona === "brand" && p.scope === "org" && !current.startsWith("/brand/discover") && (
               <Select value={branchView} onChange={(e) => setBranchView(e.target.value)} className="h-8 w-40 text-[13px]">
                 <option>All branches</option>
                 {ORGDATA.branches.map((b) => <option key={b}>{b}</option>)}
@@ -198,11 +216,41 @@ export default function Shell() {
         </div>
         <InviteNotice />
         {session.isManager && <ActingAsBanner />}
-        <main className={cn("min-h-0 flex-1", inbox ? "overflow-hidden" : "overflow-y-auto")}>
-          {inbox ? <div className="h-full"><Outlet /></div> : <div className="mx-auto w-full max-w-6xl px-6 py-8"><Outlet /></div>}
+        <main className="relative min-h-0 flex-1">
+          <TabHost persona={session.persona} />
         </main>
       </div>
       <Toast toast={state.toast} />
     </div>
+  );
+}
+
+export default function Shell() {
+  const { state, session } = useApp();
+  const loc = useLocation();
+  const nav = useMemo(() => navFor(state, session), [state, session]);
+
+  const home = useMemo(() => {
+    const first = nav[0];
+    return { path: `/${session.persona}/dashboard`, title: first?.label || "Dashboard", icon: first?.icon || "LayoutDashboard" };
+  }, [nav, session.persona]);
+
+  // Longest matching nav entry names a tab; detail routes inherit their module's name.
+  const resolve = useCallback((path) => {
+    let best = null;
+    for (const n of nav) {
+      if (path === n.to || path.startsWith(n.to + "/") || path.startsWith(n.to + "?")) {
+        if (!best || n.to.length > best.to.length) best = n;
+      }
+    }
+    return best ? { title: best.label, icon: best.icon } : { title: home.title, icon: home.icon };
+  }, [nav, home.title, home.icon]);
+
+  const scope = session.persona === "creator" ? `creator:${session.creatorId}` : `${session.persona}:${session.orgId}`;
+
+  return (
+    <TabsProvider scope={scope} home={home} resolve={resolve} initialPath={loc.pathname + loc.search}>
+      <ShellInner />
+    </TabsProvider>
   );
 }
