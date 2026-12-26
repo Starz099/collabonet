@@ -109,7 +109,7 @@ export const BriefCard = memo(function BriefCard({ item, viewer, creatorId, can,
         </div>
         <SaveButton saved={item.saved} onToggle={() => onSave(item)} can={can.save} />
         <label className={cn("press inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl hover:bg-soft", compareFull && !compared && "cursor-not-allowed opacity-40")}>
-          <input type="checkbox" className="size-4 accent-[#0f6b5c]" checked={compared} disabled={compareFull && !compared} onChange={(e) => onCompare(item, e.target.checked)} aria-label={`Compare ${item.title}`} />
+          <input type="checkbox" className="size-4 accent-ink" checked={compared} disabled={compareFull && !compared} onChange={(e) => onCompare(item, e.target.checked)} aria-label={`Compare ${item.title}`} />
         </label>
         <IconButton label={`Share ${item.title}`} onClick={() => onShare(item)}><Share2 size={17} /></IconButton>
       </div>

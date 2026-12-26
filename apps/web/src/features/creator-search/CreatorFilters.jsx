@@ -67,7 +67,7 @@ export default function CreatorFilters({
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
         <span aria-live="polite">{total} creator{total === 1 ? "" : "s"}</span>
         <label className="flex items-center gap-1.5" title="Flexible also shows creators that miss one filter or do not share that data">
-          <input type="checkbox" className="accent-[#0f6b5c]" checked={!strict} onChange={(e) => setStrict(!e.target.checked)} />Flexible
+          <input type="checkbox" className="accent-ink" checked={!strict} onChange={(e) => setStrict(!e.target.checked)} />Flexible
         </label>
         {(catalog.sorts || []).length > 0 && (
           <label className="ml-auto flex items-center gap-1.5">Sort

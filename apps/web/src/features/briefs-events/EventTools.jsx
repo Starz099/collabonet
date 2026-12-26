@@ -53,7 +53,7 @@ function EventEditor({ data, base, onClose, onSaved }) {
         <Field label="Venue"><Input value={f.venue_name} onChange={(e) => set("venue_name", e.target.value)} /></Field>
         <Field label="City"><Input value={f.city} onChange={(e) => set("city", e.target.value)} /></Field>
         <Field label="Capacity" hint={`${data.confirmed_count} confirmed so far.`}><Input type="number" min={Math.max(1, data.confirmed_count)} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} /></Field>
-        {data.mode === "walk_in" && <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" disabled={locked} className="accent-[#0f6b5c]" checked={f.requires_approval} onChange={(e) => set("requires_approval", e.target.checked)} />Host approves each walk-in</label>}
+        {data.mode === "walk_in" && <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" disabled={locked} className="accent-ink" checked={f.requires_approval} onChange={(e) => set("requires_approval", e.target.checked)} />Host approves each walk-in</label>}
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         <EventExtraFields value={extra} onChange={setExtra} locked={locked} />
       </div>

@@ -143,7 +143,7 @@ export function EventDetail() {
       <Confirm open={cancel} onClose={() => setCancel(false)} danger title="Cancel this event?" text="Attendees are notified and pending invites expire." cta="Cancel event" onConfirm={() => act("EVENT_CANCEL", { eventId: e.id })} />
       <Modal open={pick} onClose={() => setPick(false)} wide title="Choose invitees" footer={<><Button variant="secondary" onClick={() => setPick(false)}>Cancel</Button><Button disabled={!sel.length} onClick={() => { setPick(false); setBulk(true); }}>Check {sel.length} creators</Button></>}>
         <ul className="divide-y divide-line">
-          {candidates.map((c) => <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm"><input type="checkbox" className="accent-[#0f6b5c]" checked={sel.includes(c.id)} onChange={() => setSel((x) => (x.includes(c.id) ? x.filter((i) => i !== c.id) : [...x, c.id]))} /><span className="flex-1 font-medium">{c.name}</span><OutreachChip chip={outreachChip(state, c.id, p)} /></li>)}
+          {candidates.map((c) => <li key={c.id} className="flex items-center gap-3 py-2.5 text-sm"><input type="checkbox" className="accent-ink" checked={sel.includes(c.id)} onChange={() => setSel((x) => (x.includes(c.id) ? x.filter((i) => i !== c.id) : [...x, c.id]))} /><span className="flex-1 font-medium">{c.name}</span><OutreachChip chip={outreachChip(state, c.id, p)} /></li>)}
         </ul>
       </Modal>
       <BulkInviteModal creatorIds={bulk ? sel : []} presetEventId={e.id} onClose={() => { setBulk(false); setSel([]); }} />

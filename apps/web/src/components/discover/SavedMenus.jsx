@@ -69,7 +69,7 @@ export function SavedSearchMenu({ searches, history, person, canSave, canSaveNow
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                     {canSave && <button title="Duplicate" className="rounded p-1 text-faint hover:bg-soft hover:text-ink" onClick={() => onDuplicate(s)}><Copy size={13} /></button>}
                     {mine && <button className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-soft" onClick={() => { const n = window.prompt("Rename search", s.name); if (n?.trim()) onRename(s, n.trim()); }}>Rename</button>}
-                    {mine && <label className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted" title="Alerts go only to the owner of the search"><Bell size={11} />Alert me<input type="checkbox" className="size-3.5 accent-[#0f6b5c]" checked={!!s.alerts} onChange={() => onAlerts(s)} /></label>}
+                    {mine && <label className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted" title="Alerts go only to the owner of the search"><Bell size={11} />Alert me<input type="checkbox" className="size-3.5 accent-ink" checked={!!s.alerts} onChange={() => onAlerts(s)} /></label>}
                     {mine && <button title="Delete" className="rounded p-1 text-faint hover:bg-red-50 hover:text-bad" onClick={() => onDelete(s)}><Trash2 size={13} /></button>}
                   </div>
                 </li>
