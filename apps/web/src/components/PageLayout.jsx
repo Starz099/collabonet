@@ -4,14 +4,11 @@
 // is too narrow for both. It is measured with a container query rather than a
 // viewport breakpoint, because the available width depends on the sidebar, not
 // on the window.
-import { createContext, useContext } from "react";
 import { BlurFade } from "./magicui/blur-fade.jsx";
+import { useShellUtilities } from "./ShellSlots.jsx";
 import { cn } from "../lib/cn.js";
 
-// Lets the shell place workspace-level controls (branch view, notifications)
-// on the page header row, where the design reference puts them.
-export const ShellUtilitiesCtx = createContext(null);
-export const useShellUtilities = () => useContext(ShellUtilitiesCtx);
+export { ShellUtilitiesCtx, useShellUtilities } from "./ShellSlots.jsx";
 
 export default function PageLayout({ title, sub, actions, rail, railLabel = "Highlights", children, className }) {
   const utilities = useShellUtilities();
