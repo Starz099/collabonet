@@ -60,7 +60,7 @@ function TabFrame({ active, children }) {
   return (
     <div ref={ref} onScroll={(e) => { if (active) saved.current = e.currentTarget.scrollTop; }}
       className={cn("h-full", full ? "overflow-hidden" : "overflow-y-auto")}>
-      {full ? <div className="h-full">{children}</div> : <div className="mx-auto w-full max-w-6xl px-6 py-8">{children}</div>}
+      {full ? <div className="h-full">{children}</div> : <div className="mx-auto w-full max-w-[1360px] px-6 py-7">{children}</div>}
     </div>
   );
 }
