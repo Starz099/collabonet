@@ -3,7 +3,7 @@ list, swap a staffer and end a representation. The creator's side of the same fl
 """
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import Field
 
 from modules.notify import holders, notify
@@ -13,6 +13,7 @@ from .access import Context, conflict, missing, org_grant, require_creator, requ
 from .agency import branch_filter, expire_stale, rule, verified_agency
 from .common import audit, consume_step_up, membership
 from .schemas import Input, Note
+from . import directory_search
 
 router = APIRouter(prefix="/api/v1", tags=["agency talent"])
 
@@ -103,34 +104,50 @@ def tell_creator(conn, creator_id, kind, title, body, rep_id, link="/creator/age
 
 
 # ---------------------------------------------------------------- find creators
+# ---------------------------------------------------------------- find creators
+TALENT_SCOPE = """ AND c.open_to_agencies
+    AND NOT EXISTS (SELECT 1 FROM agency_representations x WHERE x.creator_id=c.id AND x.status='active')"""
+
+
+@router.get("/organizations/{org_id}/talent/creators/options")
+def creator_search_options(org_id: UUID, ctx: Context):
+    """The Discover creator filters for Find Creators."""
+    conn, uid = ctx
+    require_org(conn, uid, org_id, k.ORG_TALENT_CREATORS_SEARCH, collection=True)
+    verified_agency(conn, org_id)
+    return directory_search.options(conn, scope=TALENT_SCOPE, scope_params={})
+
+
 @router.get("/organizations/{org_id}/talent/creators")
-def find_creators(org_id: UUID, ctx: Context, q: str | None = Query(None, max_length=80),
-                  genre: str | None = Query(None, max_length=60), limit: int = Query(24, ge=1, le=60),
-                  offset: int = Query(0, ge=0)):
-    """Creators who switched on "open to agencies" and have no agency yet."""
+def find_creators(org_id: UUID, request: Request, ctx: Context):
+    """Creators who switched on "open to agencies" and have no agency yet, with Discover filters.
+
+    With no parameters the response still has the same creators and `cooldown_days`; filtered requests also return
+    total, next_offset, option counts, blocker and match details.
+    """
     conn, uid = ctx
     require_org(conn, uid, org_id, k.ORG_TALENT_CREATORS_SEARCH, collection=True)
     verified_agency(conn, org_id)
     expire_stale(conn)
     cooldown = rule(conn, "decline_cooldown_days")
-    rows = conn.execute("""
-        SELECT c.id, c.display_name, c.handle::text AS handle, c.headline, c.city, c.country::text AS country,
-            COALESCE((SELECT array_agg(g.name ORDER BY g.name) FROM creator_genres cg JOIN genres g ON g.id=cg.genre_id
-                       WHERE cg.creator_id=c.id), '{}') AS genres,
+    query = directory_search.parse(request)
+    filters, sort = directory_search.checked(query, query.sort)
+    limit = min(query.limit if "limit" in request.query_params else 24, 60)
+    found = directory_search.run(conn, directory_search.viewer(uid, org_id), filters, scope=TALENT_SCOPE,
+                                 scope_params={}, sort=sort, limit=limit, offset=query.offset)
+    cards = found.pop("creators")
+    extra = {r["id"]: r for r in conn.execute("""
+        SELECT c.id,
             EXISTS (SELECT 1 FROM agency_representations x WHERE x.creator_id=c.id AND x.agency_org_id=%(org)s
                     AND x.status='pending') AS request_pending,
             (SELECT max(x.decided_at) + make_interval(days => %(cooldown)s) FROM agency_representations x
               WHERE x.creator_id=c.id AND x.agency_org_id=%(org)s AND x.status='declined'
                 AND x.decided_at > now() - make_interval(days => %(cooldown)s)) AS cooldown_until
-        FROM creators c JOIN users u ON u.id=c.owner_user_id AND u.status='active' AND u.deleted_at IS NULL
-        WHERE c.status='active' AND c.open_to_agencies
-          AND NOT EXISTS (SELECT 1 FROM agency_representations x WHERE x.creator_id=c.id AND x.status='active')
-          AND (%(q)s::text IS NULL OR c.display_name ILIKE '%%' || %(q)s || '%%' OR c.handle::text ILIKE '%%' || %(q)s || '%%')
-          AND (%(genre)s::text IS NULL OR EXISTS (SELECT 1 FROM creator_genres cg JOIN genres g ON g.id=cg.genre_id
-                                                   WHERE cg.creator_id=c.id AND g.slug::text=%(genre)s))
-        ORDER BY c.display_name, c.id LIMIT %(limit)s OFFSET %(offset)s
-        """, {"org": org_id, "cooldown": cooldown, "q": q, "genre": genre, "limit": limit, "offset": offset}).fetchall()
-    return {"creators": rows, "cooldown_days": cooldown}
+        FROM creators c WHERE c.id=ANY(%(ids)s::uuid[])
+        """, {"org": org_id, "cooldown": cooldown, "ids": [c["id"] for c in cards]}).fetchall()} if cards else {}
+    for card in cards:
+        card.update(extra.get(card["id"], {"request_pending": False, "cooldown_until": None}))
+    return {**found, "creators": cards, "cooldown_days": cooldown}
 
 
 @router.get("/organizations/{org_id}/talent/staffers")

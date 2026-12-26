@@ -130,9 +130,10 @@ for workspace_router in (creator_team.router, creator_team.me_router, manager_ac
 app.add_exception_handler(AskMeFirst, manager_actions.queue_ask_me_first)
 
 # Creator profile, rate suggestions, saved briefs, leaving events and connection drafts.
-from modules.workspace import creator_drafts, creator_findwork, creator_profile, creator_rates
+from modules.workspace import creator_drafts, creator_findwork, creator_profile, creator_rates, findwork_routes
 
-for workspace_router in (creator_profile.router, creator_rates.router, creator_findwork.router, creator_drafts.router):
+for workspace_router in (creator_profile.router, creator_rates.router, creator_findwork.router, creator_drafts.router,
+                         findwork_routes.router):
     app.include_router(workspace_router)
 
 

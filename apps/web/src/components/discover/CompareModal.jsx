@@ -10,7 +10,29 @@ const Cell = ({ children, src, at }) => <div>{children}<div><Src src={src} at={a
 const na = <NotShared />;
 
 // Side by side, same metrics, rates only where shared. Source and freshness on every cell.
-export default function CompareModal({ creators, x, chipOf, canRates, onClose }) {
+// Generic use (creator Find Work): pass `title`, `columns` [{ id, name, sub }] and `rows` [{ label, cells }]. On phones
+// the columns snap, one per screen, so you swipe between them.
+export default function CompareModal({ creators, x, chipOf, canRates, onClose, title, columns, rows: given, note }) {
+  if (columns && given) return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center sm:p-4" onMouseDown={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[92vh] w-full max-w-4xl overflow-auto rounded-t-2xl border border-line bg-white shadow-xl sm:rounded-2xl" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3.5"><h2 className="text-[15px] font-semibold">{title}</h2><button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-soft" aria-label="Close"><X size={16} /></button></div>
+        <div className="fw-snap flex overflow-x-auto sm:grid sm:overflow-visible" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+          {columns.map((c, ci) => (
+            <section key={c.id} aria-label={c.name} className="w-full shrink-0 border-line px-4 py-3 sm:w-auto sm:border-l sm:first:border-l-0">
+              <h3 className="text-sm font-semibold">{c.name}</h3>{c.sub && <p className="text-xs text-muted">{c.sub}</p>}
+              <dl className="mt-3 divide-y divide-line">
+                {given.map((r) => <div key={r.label} className="py-2"><dt className="text-[11px] font-medium uppercase tracking-wide text-faint">{r.label}</dt><dd className="mt-0.5 text-[13px]">{r.cells[ci]}</dd></div>)}
+              </dl>
+              <p className="mt-2 text-center text-[11px] text-faint sm:hidden">{ci + 1} of {columns.length}. Swipe to compare.</p>
+            </section>
+          ))}
+        </div>
+        {note && <p className="border-t border-line px-5 py-3 text-xs text-faint">{note}</p>}
+      </div>
+    </div>,
+    document.body,
+  );
   if (!creators.length) return null;
   const rows = [
     ["Followers", (c, p) => <Cell src="C" at={p.sync}>{fmtK(totalFollowers(c, x.platforms))}<span className="text-xs text-muted"> {x.platforms.length ? x.platforms.join(", ") : "all platforms"}</span></Cell>],

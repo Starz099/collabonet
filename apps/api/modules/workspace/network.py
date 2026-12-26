@@ -4,12 +4,13 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, Field
 
 from modules.rbac import keys as k
 from modules.rbac.legacy import OLD_FOR
 
+from . import directory_search
 from .access import Context, conflict, creator_grant, missing, require_creator
 from .common import audit
 from .schemas import Input, Name, Note
@@ -62,6 +63,28 @@ class Task(Input):
     starts_at: AwareDatetime
     description: Note | None = None
     all_day: bool = True
+
+
+@router.get("/network/directory/filters")
+def network_directory_filters(creator_id: UUID, ctx: Context):
+    """The Discover creator filters that make sense in the creator Network."""
+    conn, uid = ctx
+    require_creator(conn, uid, creator_id, k.CREATOR_NETWORK_DIRECTORY_VIEW)
+    return directory_search.options(conn, scope=" AND c.id<>%(directory_creator)s",
+                                    scope_params={"directory_creator": creator_id})
+
+
+@router.get("/network/directory")
+def network_directory(creator_id: UUID, request: Request, ctx: Context):
+    """Discover-style search over discoverable creators, for the Network's Discover tab."""
+    conn, uid = ctx
+    require_creator(conn, uid, creator_id, k.CREATOR_NETWORK_DIRECTORY_VIEW)
+    query = directory_search.parse(request)
+    filters, sort = directory_search.checked(query, query.sort)
+    return directory_search.run(conn, directory_search.viewer(uid), filters,
+                                scope=" AND c.id<>%(directory_creator)s",
+                                scope_params={"directory_creator": creator_id},
+                                sort=sort, limit=min(query.limit, 50), offset=query.offset)
 
 
 @router.get("/network")

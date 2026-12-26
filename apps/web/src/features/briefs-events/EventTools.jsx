@@ -5,6 +5,7 @@ import { CREATORS } from "../../lib/data.js";
 import { Button, Chip, Field, Input, Modal, Select, Textarea } from "../../components/ui.jsx";
 import { api, orgPath } from "../company-side/api.js";
 import { useResource } from "../team/common.jsx";
+import { EventExtraFields, eventExtrasBody, eventExtrasOf } from "./FindWorkFields.jsx";
 
 const local = (iso) => (iso ? new Date(new Date(iso) - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
@@ -34,10 +35,11 @@ function EventEditor({ data, base, onClose, onSaved }) {
   const locked = data.status !== "draft";
   const [f, setF] = useState({ title: data.title, description: data.description || "", venue_name: data.venue_name || "", city: data.city || "", starts_at: local(data.starts_at), ends_at: local(data.ends_at), capacity: data.capacity, requires_approval: data.requires_approval });
   const [error, setError] = useState("");
+  const [extra, setExtra] = useState(eventExtrasOf(data));
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError("");
-    const body = { description: f.description || undefined, venue_name: f.venue_name || undefined, city: f.city || undefined, capacity: Number(f.capacity) };
+    const body = { description: f.description || undefined, venue_name: f.venue_name || undefined, city: f.city || undefined, capacity: Number(f.capacity), ...eventExtrasBody(extra, { locked }) };
     if (!locked) Object.assign(body, { title: f.title, starts_at: new Date(f.starts_at).toISOString(), ends_at: new Date(f.ends_at).toISOString(), requires_approval: data.mode === "walk_in" ? f.requires_approval : false });
     else if (f.title !== data.title) body.title = f.title;
     try { await api(`${base}/events/${data.id}`, "PATCH", body); await onSaved(); } catch (e) { setError(e.message); }
@@ -53,6 +55,7 @@ function EventEditor({ data, base, onClose, onSaved }) {
         <Field label="Capacity" hint={`${data.confirmed_count} confirmed so far.`}><Input type="number" min={Math.max(1, data.confirmed_count)} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} /></Field>
         {data.mode === "walk_in" && <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" disabled={locked} className="accent-[#0f6b5c]" checked={f.requires_approval} onChange={(e) => set("requires_approval", e.target.checked)} />Host approves each walk-in</label>}
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
+        <EventExtraFields value={extra} onChange={setExtra} locked={locked} />
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
     </Modal>

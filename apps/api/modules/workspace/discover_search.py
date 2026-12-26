@@ -499,10 +499,16 @@ def count_of(names, test):
     return "(0" + "".join(f" + ({n} {test})::int" for n in names) + ")"
 
 
-def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_after=None):
-    """Run one search. Returns the page of creators (Discover card rows) and the counts the page shows."""
+def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_after=None, scope=None, scope_params=None):
+    """Run one search. Returns the page of creators (Discover card rows) and the counts the page shows.
+
+    `scope` is a fixed SQL condition from another directory (creator Network, agency talent) that narrows the same
+    search to its visible creators. It is never user text; `scope_params` are its bound values.
+    """
     sort = sort or conn.execute("SELECT key FROM discover_sorts WHERE is_default").fetchone()["key"]
     b = Build(viewer, filters.platform)
+    if scope_params:
+        b.params.update(scope_params)
     cap = conn.execute("SELECT int_value FROM module_limits WHERE key='search_max_results'").fetchone()["int_value"]
     tokens = filters.q.lower().split()
     if len(tokens) > conn.execute("SELECT int_value FROM module_limits WHERE key='search_max_tokens'").fetchone()["int_value"]:
@@ -512,7 +518,7 @@ def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_afte
     columns = [f"({flt.sql(filters, b)}) AS m_{fid}" for fid, flt in active.items()]
     adv = group_sql(filters.advanced, b) if filters.advanced else None
     excluded = " OR ".join(f"({EXCLUDES[e]})" for e in filters.exclude if e in EXCLUDES) or "false"
-    lock = rules(conn, viewer.org_id)["manager_contact_lock"]
+    lock = rules(conn, viewer.org_id)["manager_contact_lock"] if viewer.org_id else "off"
     b.params["lock_on"] = lock != "off"
     sort_sql = SORTS.get(sort, SORTS["relevant"])
     rate = rate_band(b) if sort == "rate" else "NULL::numeric"
@@ -549,7 +555,7 @@ def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_afte
           WHEN %(lock_on)s::boolean AND EXISTS (SELECT 1 {_CONTACTS} AND cm.creator_id=c.id) THEN 'manager_in_contact'
           ELSE COALESCE(chip.chip,'available') END AS state) rel
       {haystack}
-      WHERE c.status='active' AND c.is_discoverable{text}{since}
+      WHERE c.status='active' AND c.is_discoverable{text}{since}{scope or ''}
     ), tally AS (
       SELECT s.*,{miss} AS miss,{nodata} AS nodata,{count_of([f"m_{f}" for f in ids], "IS TRUE")} AS met,
              {ok} AS ok

@@ -70,3 +70,33 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .lift, .press { transition: none; }
 }
+
+/* ---------- Find Work feed ---------------------------------------------------------------------- */
+/* Off-screen cards skip layout and paint; the reserved size keeps the scrollbar steady (no layout shift). */
+.fw-card { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+.fw-event { content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.fw-enter { opacity: 0; transform: translateY(8px); }
+.fw-entered { opacity: 1; transform: none; transition: opacity .2s ease-out, transform .2s ease-out; }
+.fw-dim { opacity: .6; transition: opacity .15s ease-out; }
+.fw-shimmer {
+  background: linear-gradient(90deg, var(--color-soft) 0%, #ecebe8 40%, var(--color-soft) 80%);
+  background-size: 300% 100%;
+  animation: fw-shimmer 1.4s ease-out infinite;
+}
+@keyframes fw-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.fw-progress { transform-origin: 0 50%; animation: fw-progress 2.4s cubic-bezier(.1,.7,.3,1) forwards; }
+@keyframes fw-progress { from { transform: scaleX(.05); } to { transform: scaleX(.9); } }
+.fw-pop { animation: fw-pop .22s ease-out; }
+@keyframes fw-pop { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+.fw-snap { scroll-snap-type: x mandatory; scrollbar-width: none; }
+.fw-snap::-webkit-scrollbar { display: none; }
+.fw-snap > * { scroll-snap-align: start; }
+.fw-hide-bar { transform: translateY(-100%); }
+.fw-bar { transition: transform .2s ease-out; }
+::view-transition-old(fw-cover), ::view-transition-new(fw-cover), ::view-transition-old(fw-title), ::view-transition-new(fw-title) { animation-duration: .22s; animation-timing-function: ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .fw-shimmer, .fw-progress, .fw-pop { animation: none; }
+  .fw-enter { opacity: 1; transform: none; }
+  .fw-entered, .fw-dim, .fw-bar { transition: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
