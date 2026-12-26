@@ -152,6 +152,16 @@ async def queue_ask_me_first(request: Request, exc: AskMeFirst):
 
 
 # ---------------------------------------------------------------- replay
+def _body_model(hint):
+    if isinstance(hint, type) and issubclass(hint, BaseModel):
+        return hint
+    if typing.get_origin(hint) in (typing.Union, getattr(typing, "UnionType", type(int | str))):
+        for arg in typing.get_args(hint):
+            if isinstance(arg, type) and issubclass(arg, BaseModel):
+                return arg
+    return None
+
+
 def replay(app, conn, payload, manager_user_id):
     """Call the endpoint of the stored request as the manager, on `conn`. Raises what the endpoint raises."""
     route, params = match_route(app, payload["method"], payload["path"])
@@ -162,12 +172,13 @@ def replay(app, conn, payload, manager_user_id):
     kwargs = {}
     for name, param in inspect.signature(route.endpoint).parameters.items():
         hint = hints.get(name)
+        body_model = _body_model(hint)
         if name == "ctx":  # every workspace endpoint takes its (connection, user id) as ctx: Context
             kwargs[name] = (conn, manager_user_id)
         elif name in params:
             kwargs[name] = TypeAdapter(hint).validate_python(params[name])
-        elif isinstance(hint, type) and issubclass(hint, BaseModel):
-            kwargs[name] = hint.model_validate(payload.get("body") or {})
+        elif body_model is not None:
+            kwargs[name] = body_model.model_validate(payload.get("body") or {})
         elif name in query:
             kwargs[name] = TypeAdapter(hint).validate_python(query[name])
         elif param.default is inspect.Parameter.empty:

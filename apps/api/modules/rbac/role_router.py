@@ -89,7 +89,7 @@ class Assignments(Input):
 def _grants(data, role_branch):
     grants = []
     for item in data:
-        raw = item.model_dump()
+        raw = item if isinstance(item, dict) else item.model_dump()
         scope = raw["scope"]
         if role_branch is not None and scope == "organization":
             scope = "branch"

@@ -16,7 +16,7 @@ const fmt = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: 
 // One unified calendar. Deliverable due dates switch on only when a deal is Active.
 // Personal tasks are scheduled from the "Schedule a task" button and are private to the person who added them.
 export default function Calendar() {
-  const { state, session, act, reload } = useApp();
+  const { state, session, act, reload, lastError } = useApp();
   const isBrand = session.persona === "brand";
   const base = isBrand ? "/brand" : "/creator";
   const [cursor, setCursor] = useState(() => new Date(TODAY + "T00:00:00"));
@@ -28,7 +28,11 @@ export default function Calendar() {
   const canEdit = isBrand ? canAny(session, ["org.calendar.entries.edit"]) : canAny(session, ["creator.calendar.entries.edit"]);
   const [editing, setEditing] = useState(null);
   const [editError, setEditError] = useState(null);
-  const save = () => { if (act("TASK_ADD", { task: form })) { setOpen(false); setForm(blank); } };
+  const save = async () => {
+    setEditError(null);
+    if (await act("TASK_ADD", { task: form })) { setOpen(false); setForm(blank); }
+    else setEditError(lastError() || "The task was not saved.");
+  };
   // Editing changes the entry on the server (org.calendar.entries.edit); a reload then shows the stored result.
   const saveEdit = async () => {
     setEditError(null);

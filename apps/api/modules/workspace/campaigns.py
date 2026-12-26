@@ -515,6 +515,8 @@ def publish_event(org_id: UUID, event_id: UUID, ctx: Context):
         conn.execute("UPDATE events SET approval_request_id=%s WHERE id=%s", (request, event_id))
         audit(conn, uid, "event.publish_requested", "event", event_id, org_id=org_id)
         return read_event(conn, event_id)
+    conn.execute("""UPDATE approval_requests SET status='cancelled' WHERE subject_type='event' AND subject_id=%s
+                    AND status='pending'""", (event_id,))
     conn.execute("UPDATE events SET status='published',published_at=now() WHERE id=%s", (event_id,))
     audit(conn, uid, "event.published", "event", event_id, org_id=org_id)
     return read_event(conn, event_id)

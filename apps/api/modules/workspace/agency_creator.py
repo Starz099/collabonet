@@ -103,13 +103,17 @@ def install_manager(conn, rep, member, role_id, *, ask_me_first, signing, reques
                         (member["user_id"],)).fetchone()
     cap, currency = signing
     existing = conn.execute("""
-        SELECT id FROM creator_managers WHERE creator_id=%s AND manager_user_id=%s AND revoked_at IS NULL
-        """, (rep["creator_id"], member["user_id"])).fetchone()
+        SELECT id FROM creator_managers WHERE creator_id=%s AND revoked_at IS NULL
+          AND (manager_user_id=%s OR (manager_user_id IS NULL AND %s::text IS NOT NULL AND lower(invited_email)=lower(%s)))
+        ORDER BY (manager_user_id IS NOT NULL) DESC LIMIT 1
+        """, (rep["creator_id"], member["user_id"], user["email"], user["email"])).fetchone()
     if existing:
         conn.execute("""
-            UPDATE creator_managers SET via_org_id=%s, role_id=%s, ask_me_first=%s, delegated_signing_enabled=%s,
-                delegated_signing_cap=%s, delegated_signing_currency=%s WHERE id=%s
-            """, (rep["agency_org_id"], role_id, ask_me_first, cap is not None, cap, currency, existing["id"]))
+            UPDATE creator_managers SET manager_user_id=%s, status='active', accepted_at=COALESCE(accepted_at, now()),
+                verified_at=COALESCE(verified_at, now()), via_org_id=%s, role_id=%s, ask_me_first=%s,
+                delegated_signing_enabled=%s, delegated_signing_cap=%s, delegated_signing_currency=%s WHERE id=%s
+            """, (member["user_id"], rep["agency_org_id"], role_id, ask_me_first, cap is not None, cap, currency,
+                  existing["id"]))
         return existing["id"]
     return conn.execute("""
         INSERT INTO creator_managers(creator_id, manager_user_id, invited_email, status, role_id, ask_me_first,

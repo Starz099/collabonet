@@ -115,7 +115,7 @@ export function InviteModal({ creatorId, onClose, presetKind, presetRef }) {
   const cdTitle = cd && [...state.briefs, ...state.events].find((x) => x.id === cd.cooldownRef)?.title;
   return (
     <Modal open title={`Invite ${cr.name}`} onClose={close} wide={!holding}
-      footer={holding && <><Button variant="secondary" onClick={close}>Cancel</Button><Button disabled={!target || cdBlocks} onClick={() => { if (act("SEND_INVITES", { creatorIds: [creatorId], kind, refId, message })) onClose(); }}>Send invite</Button></>}>
+      footer={holding && <><Button variant="secondary" onClick={close}>Cancel</Button><Button disabled={!target || cdBlocks} onClick={async () => { if (await act("SEND_INVITES", { creatorIds: [creatorId], kind, refId, message })) onClose(); }}>Send invite</Button></>}>
       {holding ? (
         <div className="space-y-4">
           <div className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent"><Timer size={13} /> You hold the claim for {ORG.claimMinutes} minutes. It becomes an engagement when the invite is sent.</div>
@@ -158,7 +158,7 @@ export function BulkInviteModal({ creatorIds, onClose, presetEventId = "" }) {
   const conflicts = useMemo(() => (checked && check ? check.conflicts.filter((c) => creatorIds.includes(c.creatorId)) : []), [checked, check, creatorIds]);
   return (
     <Modal open={creatorIds.length > 0} onClose={onClose} wide title={`Invite ${creatorIds.length} creators to an event`}
-      footer={<><Button variant="secondary" onClick={onClose}>Close</Button>{checked ? <Button disabled={!eventId || !free.length} onClick={() => { act("SEND_INVITES", { creatorIds: free, kind: "event", refId: eventId }); onClose(); }}>Send to {free.length} free creator{free.length === 1 ? "" : "s"}</Button> : <Button onClick={() => { act("CLAIM_MANY", { creatorIds, kind: "event", refId: eventId || undefined }); setChecked(true); }}>Run outreach check</Button>}</>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Close</Button>{checked ? <Button disabled={!eventId || !free.length} onClick={async () => { if (await act("SEND_INVITES", { creatorIds: free, kind: "event", refId: eventId })) onClose(); }}>Send to {free.length} free creator{free.length === 1 ? "" : "s"}</Button> : <Button onClick={async () => { if (await act("CLAIM_MANY", { creatorIds, kind: "event", refId: eventId || undefined })) setChecked(true); }}>Run outreach check</Button>}</>}>
       <div className="space-y-4">
         <Field label="Invite-only event"><Select value={eventId} onChange={(e) => setEventId(e.target.value)}><option value="">Choose an event</option>{events.map((e) => <option key={e.id} value={e.id}>{e.title} ({e.branch})</option>)}</Select></Field>
         <ul className="divide-y divide-line rounded-lg border border-line">

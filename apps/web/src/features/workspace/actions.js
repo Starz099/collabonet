@@ -3,6 +3,7 @@
 import { api as rawApi } from "../messaging/api.js";
 import { demoMode } from "../../auth.js";
 import { ORG, PEOPLE } from "../../lib/data.js";
+import { can } from "../../lib/perms.js";
 import { apiPermissions, payoutInput, platformKey, termsBody } from "./adapters.js";
 import { endOfDayIso, queuedMessage } from "../creator-team/model.js";
 import { creatorProfileHandlers } from "../creator-profile/handlers.js";
@@ -252,8 +253,8 @@ export const HANDLERS = {
   DISPUTE_RAISE: async (ctx, a) => {
     const statement = (a.reason || "").trim();
     if (!statement) fail("Describe the problem.");
-    // Marketing only requests (no proof). The creator and brand Owners, Brand and Branch Managers verify first.
-    const verify = ctx.side === "creator" || ["owner", "brand_manager", "branch_manager"].includes(ctx.session.person.role);
+    // Marketing only requests (no proof). The creator and anyone holding dispute.raise directly verify first.
+    const verify = ctx.side === "creator" || !!ctx.session.workspace?.owner || can(ctx.session, "org.disputes.dispute.raise");
     const proof = verify ? await stepUp("dispute_action", "deal", a.dealId) : null;
     const d = await api(`/deals/${a.dealId}/disputes`, "POST", { statement, step_up_event_id: proof });
     return d.status === "pending_confirmation"

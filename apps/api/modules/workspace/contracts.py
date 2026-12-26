@@ -118,7 +118,7 @@ def party_grant(conn, uid, deal, party, action):
         if action in ("accept", "sign"):
             grant = org_deal_grant(conn, uid, deal, k.ORG_CONTRACTS_SIGNATURE_SIGN,
                 conditions=("within_signing_limit",), flag="authorized_signatory", limit="signing", step_up=True)
-            if grant and not grant["is_authorized_signatory"]:
+            if grant and grant["requires_flag"] == "authorized_signatory" and not grant["is_authorized_signatory"]:
                 grant = None
         else:
             grant = org_deal_grant(conn, uid, deal, ORG_KEYS[action], conditions=DRAFT_CONDITION, limit="approval")
