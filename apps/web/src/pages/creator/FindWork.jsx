@@ -340,7 +340,7 @@ export default function FindWork() {
               <div className="flex h-8 items-center gap-3 text-xs text-muted">
                 <span aria-live="polite" className="min-w-0 flex-1 truncate">{data && data.kind === kind ? `${data.total} ${kind === "events" ? "event" : "brief"}${data.total === 1 ? "" : "s"}` : ""}</span>
                 <label className="flex items-center gap-1.5" title="Flexible also shows items that miss one filter or don't say">
-                  <input type="checkbox" className="accent-[#0f6b5c]" checked={!view.strict} onChange={(e) => write({ strict: !e.target.checked })} />Flexible
+                  <input type="checkbox" className="accent-ink" checked={!view.strict} onChange={(e) => write({ strict: !e.target.checked })} />Flexible
                 </label>
                 <label className="flex items-center gap-1.5">Sort
                   <select value={sort || sorts.find((s) => s.default)?.key || ""} disabled={!sorts.length} onChange={(e) => write({}, { sort: e.target.value })} className="h-8 w-40 rounded-lg border border-line bg-white px-2 text-xs text-ink">

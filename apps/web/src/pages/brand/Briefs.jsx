@@ -46,7 +46,7 @@ function BriefEditor({ open, onClose }) {
         <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}>{GENRES.map((g) => <option key={g}>{g}</option>)}</Select></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.needed} onChange={(e) => set("needed", e.target.value)} /></Field>
         <Field label="Platforms" className="sm:col-span-2">
-          <div className="flex gap-4 pt-1.5 text-sm">{["Instagram", "YouTube"].map((pl) => <label key={pl} className="flex items-center gap-2"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.platforms.includes(pl)} onChange={(e) => set("platforms", e.target.checked ? [...f.platforms, pl] : f.platforms.filter((x) => x !== pl))} />{pl}</label>)}</div>
+          <div className="flex gap-4 pt-1.5 text-sm">{["Instagram", "YouTube"].map((pl) => <label key={pl} className="flex items-center gap-2"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(pl)} onChange={(e) => set("platforms", e.target.checked ? [...f.platforms, pl] : f.platforms.filter((x) => x !== pl))} />{pl}</label>)}</div>
         </Field>
         {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
         <BriefExtraFields value={extra} onChange={setExtra} />

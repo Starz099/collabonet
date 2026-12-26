@@ -113,7 +113,7 @@ export default function ApplySheet({ creatorId, brief, onClose, onSent }) {
                 {!data?.portfolio?.length ? <p className="text-xs text-muted">No portfolio items on your profile yet.</p> : (
                   <ul className="space-y-1.5">{data.portfolio.map((p) => (
                     <li key={p.id}><label className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[13px]">
-                      <input type="checkbox" className="accent-[#0f6b5c]" checked={work.includes(p.id)} disabled={!work.includes(p.id) && work.length >= 6}
+                      <input type="checkbox" className="accent-ink" checked={work.includes(p.id)} disabled={!work.includes(p.id) && work.length >= 6}
                         onChange={(e) => setWork((w) => (e.target.checked ? [...w, p.id] : w.filter((x) => x !== p.id)))} />
                       <span className="min-w-0 flex-1 truncate">{p.title}</span>{p.platform && <span className="text-[11px] text-faint">{p.platform}</span>}</label></li>
                   ))}</ul>

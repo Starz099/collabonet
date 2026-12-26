@@ -3,15 +3,30 @@
 
 @theme {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-bg: #fafaf9;
+  --color-bg: #f6f6f4;
   --color-card: #ffffff;
   --color-ink: #111113;
   --color-muted: #6b6b73;
   --color-faint: #a1a1aa;
-  --color-line: #e8e6e3;
+  --color-line: #e9e7e4;
   --color-soft: #f4f3f1;
-  --color-accent: #0f6b5c;
-  --color-accent-soft: #e8f3f0;
+
+  /* Accent is a neutral dark: it carries focus rings, links and emphasis.
+     The teal (#0f6b5c) it replaced is retired - do not reintroduce it. */
+  --color-accent: #111113;
+  --color-accent-soft: #f0efec;
+
+  /* Highlight is the lime attention fill. Fill only, always with ink text:
+     it measures ~1.1:1 against white, so it must never be a text,
+     border or focus-ring colour. */
+  --color-highlight: #d6f24b;
+  --color-highlight-strong: #bfe82e;
+  --color-highlight-ink: #16200a;
+
+  /* Hero wash for the "up next" surface. */
+  --color-hero: #e4e4fb;
+  --color-hero-ink: #1c1c3a;
+
   --color-ok: #15803d;
   --color-warn: #b45309;
   --color-bad: #b91c1c;

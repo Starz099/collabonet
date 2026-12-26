@@ -49,7 +49,7 @@ export function FilterEditor({ def, value, onChange, options = [], disabled, lim
   if (def.kind === "toggle") {
     return (
       <label className="flex items-center gap-2 text-[13px] text-muted">
-        <input type="checkbox" className="size-4 accent-[#0f6b5c]" disabled={disabled} checked={value === true} onChange={(e) => onChange(e.target.checked ? true : undefined)} />
+        <input type="checkbox" className="size-4 accent-ink" disabled={disabled} checked={value === true} onChange={(e) => onChange(e.target.checked ? true : undefined)} />
         {def.note || "On"}
       </label>
     );
@@ -137,7 +137,7 @@ function TriEditor({ def, value, onChange, options, disabled }) {
           <span className="inline-flex overflow-hidden rounded-md border border-line" role="group" aria-label="Match">
             {[["any", "Match any"], ["all", "Match all"]].map(([m, l]) => <button key={m} type="button" aria-pressed={v.mode === m} onClick={() => emit({ ...v, mode: m })} className={cn("px-2 py-0.5", v.mode === m ? "bg-ink text-white" : "")}>{l}</button>)}
           </span>
-          <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={!!v.none} onChange={(e) => emit({ ...v, none: e.target.checked })} />Include ones with no {def.label.toLowerCase()}</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={!!v.none} onChange={(e) => emit({ ...v, none: e.target.checked })} />Include ones with no {def.label.toLowerCase()}</label>
         </div>
       )}
       <p className="text-[11px] text-faint">Tap once to include, twice to exclude, three times to clear.</p>

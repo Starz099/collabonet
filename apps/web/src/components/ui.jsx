@@ -9,6 +9,8 @@ export function Button({ variant = "primary", size = "md", className, disabled, 
   const v = {
     primary: "bg-ink text-white hover:bg-black/85 border-ink",
     accent: "bg-accent text-white hover:bg-accent/90 border-accent",
+    // Lime attention fill. Ink text keeps it readable; never invert this to white text.
+    highlight: "bg-highlight text-highlight-ink border-highlight hover:bg-highlight-strong",
     secondary: "bg-white text-ink border-line hover:bg-soft",
     ghost: "bg-transparent text-muted border-transparent hover:bg-soft hover:text-ink",
     danger: "bg-white text-bad border-line hover:bg-red-50",
@@ -31,13 +33,15 @@ const TONES = {
   info: "bg-blue-50 text-info border-blue-200",
   muted: "bg-soft text-muted border-line",
   accent: "bg-accent-soft text-accent border-accent/20",
+  highlight: "bg-highlight text-highlight-ink border-highlight-strong",
+  hero: "bg-white/70 text-hero-ink border-white",
 };
 export function Chip({ tone = "muted", className, children }) {
   return <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", TONES[tone], className)}>{children}</span>;
 }
 
 export const Card = ({ className, children, ...p }) => (
-  <div className={cn("rounded-xl border border-line bg-card", className)} {...p}>{children}</div>
+  <div className={cn("rounded-2xl border border-line bg-card", className)} {...p}>{children}</div>
 );
 export const CardHead = ({ title, action, sub }) => (
   <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3.5">
@@ -187,6 +191,33 @@ export const Stat = ({ label, children, sub }) => (
     <p className="mt-1 text-2xl font-semibold tracking-tight">{children}</p>
     {sub && <p className="mt-1 text-xs text-muted">{sub}</p>}
   </Card>
+);
+
+// Metric tile from the dashboard reference: icon chip top-left, optional badge
+// top-right, then value / label / sub-label. `badge` takes a node or a number;
+// `live` paints the badge with the lime highlight to mean "needs attention".
+export const Tile = ({ icon: Icon, badge, live, value, label, sub, className, ...p }) => (
+  <Card className={cn("lift p-4", className)} {...p}>
+    <div className="flex items-start justify-between">
+      <span className="grid size-8 place-items-center rounded-lg bg-soft text-ink">
+        {Icon ? <Icon size={15} strokeWidth={1.8} /> : null}
+      </span>
+      {badge != null && (
+        <span className={cn(
+          "grid min-w-5 place-items-center rounded-md px-1 text-[11px] font-medium",
+          live ? "bg-highlight text-highlight-ink" : "bg-soft text-faint",
+        )}>{badge}</span>
+      )}
+    </div>
+    <p className="mt-3 text-[26px] font-semibold leading-none tracking-tight">{value}</p>
+    <p className="mt-2 text-[13px] font-medium">{label}</p>
+    {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
+  </Card>
+);
+
+// Uppercase caption that separates groups in the sidebar and sections in a page.
+export const SectionLabel = ({ children, className }) => (
+  <p className={cn("px-1 text-[11px] font-medium uppercase tracking-wide text-faint", className)}>{children}</p>
 );
 
 export const Row = ({ label, children }) => (

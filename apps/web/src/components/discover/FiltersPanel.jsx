@@ -164,7 +164,7 @@ export default function FiltersPanel({ open, onClose, entries, filters, setFilte
                       <p className="mb-2 text-sm font-medium">Exclude</p>
                       <div className="space-y-1.5">
                         {search.options.exclude.map((e) => (
-                          <label key={e.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="size-4 accent-[#0f6b5c]" checked={excludes.includes(e.value)} onChange={() => setExcludes((cur) => (cur.includes(e.value) ? cur.filter((i) => i !== e.value) : [...cur, e.value]))} />{e.label}</label>
+                          <label key={e.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="size-4 accent-ink" checked={excludes.includes(e.value)} onChange={() => setExcludes((cur) => (cur.includes(e.value) ? cur.filter((i) => i !== e.value) : [...cur, e.value]))} />{e.label}</label>
                         ))}
                       </div>
                     </section>

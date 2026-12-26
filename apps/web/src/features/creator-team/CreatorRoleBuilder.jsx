@@ -142,7 +142,7 @@ export default function CreatorRoleBuilder({ creatorId, roles, catalog, index, r
                       const requiredBy = needs[p.key];
                       return (
                         <label key={p.key} className="flex cursor-pointer flex-wrap items-start gap-2 px-3 py-2 hover:bg-soft/60">
-                          <input type="checkbox" className="mt-0.5 accent-[#0f6b5c]" checked={on} onChange={(e) => toggle(p.key, e.target.checked)} aria-describedby={`hint-${p.key}`} />
+                          <input type="checkbox" className="mt-0.5 accent-ink" checked={on} onChange={(e) => toggle(p.key, e.target.checked)} aria-describedby={`hint-${p.key}`} />
                           <span className="min-w-0 flex-1">
                             <span className="text-[13px]">{p.label}</span>
                             <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">

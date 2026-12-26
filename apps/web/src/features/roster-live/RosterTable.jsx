@@ -33,7 +33,7 @@ export default function RosterTable({ orgId, renderExtra }) {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-muted">
-        <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={showEnded} onChange={(e) => setShowEnded(e.target.checked)} />Show ended relationships</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={showEnded} onChange={(e) => setShowEnded(e.target.checked)} />Show ended relationships</label>
         {can.export && <Button size="sm" variant="secondary" className="ml-auto" disabled={quota.remaining === 0} title={quota.remaining === 0 ? "Daily export limit reached" : ""} onClick={exportRoster}><Download size={13} />Export ({quota.remaining} of {quota.daily_limit} left today)</Button>}
       </div>
       {message.text && <p role={message.bad ? "alert" : "status"} className={`mb-3 text-sm ${message.bad ? "text-bad" : "text-muted"}`}>{message.text}</p>}
@@ -90,7 +90,7 @@ function TagsModal({ base, row, options, onClose, onSaved }) {
   const save = async () => { try { await api(`${base}/roster/${row.creator_id}/tags`, "PUT", { tags }); onSaved(); } catch (e) { setError(e.message); } };
   return (
     <Modal open onClose={onClose} title={`Tags for ${row.creator_name}`} footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={save}>Save tags</Button></>}>
-      <div className="flex flex-wrap gap-3 text-sm">{options.map((o) => <label key={o.code} className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={tags.includes(o.code)} onChange={() => toggle(o.code)} />{o.label}</label>)}</div>
+      <div className="flex flex-wrap gap-3 text-sm">{options.map((o) => <label key={o.code} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={tags.includes(o.code)} onChange={() => toggle(o.code)} />{o.label}</label>)}</div>
       {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
     </Modal>
   );

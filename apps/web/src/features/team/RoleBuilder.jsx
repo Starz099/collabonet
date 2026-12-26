@@ -220,7 +220,7 @@ export default function RoleBuilder() {
                         const options = scopeOptions(action);
                         return (
                           <div key={action.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                            <input type="checkbox" className="accent-[#0f6b5c]" checked={selected} disabled={!options.length && !selected}
+                            <input type="checkbox" className="accent-ink" checked={selected} disabled={!options.length && !selected}
                               onChange={(e) => toggle(action, e.target.checked)} />
                             <div className="min-w-0 flex-1">
                               <p className="text-[13px]">{action.description} <span className="text-faint">R{action.risk}</span></p>

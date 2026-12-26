@@ -96,7 +96,7 @@ export default function CreatorCard({ item, chip, fit, x, selected, onSelect, on
           <p className="truncate text-xs text-muted">{c.handle} · {c.city} · {p.manager ? "Has manager (Authorized by creator)" : "Independent"}</p>
         </div>
         {listCount > 0 && <span title={`In ${listCount} list${listCount > 1 ? "s" : ""}`} className="mt-1 text-faint"><Bookmark size={14} className="fill-current" /></span>}
-        <input type="checkbox" checked={selected} onChange={onSelect} className="mt-1 size-4 accent-[#0f6b5c]" aria-label={`Select ${c.name}`} />
+        <input type="checkbox" checked={selected} onChange={onSelect} className="mt-1 size-4 accent-ink" aria-label={`Select ${c.name}`} />
       </div>
 
       <div className={cn("mt-3 space-y-1.5 text-[13px]", view === "list" && "sm:grid sm:grid-cols-2 sm:gap-x-6 sm:space-y-0 sm:gap-y-1.5")}>

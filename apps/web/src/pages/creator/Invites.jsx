@@ -63,7 +63,7 @@ export default function Invites() {
       <Modal open={!!decline} onClose={() => setDecline(null)} title="Decline this invite?"
         footer={<><Button variant="secondary" onClick={() => setDecline(null)}>Cancel</Button><Button variant="danger" onClick={() => { act("INVITE_RESPOND", { inviteId: decline.id, accept: false, notInterested, label: "Decline an invite" }); setDecline(null); setNotInterested(false); }}>Decline</Button></>}>
         <p className="text-sm text-muted">The slot is released and the brand is told. The brand waits {decline?.cooldownDays ?? "a set number of"} days before inviting you to the same {decline?.kind === "event" ? "event" : "brief"} again. You can still apply on your own.</p>
-        <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={notInterested} onChange={(e) => setNotInterested(e.target.checked)} className="mt-0.5 size-4 accent-[#0f6b5c]" /><span><b>Not interested in this brand.</b> <span className="text-muted">The cooldown then applies to every brief and event from this brand.</span></span></label>
+        <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={notInterested} onChange={(e) => setNotInterested(e.target.checked)} className="mt-0.5 size-4 accent-ink" /><span><b>Not interested in this brand.</b> <span className="text-muted">The cooldown then applies to every brief and event from this brand.</span></span></label>
       </Modal>
     </>
   );

@@ -273,7 +273,7 @@ function DiscoverPage() {
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p className="text-muted" aria-live="polite"><b className="text-ink">{total} creator{total === 1 ? "" : "s"}</b> · {result.groups.available} available · {result.groups.busy} engaged or contacted · {result.groups.other} other<span className="ml-2 text-xs text-faint">Scope: {scopeLabel}</span></p>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" className="size-4 accent-[#0f6b5c]" checked={hideUnavail} onChange={(e) => setHideUnavail(e.target.checked)} />Hide unavailable</label>
+          <label className="inline-flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" className="size-4 accent-ink" checked={hideUnavail} onChange={(e) => setHideUnavail(e.target.checked)} />Hide unavailable</label>
           <label className="inline-flex items-center gap-1.5 text-xs text-muted">Sort
             <Select className="h-8 w-48 text-[13px]" value={sortKey} onChange={(e) => setSort(e.target.value)}>{sorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
           </label>

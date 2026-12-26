@@ -82,8 +82,8 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
         <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.required_creator_count} onChange={(e) => set("required_creator_count", e.target.value)} /></Field>
         <Field label="Minimum followers"><Input type="number" min={0} value={f.min_followers} onChange={(e) => set("min_followers", e.target.value)} /></Field>
-        <Field label="Platforms" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{platforms.map((pl) => <label key={pl} className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.platforms.includes(pl)} onChange={() => toggle("platforms", pl)} />{pl}</label>)}</div></Field>
-        <Field label="Genres" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{(genres.data?.genres || []).map((g) => <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.genres.includes(g.name)} onChange={() => toggle("genres", g.name)} />{g.name}</label>)}</div></Field>
+        <Field label="Platforms" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{platforms.map((pl) => <label key={pl} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(pl)} onChange={() => toggle("platforms", pl)} />{pl}</label>)}</div></Field>
+        <Field label="Genres" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{(genres.data?.genres || []).map((g) => <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.genres.includes(g.name)} onChange={() => toggle("genres", g.name)} />{g.name}</label>)}</div></Field>
         <BriefExtraFields value={extra} onChange={setExtra} />
         <DeliverableFormats titles={titles} formats={formats} onChange={setFormats} />
       </div>

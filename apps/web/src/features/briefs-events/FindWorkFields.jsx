@@ -80,10 +80,10 @@ export function EventExtraFields({ value, onChange, locked = false }) {
     <>
       <Field label="Venue address"><Input value={value.venue_address} maxLength={240} onChange={(e) => set("venue_address", e.target.value)} /></Field>
       <Field label="Online link" hint="Shown to a creator only after their spot is confirmed."><Input type="url" placeholder="https://" value={value.online_url} onChange={(e) => set("online_url", e.target.value)} /></Field>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-[#0f6b5c]" disabled={locked} checked={value.verified_creators_only} onChange={(e) => set("verified_creators_only", e.target.checked)} />Verified creators only</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-ink" disabled={locked} checked={value.verified_creators_only} onChange={(e) => set("verified_creators_only", e.target.checked)} />Verified creators only</label>
       <Field label="Minimum followers" hint={locked ? "Fixed once published." : undefined}><Input type="number" min={0} disabled={locked} value={value.min_followers} onChange={(e) => set("min_followers", e.target.value)} /></Field>
       <Field label="Genres" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{o.genres.map((g) => (
-        <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={value.genres.includes(g.name)}
+        <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={value.genres.includes(g.name)}
           onChange={() => set("genres", value.genres.includes(g.name) ? value.genres.filter((x) => x !== g.name) : [...value.genres, g.name])} />{g.name}</label>))}</div></Field>
       <Field label="Expected content" hint="What attendees post. One line each." className="sm:col-span-2">
         <ul className="space-y-1.5">

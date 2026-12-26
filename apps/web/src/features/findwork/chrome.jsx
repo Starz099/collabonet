@@ -123,7 +123,7 @@ export function LeftRail({ genres = [], myGenres, onMyGenres, pickedGenres, onGe
       <section aria-label="Genres" className="min-h-[22rem] rounded-2xl border border-line bg-white p-4">
         <h2 className="mb-2 text-[13px] font-semibold">Genres</h2>
         <label className="mb-2 flex items-center justify-between gap-2 text-[13px]"><span>My genres</span>
-          <input type="checkbox" className="size-4 accent-[#0f6b5c]" checked={myGenres} onChange={(e) => onMyGenres(e.target.checked)} /></label>
+          <input type="checkbox" className="size-4 accent-ink" checked={myGenres} onChange={(e) => onMyGenres(e.target.checked)} /></label>
         <ul className="space-y-0.5">
           {genres.slice(0, 10).map((g) => (
             <li key={g.value}><button type="button" onClick={() => onGenre(g.value)} aria-pressed={pickedGenres.includes(g.value)}
