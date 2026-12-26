@@ -232,7 +232,7 @@ def test_transfer_ownership_and_close_company_are_owner_only_with_step_up(demo):
     # Wrong name is refused; with nothing live left, the owner closes the company and access ends.
     demo("POST", ORG + "/owner/close", "riya", 422, json={**close, "confirm_name": "nope", "step_up_event_id": riya_proof()})
     demo("POST", ORG + "/owner/close", "riya", 403, json=close)
-    assert {b["key"] for b in demo("GET", ORG + "/owner", "riya")["blockers"] if b["count"]} == {"held_funds", "open_disputes", "pending_releases"}
+    assert {b["key"] for b in demo("GET", ORG + "/owner", "riya")["blockers"] if b["count"]} == {"held_funds", "open_disputes"}  # seeded releases are all paid
     execute(demo, "DELETE FROM company_close_blockers")  # the checks are configuration: with none left, nothing blocks
     demo("POST", ORG + "/owner/close", "riya", json={**close, "step_up_event_id": riya_proof()})
     assert sql(demo, "SELECT status::text, closed_at IS NOT NULL FROM organizations WHERE id=%s", sid("org"))[0] == ("closed", True)

@@ -121,7 +121,7 @@ caller may see. Dispute confirmations appear in `GET /organizations/{org_id}/app
 | Method and path | Behavior |
 | --- | --- |
 | `GET /organizations/{org_id}/team` | Members with their system role and custom roles, pending invites, the organization's custom roles and the reassignment queue. |
-| `POST /organizations/{org_id}/team/invites` | Invite a member by email to a role and branch. |
+| `POST /organizations/{org_id}/team/invites` | **Not implemented.** Members currently join through `POST /organizations/{org_id}/staff` (company-created staff accounts). |
 | `POST /organizations/{org_id}/team/members/{member_id}/role` | Change a member's system role, or give a custom role on top of Viewer. |
 | `POST /organizations/{org_id}/team/members/{member_id}/offboard` | Suspend a member and queue their creator relationships and open deals for reassignment. |
 | `POST /organizations/{org_id}/team/roles` | Create a custom role from brand permissions. |
