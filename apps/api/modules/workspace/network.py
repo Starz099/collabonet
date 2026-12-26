@@ -123,6 +123,11 @@ def send_collab_request(creator_id: UUID, data: CollabRequest, ctx: Context):
         raise missing()
     pair = ":".join(sorted((str(creator_id), str(data.to_creator_id))))
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("collab:" + pair,))
+    if conn.execute("""SELECT 1 FROM creator_connections WHERE status='blocked'
+        AND LEAST(requester_creator_id,addressee_creator_id)=LEAST(%s::uuid,%s::uuid)
+        AND GREATEST(requester_creator_id,addressee_creator_id)=GREATEST(%s::uuid,%s::uuid)""",
+                    (creator_id, data.to_creator_id, creator_id, data.to_creator_id)).fetchone():
+        raise conflict("You cannot send a collaboration request to a blocked creator")
     if conn.execute("""SELECT 1 FROM collab_requests WHERE status='requested'
         AND LEAST(from_creator_id,to_creator_id)=LEAST(%s::uuid,%s::uuid)
         AND GREATEST(from_creator_id,to_creator_id)=GREATEST(%s::uuid,%s::uuid)""",
@@ -151,6 +156,11 @@ def decide_collab_request(creator_id: UUID, request_id: UUID, data: CollabDecisi
         """, (data.decision, uid, request_id))
     if data.decision == "accepted":
         other = request["from_creator_id"]
+        if conn.execute("""SELECT 1 FROM creator_connections WHERE status='blocked'
+            AND LEAST(requester_creator_id,addressee_creator_id)=LEAST(%s::uuid,%s::uuid)
+            AND GREATEST(requester_creator_id,addressee_creator_id)=GREATEST(%s::uuid,%s::uuid)""",
+                        (creator_id, other, creator_id, other)).fetchone():
+            raise conflict("Cannot accept a collaboration request from a blocked creator")
         a, b = sorted((creator_id, other), key=str)
         if not conn.execute("""SELECT 1 FROM creator_connections WHERE status IN ('accepted','pending')
             AND LEAST(requester_creator_id,addressee_creator_id)=LEAST(%s::uuid,%s::uuid)

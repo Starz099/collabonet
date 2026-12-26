@@ -68,8 +68,10 @@ def onboard(data: Onboarding, sub=Depends(subject)):
                 branch=c.execute("INSERT INTO org_branches(org_id,name) VALUES (%s,'Main') RETURNING id",(org,)).fetchone()["id"]
                 member=c.execute("INSERT INTO org_members(org_id,user_id,status,home_branch_id,joined_at) VALUES (%s,%s,'active',%s,now()) RETURNING id",
                                  (org,row["id"],branch)).fetchone()["id"]
-                # Zero roles: owner_user_id is the owner's authority. No role is assigned.
-                c.execute("INSERT INTO org_member_authority(org_id,member_id) VALUES (%s,%s)",(org,member))
+                # Zero roles: owner_user_id is the owner's authority. No role is assigned, and authority is unrestricted.
+                c.execute("""INSERT INTO org_member_authority(org_id,member_id,is_authorized_signatory,is_funder,
+                                 approval_limit,signing_limit,release_limit,spend_limit)
+                             VALUES (%s,%s,true,true,NULL,NULL,NULL,NULL)""",(org,member))
             return {"state":"ready","user":account(c,row)}
         except psycopg.errors.UniqueViolation:
             raise HTTPException(409,"Account already exists. Retry or contact support.") from None

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {safeReturn,routeDecision,personaOf,personasOf} from '../src/features/account/access.js';
 import {navFor} from '../src/lib/perms.js';
-import {statusLabel,statusTone,expiryText,cooldownText,requestState,errorKind,stafferLine,capValue,acceptBody} from '../src/features/agency/model.js';
+import {statusLabel,statusTone,expiryText,cooldownText,requestState,errorKind,stafferLine,capValue,acceptBody,swapAcceptBody} from '../src/features/agency/model.js';
 
 const keys=list=>list.map(key=>({key}));
 const agencyWs=(effective,extra={})=>({side:'brand',kind:'agency',id:'a1',effective:keys(effective),...extra});
@@ -124,6 +124,8 @@ test('accept body: template, role id wins, signing only when on',()=>{
   assert.equal(signing.delegated_signing_cap,250.5);
   assert.equal(signing.delegated_signing_currency,'INR');
   assert.equal('delegated_signing_cap' in acceptBody({...base,templateKey:'x',cap:'9'}),false);
+  assert.deepEqual(swapAcceptBody({...base,templateKey:'negotiator'}),{ask_me_first:true,step_up_event_id:'ev1',template_key:'negotiator'});
+  assert.equal('delegated_signing_enabled' in swapAcceptBody({...base,roleId:'r1'}),false);
 });
 
 test("the creator Agency page is allowed with the key that only the creator holds", () => {

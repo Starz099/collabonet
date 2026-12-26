@@ -154,7 +154,7 @@ function Section({ section, kind, editable, base, rules, busy, run, setError }) 
         )}
         {editable && (
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" disabled={busy || !dirty || !text.title.trim()} onClick={run("section", () => api(path, "PATCH", { title: text.title, ...(text.body.trim() ? { body: text.body } : {}) }))}>Save text</Button>
+            <Button size="sm" disabled={busy || !dirty || !text.title.trim()} onClick={run("section", () => api(path, "PATCH", { title: text.title, body: text.body.trim() || null }))}>Save text</Button>
             {kind?.max_media > 0 && <>
               <input ref={input} type="file" hidden accept={acceptOf(rules)} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) run("media", async () => { const id = await uploadFile(base + "/uploads", f); await api(path + "/media", "POST", { file_id: id, caption: f.name.replace(/\.[^.]+$/, "") }); })(); }} />
               <Button size="sm" variant="secondary" disabled={busy || full} title={full ? `Up to ${kind.max_media} files` : ""} onClick={() => input.current?.click()}><ImageIcon size={14} />Add a file</Button>

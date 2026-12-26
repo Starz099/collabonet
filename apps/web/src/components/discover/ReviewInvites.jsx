@@ -48,8 +48,8 @@ export default function ReviewInvites({ creatorIds, campaign, onClose }) {
   const blocked = rows.filter((r) => r.conflict || r.blockedHere);
   const releaseUnsent = (sent) => rows.filter((r) => r.claimed && !sent.includes(r.id)).forEach((r) => act("RELEASE_CLAIM", { creatorId: r.id }));
   const cancel = () => { releaseUnsent([]); onClose(creatorIds); };
-  const send = () => {
-    if (!act("SEND_INVITES", { creatorIds: sendIds, kind, refId, message })) return;
+  const send = async () => {
+    if (!(await act("SEND_INVITES", { creatorIds: sendIds, kind, refId, message }))) return;
     releaseUnsent(sendIds);
     onClose(creatorIds.filter((id) => !sendIds.includes(id)));
   };

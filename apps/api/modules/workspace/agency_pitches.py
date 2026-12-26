@@ -16,7 +16,7 @@ from modules.notify import holders, notify
 from modules.rbac import keys as k
 
 from .access import Context, conflict, missing, org_grant, require_org
-from .agency import expire_stale, rule, verified_agency
+from .agency import branch_filter, expire_stale, rule, verified_agency
 from .agency_links import LINK, link_up, open_link_thread, read_link, reserve_link
 from .campaigns import BRIEF, EVENT, for_creator
 from .common import audit, consume_step_up, membership
@@ -230,7 +230,7 @@ def match_to_talent(org_id: UUID, brief_id: UUID, ctx: Context):
     brief are marked unavailable, without saying which route."""
     conn, uid = ctx
     require_org(conn, uid, org_id, k.ORG_OPPORTUNITIES_ROSTER_MATCH, collection=True)
-    require_org(conn, uid, org_id, k.ORG_TALENT_ROSTER_VIEW, collection=True)
+    roster_grant = require_org(conn, uid, org_id, k.ORG_TALENT_ROSTER_VIEW, collection=True)
     verified_agency(conn, org_id)
     visible_brief(conn, org_id, brief_id)
     rows = conn.execute("""
@@ -245,11 +245,13 @@ def match_to_talent(org_id: UUID, brief_id: UUID, ctx: Context):
               AND NOT EXISTS (SELECT 1 FROM mandate_creators s WHERE s.brief_id=%(brief)s AND s.creator_id=c.id
                           AND s.status IN ('consented','proposed','approved')) AS available
         FROM agency_representations r JOIN creators c ON c.id=r.creator_id AND c.status='active'
+        LEFT JOIN org_members sm ON sm.id=r.staffer_member_id
         WHERE r.agency_org_id=%(org)s AND r.status='active'
+          AND (%(branches)s::uuid[] IS NULL OR sm.home_branch_id=ANY(%(branches)s))
         ORDER BY cardinality(COALESCE((SELECT array_agg(g.id) FROM creator_genres cg JOIN genres g ON g.id=cg.genre_id
             JOIN brief_genres bg ON bg.genre_id=g.id AND bg.brief_id=%(brief)s WHERE cg.creator_id=c.id), '{}')) DESC,
             c.display_name
-        """, {"org": org_id, "brief": brief_id}).fetchall()
+        """, {"org": org_id, "brief": brief_id, "branches": branch_filter(conn, roster_grant)}).fetchall()
     return {"matches": rows}
 
 
@@ -480,7 +482,10 @@ def open_discussion(org_id: UUID, mandate_id: UUID, ctx: Context):
     if pitch["status"] not in ("submitted", "active"):
         raise conflict("This pitch is closed.")
     member = membership(conn, uid, org_id)
-    if pitch["link_status"] == "requested":
+    if pitch["link_status"] in ("requested", "declined"):
+        if pitch["link_status"] == "declined":
+            conn.execute("UPDATE brand_agency_links SET status='requested', updated_at=now() WHERE id=%s",
+                         (pitch["link_id"],))
         link_up(conn, pitch["link_id"], member["id"], uid)
     else:
         open_link_thread(conn, read_link(conn, pitch["link_id"]))
@@ -510,7 +515,10 @@ def decide_pitch(org_id: UUID, mandate_id: UUID, data: PitchDecision, ctx: Conte
             UPDATE agency_mandates SET status='active', decided_by_user_id=%s, decided_at=now(), updated_at=now()
             WHERE id=%s
             """, (uid, mandate_id))
-        if pitch["link_status"] == "requested":
+        if pitch["link_status"] in ("requested", "declined"):
+            if pitch["link_status"] == "declined":
+                conn.execute("UPDATE brand_agency_links SET status='requested', updated_at=now() WHERE id=%s",
+                             (pitch["link_id"],))
             link_up(conn, pitch["link_id"], member["id"], uid)
         else:
             open_link_thread(conn, read_link(conn, pitch["link_id"]))
@@ -647,7 +655,7 @@ def accept_invite(org_id: UUID, invite_id: UUID, ctx: Context):
     member = membership(conn, uid, org_id)
     invite = open_invite(conn, org_id, invite_id)
     link = read_link(conn, invite["link_id"])
-    if link["status"] == "blocked" or link["status"] == "ended":
+    if link["status"] in ("blocked", "ended", "declined"):
         raise conflict("This invitation is no longer valid.")
     lead_only(conn, link, member["id"])
     visible_brief(conn, org_id, invite["brief_id"])

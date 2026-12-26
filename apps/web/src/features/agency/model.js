@@ -64,6 +64,13 @@ export function acceptBody({ roleId, templateKey, askMeFirst, signing, cap, curr
   return body;
 }
 
+// Body for POST .../swaps/{id}/accept (SwapAccept forbids delegated_signing_* fields).
+export function swapAcceptBody({ roleId, templateKey, askMeFirst, stepUpEventId }) {
+  const body = { ask_me_first: !!askMeFirst, step_up_event_id: stepUpEventId };
+  if (roleId) body.role_id = roleId; else if (templateKey) body.template_key = templateKey;
+  return body;
+}
+
 // ---- What agencies see (Phase 11)
 const HIDDEN = {
   not_shared: "The creator has not shared this.",

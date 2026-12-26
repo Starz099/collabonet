@@ -130,10 +130,13 @@ def my_membership(org_id: UUID, ctx: Context):
         SELECT id,name,city FROM org_branches WHERE org_id=%s AND status='active' ORDER BY name
         """, (org_id,)).fetchall()
     directory = conn.execute(ROLE + " WHERE m.org_id=%s AND m.status='active'" + ROLE_ORDER, (org_id,)).fetchall()
-    return {**me, "role": "Owner" if me["is_owner"] else me["role"],
-            "flags": {"signatory": member["is_authorized_signatory"], "funder": member["is_funder"]},
-            "limits": {"approval": member["approval_limit"], "signing": member["signing_limit"],
-                       "release": member["release_limit"]},
+    owner = bool(me["is_owner"])
+    return {**me, "role": "Owner" if owner else me["role"],
+            "flags": {"signatory": True if owner else member["is_authorized_signatory"],
+                      "funder": True if owner else member["is_funder"]},
+            "limits": {"approval": None if owner else member["approval_limit"],
+                       "signing": None if owner else member["signing_limit"],
+                       "release": None if owner else member["release_limit"]},
             "organization": org,
             "directory": [{k: row[k] for k in ("member_id", "name", "role", "role_key", "branch", "home_branch", "is_owner")}
                           for row in directory]}

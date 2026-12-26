@@ -13,7 +13,7 @@ export default function PeoplePanel({ dealId, can, onChanged }) {
   const after = async () => { people.reload(); activity.reload(); deal.reload(); onChanged?.(); };
   const { run, busy, error, clear } = useAction(after);
   const [owner, setOwner] = useState("");
-  const [backup, setBackup] = useState("");
+  const [backup, setBackup] = useState(null);
   const [member, setMember] = useState("");
   const [role, setRole] = useState("");
   const [cancelling, setCancelling] = useState(false);
@@ -36,14 +36,14 @@ export default function PeoplePanel({ dealId, can, onChanged }) {
                 </Select>
               </Field>
               <Field label="Backup">
-                <Select value={backup || data.backup_owner_member_id || ""} disabled={!can.owner_change} title={can.owner_change ? "" : NO_ACCESS} onChange={(e) => setBackup(e.target.value)}>
+                <Select value={backup === null ? (data.backup_owner_member_id || "") : backup} disabled={!can.owner_change} title={can.owner_change ? "" : NO_ACCESS} onChange={(e) => setBackup(e.target.value)}>
                   <option value="">No backup</option>
                   {data.candidates.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </Select>
               </Field>
             </div>
-            <Button disabled={!can.owner_change || busy || (!owner && !backup)} title={can.owner_change ? "" : NO_ACCESS}
-              onClick={() => run(async () => { await roomApi.changeOwners(dealId, { ...(owner ? { owner_member_id: owner } : {}), ...(backup !== "" || data.backup_owner_member_id ? { backup_owner_member_id: backup || null } : {}) }); setOwner(""); setBackup(""); })}>Save owner and backup</Button>
+            <Button disabled={!can.owner_change || busy || (!owner && (backup === null || backup === (data.backup_owner_member_id || "")))} title={can.owner_change ? "" : NO_ACCESS}
+              onClick={() => run(async () => { await roomApi.changeOwners(dealId, { ...(owner ? { owner_member_id: owner } : {}), ...(backup !== null && backup !== (data.backup_owner_member_id || "") ? { backup_owner_member_id: backup || null } : {}) }); setOwner(""); setBackup(null); })}>Save owner and backup</Button>
           </Section>
           <Section title="People on this deal">
             <ul className="divide-y divide-line text-sm">

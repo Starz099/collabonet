@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Card, Chip, Field, Modal, Textarea } from "../../components/ui.jsx";
 import { creatorAgencyApi } from "./api.js";
-import { acceptBody, expiryText, stafferLine } from "./model.js";
+import { expiryText, stafferLine, swapAcceptBody } from "./model.js";
 import RoleChoice from "./RoleChoice.jsx";
 import { ActionError, useAction } from "./StateViews.jsx";
 
@@ -14,7 +14,7 @@ function SwapBox({ creatorId, rep, templates, onChanged }) {
   const doAccept = async () => {
     const ok = await accept.run(async () => {
       const stepUpEventId = await creatorAgencyApi.stepUp(creatorId);
-      await creatorAgencyApi.acceptSwap(rep.id, swap.id, acceptBody({ templateKey: template, askMeFirst: ask, stepUpEventId }));
+      await creatorAgencyApi.acceptSwap(rep.id, swap.id, swapAcceptBody({ templateKey: template, askMeFirst: ask, stepUpEventId }));
     });
     if (ok) onChanged();
   };

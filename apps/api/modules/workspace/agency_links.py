@@ -275,10 +275,17 @@ def approach_brand(org_id: UUID, data: Approach, ctx: Context):
 def withdraw_approach(org_id: UUID, link_id: UUID, ctx: Context):
     conn, uid = ctx
     link = agency_link_access(conn, uid, org_id, link_id, k.ORG_BRANDS_APPROACH_WITHDRAW)
-    if link["status"] != "requested":
+    if link["status"] != "requested" or not link["approach_message"]:
         raise conflict("This approach was already answered or withdrawn.")
-    conn.execute("UPDATE brand_agency_links SET status='ended', ended_at=now(), ended_by='agency', updated_at=now() "
-                 "WHERE id=%s AND status='requested'", (link_id,))
+    has_other = conn.execute("""
+        SELECT 1 FROM agency_mandates WHERE link_id=%s AND status IN ('draft','submitted','active')
+        UNION ALL SELECT 1 FROM agency_brief_invites WHERE link_id=%s AND status='invited' LIMIT 1
+        """, (link_id, link_id)).fetchone()
+    if has_other:
+        conn.execute("UPDATE brand_agency_links SET approach_message=NULL, updated_at=now() WHERE id=%s", (link_id,))
+    else:
+        conn.execute("UPDATE brand_agency_links SET status='ended', ended_at=now(), ended_by='agency', updated_at=now() "
+                     "WHERE id=%s AND status='requested'", (link_id,))
     audit(conn, uid, "agency_link.approach_withdrawn", "brand_agency_link", link_id, org_id=org_id)
     return read_link(conn, link_id)
 
@@ -378,10 +385,21 @@ def decide_approach(org_id: UUID, link_id: UUID, data: Decision, ctx: Context):
                entity_id=link_id, deep_link="/agency/inbox", reason="agency_requests")
     else:
         status = "declined" if data.decision == "decline" else "blocked"
-        conn.execute("""
-            UPDATE brand_agency_links SET status=%s, decided_by_user_id=%s, decided_at=now(), updated_at=now()
-            WHERE id=%s
-            """, (status, uid, link_id))
+        has_other = status == "declined" and conn.execute("""
+            SELECT 1 FROM agency_mandates WHERE link_id=%s AND status IN ('draft','submitted','active')
+            UNION ALL SELECT 1 FROM agency_brief_invites WHERE link_id=%s AND status='invited' LIMIT 1
+            """, (link_id, link_id)).fetchone()
+        if has_other:
+            # Keep the link requested so open pitches and brief invites are not stranded on a declined link.
+            conn.execute("""
+                UPDATE brand_agency_links SET approach_message=NULL, decided_by_user_id=%s, decided_at=now(),
+                    updated_at=now() WHERE id=%s
+                """, (uid, link_id))
+        else:
+            conn.execute("""
+                UPDATE brand_agency_links SET status=%s, decided_by_user_id=%s, decided_at=now(), updated_at=now()
+                WHERE id=%s
+                """, (status, uid, link_id))
         if status == "declined":
             notify(conn, agency_users, "agency.approach_declined", f"{link['brand_name']} declined your approach",
                    body=f"You can approach again after {rule(conn, 'approach_cooldown_days')} days.",

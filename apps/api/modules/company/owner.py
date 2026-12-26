@@ -94,6 +94,22 @@ def transfer_ownership(org_id: UUID, data: TransferInput, ctx: Context):
             raise missing()
     proof = consume_step_up(conn, uid, data.step_up_event_id, "owner_change", "organization", org_id)
     conn.execute("UPDATE organizations SET owner_user_id=%s, updated_at=now() WHERE id=%s", (target["user_id"], org_id))
+    conn.execute("""
+        INSERT INTO org_member_authority(org_id,member_id,is_authorized_signatory,is_funder,
+            approval_limit,signing_limit,release_limit,spend_limit)
+        VALUES (%s,%s,true,true,NULL,NULL,NULL,NULL)
+        ON CONFLICT (member_id) DO UPDATE SET
+            is_authorized_signatory=true,is_funder=true,approval_limit=NULL,signing_limit=NULL,
+            release_limit=NULL,spend_limit=NULL,updated_at=now()
+        """, (org_id, target["id"]))
+    conn.execute("""
+        INSERT INTO org_member_authority(org_id,member_id,is_authorized_signatory,is_funder,
+            approval_limit,signing_limit,release_limit,spend_limit)
+        VALUES (%s,%s,false,false,0,0,0,0)
+        ON CONFLICT (member_id) DO UPDATE SET
+            is_authorized_signatory=false,is_funder=false,approval_limit=0,signing_limit=0,
+            release_limit=0,spend_limit=0,updated_at=now()
+        """, (org_id, me["id"]))
     if role:
         conn.execute("""
             INSERT INTO org_member_roles(org_id,member_id,role_id,granted_by_member_id,step_up_event_id)

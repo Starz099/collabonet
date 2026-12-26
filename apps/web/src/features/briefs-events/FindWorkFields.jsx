@@ -90,7 +90,7 @@ export function EventExtraFields({ value, onChange, locked = false }) {
           {[...lines, { title: "", format: "" }].map((d, i) => (
             <li key={i} className="flex items-center gap-2">
               <Input aria-label={`Content ${i + 1}`} placeholder="Event story" value={d.title} onChange={(e) => set("deliverables", i < lines.length ? lines.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) : [...lines, { title: e.target.value, format: "" }])} />
-              <Select aria-label={`Format of content ${i + 1}`} className="w-40" value={d.format || ""} onChange={(e) => set("deliverables", i < lines.length ? lines.map((x, j) => (j === i ? { ...x, format: e.target.value } : x)) : lines)}>
+              <Select aria-label={`Format of content ${i + 1}`} className="w-40" value={d.format || ""} onChange={(e) => set("deliverables", i < lines.length ? lines.map((x, j) => (j === i ? { ...x, format: e.target.value } : x)) : [...lines, { title: "", format: e.target.value }])}>
                 <option value="">Format</option>{o.formats.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
               </Select>
             </li>

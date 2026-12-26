@@ -98,10 +98,11 @@ def duplicate_brief(org_id: UUID, brief_id: UUID, ctx: Context):
     conn, uid = ctx
     source = visible_brief(conn, uid, org_id, brief_id)
     member = membership(conn, uid, org_id)
-    require_org(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_DUPLICATE, branch=source["branch_id"],
-                owners=(source["owner_member_id"],))
+    grant = require_org(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_DUPLICATE, branch=source["branch_id"],
+                        owners=(source["owner_member_id"],))
     # The copy is the caller's own draft, capped by the caller's approval limit like any new draft.
-    cap = member["approval_limit"] if member["approval_limit"] is not None else source["budget_amount"]
+    # Owners have no limits (and nobody above them to approve).
+    cap = source["budget_amount"] if grant["owner"] or member["approval_limit"] is None else member["approval_limit"]
     new_id = conn.execute("""
         INSERT INTO briefs(org_id,branch_id,owner_member_id,title,description,budget_amount,budget_cap,currency,
             deadline,min_followers,required_creator_count,compensation,location_mode,location_city,language)

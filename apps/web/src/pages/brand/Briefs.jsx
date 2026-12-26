@@ -62,7 +62,7 @@ export function BriefList() {
   const [edit, setEdit] = useState(false);
   const [tab, setTab] = useState("all");
   const all = brandScope(state, session).briefs;
-  const list = tab === "all" ? all : all.filter((b) => b.status === tab);
+  const list = tab === "all" ? all : tab === "draft" ? all.filter((b) => ["draft", "pending_approval"].includes(b.status)) : all.filter((b) => b.status === tab);
   const count = (s) => all.filter((b) => b.status === s).length;
   return (
     <>
@@ -115,7 +115,7 @@ export function BriefDetail() {
   // The owner can also publish a brief that is stuck on their own approval request (nobody else can decide it).
   const isOwner = !!session.workspace?.owner;
   const canPublish = (b.status === "draft" || (b.status === "pending_approval" && isOwner && b.ownerId === p.id)) && brandMay(p, "publishBrief") && (canAny(session, ["org.briefs.brief.publish"]) || b.ownerId === p.id);
-  const threadOf = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === b.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
+  const threadOf = (cid) => state.threads.find((t) => t.creatorId === cid && t.source?.refId === b.id);
 
   return (
     <>

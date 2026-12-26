@@ -73,7 +73,7 @@ export default function DealWorkspace() {
   const cr = creatorById(deal.creatorId);
   const v = latest(deal);
   const prev = deal.contract.versions[deal.contract.versions.length - 2];
-  const thread = state.threads.find((t) => t.creatorId === deal.creatorId && !t.kind);
+  const thread = state.threads.find((t) => t.id === deal.threadId);
   const na = nextAction(deal);
   const fs = fundingStatus(deal);
   const A = (type, extra = {}) => authorize(state, session, { type, dealId: deal.id, ...extra });
@@ -84,7 +84,7 @@ export default function DealWorkspace() {
   const seeAmounts = isBrand ? true : creatorCan(state, session, "payAmounts") === "y";
   const money = (n) => (seeAmounts && seeTerms ? inr(n) : "Hidden");
   const seeChat = isBrand ? true : creatorCan(state, session, "chat") === "y";
-  const request = (item) => act("ACCESS_REQUEST", { item, dealId: deal.id });
+  const request = (permission_key, label) => act("ACCESS_REQUEST", { permission_key, label, dealId: deal.id });
   const elig = disputeEligibility(deal);
   const dispute = deal.dispute;
   // Only one dispute per deal is open at a time; a pending request already counts.
@@ -106,7 +106,7 @@ export default function DealWorkspace() {
   ];
 
   const run = (label, detail, fn) => setBio({ label, detail, fn });
-  const submitText = (type, extra) => { if (act(type, { dealId: deal.id, ...extra })) { setModal(null); setText(""); setLink(""); } };
+  const submitText = async (type, extra) => { if (await act(type, { dealId: deal.id, ...extra })) { setModal(null); setText(""); setLink(""); } };
 
   // ---------- tab bodies ----------
   const overview = (
@@ -140,14 +140,14 @@ export default function DealWorkspace() {
     </div>
   );
 
-  const chat = !seeChat ? <LockedTab name="Chat" onRequest={() => request("Chat")} /> : (
+  const chat = !seeChat ? <LockedTab name="Chat" onRequest={() => request("creator.inbox.messages.read", "Chat")} /> : (
     <Card>
-      <CardHead title="Thread" sub="The same thread as the Inbox, reused as this deal's Chat tab." action={<Link className="draw text-xs text-muted" to={`${base}/inbox/${thread?.id}`}>Open in Inbox</Link>} />
+      <CardHead title="Thread" sub="The same thread as the Inbox, reused as this deal's Chat tab." action={thread && <Link className="draw text-xs text-muted" to={`${base}/inbox/${thread.id}`}>Open in Inbox</Link>} />
       <div className="max-h-96 space-y-2 overflow-y-auto p-5">
         {thread?.messages.map((m) => <p key={m.id} className={cn("text-sm", m.from === "system" && "text-center text-xs text-faint")}>{m.from !== "system" && <b>{m.by}: </b>}{m.text}</p>)}
       </div>
-      <form className="flex gap-2 border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); if (text.trim() && act("MESSAGE", { threadId: thread.id, text })) setText(""); }}>
-        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message" /><Button disabled={!text.trim()}>Send</Button>
+      <form className="flex gap-2 border-t border-line p-3" onSubmit={async (e) => { e.preventDefault(); if (thread && text.trim() && (await act("MESSAGE", { threadId: thread.id, text }))) setText(""); }}>
+        <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message" /><Button disabled={!text.trim() || !thread}>Send</Button>
       </form>
     </Card>
   );
@@ -159,7 +159,7 @@ export default function DealWorkspace() {
     </div>
   );
   const c = deal.contract;
-  const contract = deal.restricted ? <Restricted what="The contract terms" /> : !seeTerms ? <LockedTab name="Contract" onRequest={() => request("Contract terms")} /> : (
+  const contract = deal.restricted ? <Restricted what="The contract terms" /> : !seeTerms ? <LockedTab name="Contract" onRequest={() => request("creator.contracts.terms.view", "Contract terms")} /> : (
     <div className="space-y-6">
       <Card>
         <CardHead title={`Version ${v.v}`} sub={`By ${v.by === "brand" ? "the brand" : "the creator"} · ${fmtDate(v.at)}${c.locked ? " · signed snapshot locked" : ""}`} action={<Chip tone={c.locked ? "ok" : "info"}>{c.locked ? "Locked" : STATUS_LABEL[deal.status]}</Chip>} />
@@ -206,7 +206,7 @@ export default function DealWorkspace() {
     </div>
   );
 
-  const deliverables = (!seePay && !isBrand) ? <LockedTab name="Deliverables" onRequest={() => request("Deliverables")} /> : (
+  const deliverables = (!seePay && !isBrand) ? <LockedTab name="Deliverables" onRequest={() => request("creator.deliverables.list.view", "Deliverables")} /> : (
     <div className="space-y-4">
       {deal.status === "pending_funding" || ["draft", "negotiating", "signing"].includes(deal.status) ? <p className="rounded-lg bg-soft px-4 py-3 text-sm text-muted">Deliverables switch on when the deal is Active: both signatures and a protected payment hold.</p> : null}
       {deal.deliverables.map((d) => (
@@ -232,7 +232,7 @@ export default function DealWorkspace() {
     </div>
   );
 
-  const payments = deal.restricted ? <Restricted what="Payment amounts" /> : (!seePay && !isBrand) ? <LockedTab name="Payments" onRequest={() => request("Payments")} /> : (
+  const payments = deal.restricted ? <Restricted what="Payment amounts" /> : (!seePay && !isBrand) ? <LockedTab name="Payments" onRequest={() => request("creator.money.status.view", "Payments")} /> : (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-4">
         {[["Total", money(dealTotal(deal))], ["Held", money(heldAmount(deal))], ["Released", money(releasedAmount(deal))], ...(deal.money?.refunded ? [["Refunded", money(deal.money.refunded)]] : []), ["Status", <Chip key="s" tone={FUND_TONE[fs]}>{fs.replace("_", " ")}</Chip>]].map(([l, x]) => <Card key={l} className="p-4"><p className="text-xs text-muted">{l}</p><p className="mt-1 text-lg font-semibold">{x}</p></Card>)}
@@ -379,7 +379,7 @@ export default function DealWorkspace() {
 
       <Modal open={editTerms} onClose={() => setEditTerms(false)} wide title={isBrand ? "Edit contract terms" : "Counter with changes"}>
         <TermsForm initial={{ ...v }} submitLabel={isBrand ? "Send to the creator" : "Send counter"} onCancel={() => setEditTerms(false)} hint={isBrand ? `Above ${inr(actor.limits?.approval)} your version goes to internal approval first.` : "Change a term and send it back. The field-level diff is shown to the brand."}
-          onSubmit={(terms) => { if (act(isBrand ? "CONTRACT_SEND" : "CONTRACT_COUNTER", { dealId: deal.id, terms })) setEditTerms(false); }} />
+          onSubmit={async (terms) => { if (await act(isBrand ? "CONTRACT_SEND" : "CONTRACT_COUNTER", { dealId: deal.id, terms })) setEditTerms(false); }} />
       </Modal>
       <Modal open={modal?.kind === "submit"} onClose={() => setModal(null)} title={`Submit: ${modal?.d?.title}`} footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button disabled={!link.trim()} onClick={() => submitText("SUBMIT_DELIVERABLE", { deliverableId: modal.d.id, link, note: text, label: `Submit ${modal.d.title}` })}>Submit</Button></>}>
         <div className="space-y-3"><Field label="File or link"><Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" /></Field><Field label="Note"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></div>
@@ -387,7 +387,7 @@ export default function DealWorkspace() {
       <Modal open={modal?.kind === "changes"} onClose={() => setModal(null)} title={`Request changes: ${modal?.d?.title}`} footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button onClick={() => submitText("REVIEW_DELIVERABLE", { deliverableId: modal.d.id, decision: "changes", comment: text })}>Send</Button></>}>
         <Field label="What should change?" hint={`Round ${modal?.d?.revisionsUsed + 1} of ${v.rounds}.`}><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field>
       </Modal>
-      <ConfirmRaise open={confirmDispute} onClose={() => setConfirmDispute(false)} reason={elig.reason} onSubmit={async (reason) => { if (await act("DISPUTE_RAISE", { dealId: deal.id, reason })) setTab("dispute"); }} />
+      <ConfirmRaise open={confirmDispute} onClose={() => setConfirmDispute(false)} reason={elig.reason} onSubmit={async (reason) => { if (await act("DISPUTE_RAISE", { dealId: deal.id, reason })) { setTab("dispute"); return true; } return false; }} />
       <Biometric open={!!bio} onClose={() => setBio(null)} title={bio?.label} detail={bio?.detail} onConfirm={() => bio?.fn()} />
     </>
   );
@@ -396,7 +396,7 @@ export default function DealWorkspace() {
 function ConfirmRaise({ open, onClose, reason, onSubmit }) {
   const [t, setT] = useState("");
   return (
-    <Modal open={open} onClose={onClose} title="Raise a dispute" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={!t.trim()} onClick={() => { onSubmit(t); onClose(); setT(""); }}>Raise dispute</Button></>}>
+    <Modal open={open} onClose={onClose} title="Raise a dispute" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={!t.trim()} onClick={async () => { if (await onSubmit(t)) { onClose(); setT(""); } }}>Raise dispute</Button></>}>
       <p className="mb-3 text-sm text-muted">Raising a dispute freezes the funds and opens an evidence window. Eligible because: {reason}.</p>
       <Field label="What went wrong?"><Textarea value={t} onChange={(e) => setT(e.target.value)} /></Field>
     </Modal>
