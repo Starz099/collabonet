@@ -1,20 +1,16 @@
-// Standard page frame: greeting header, shell utilities, and an optional right rail.
+// Standard page frame: greeting header and an optional right rail.
 //
 // The rail is opt-in and collapses below the main column when the content area
 // is too narrow for both. It is measured with a container query rather than a
 // viewport breakpoint, because the available width depends on the sidebar, not
 // on the window.
 import { BlurFade } from "./magicui/blur-fade.jsx";
-import { useShellUtilities } from "./ShellSlots.jsx";
 import { cn } from "../lib/cn.js";
 
-export { ShellUtilitiesCtx, useShellUtilities } from "./ShellSlots.jsx";
-
 export default function PageLayout({ title, sub, actions, rail, railLabel = "Highlights", children, className }) {
-  const utilities = useShellUtilities();
   return (
     <div className={cn("@container", className)}>
-      {(title || actions || utilities) && (
+      {(title || actions) && (
         <BlurFade>
           <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -22,7 +18,6 @@ export default function PageLayout({ title, sub, actions, rail, railLabel = "Hig
               {sub && <p className="mt-1 max-w-2xl text-sm text-muted">{sub}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {utilities}
               {actions}
             </div>
           </div>
