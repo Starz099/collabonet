@@ -1,8 +1,12 @@
 # UI shell and theme
 
-The web app follows one design reference: a workspace shell with a tabbed
-content area, applied to every module. Read this before changing anything in
+The web app follows one design reference: a workspace shell with a sidebar,
+applied to every module. Read this before changing anything in
 `apps/web/src/components/` or adding a page.
+
+There is no tab strip. A multi-tab workspace was built and then removed on
+purpose (commits `bdaee66` and `081ad61` hold it if it is ever wanted again).
+The app uses one `BrowserRouter` and ordinary routes.
 
 ## Theme tokens
 
@@ -20,63 +24,29 @@ Defined in `apps/web/src/index.css` under `@theme`. Use the token, never a hex.
 | `hero` `#e4e4fb` | Lavender "up next" surface, with `hero-ink` text |
 | `mine` `#eef7d6` | Own-message bubbles in the inbox |
 
-The teal `#0f6b5c` that `accent` used to hold is retired. Do not reintroduce it.
-`highlight` measures about 1.1:1 against white, so it must never be a text,
-border or focus-ring colour.
+The old teal accent is retired. Do not reintroduce it. `highlight` measures
+about 1.1:1 against white, so it must never be a text, border or focus-ring
+colour.
 
 ## Shell
 
 `components/Shell.jsx` renders the 240px sidebar (wordmark, workspace context
-card, persona primary action, grouped nav, RECENT trail, account footer) and the
-tab strip. Nav comes from `navFor()` in `lib/perms.js`; items carry `group` for
-the sidebar captions and `badge` for counts. `groupNav()` collapses the list into
-sections.
+card, persona primary action, grouped nav, RECENT trail, account footer), a slim
+top bar (page title, branch view, notification bell) and the routed page through
+`<Outlet />`. Nav comes from `navFor()` in `lib/perms.js`; items carry `group`
+for the sidebar captions and `badge` for counts. `groupNav()` collapses the list
+into sections.
 
-Workspace-level controls (branch view, notification bell) are published through
-`components/ShellSlots.jsx` and rendered by whichever header a page uses, so they
-appear on the page header row rather than in the chrome.
-
-## Tabs
-
-The content area is a real multi-tab workspace. See
-`components/tabs/TabsContext.jsx`, `TabHost.jsx`, `TabStrip.jsx` and the pure
-transformations in `tabsModel.js`.
-
-- Each tab owns a `MemoryRouter`, so back and home in the strip act on that
-  tab's history. The browser's own back button is not used for in-tab
-  navigation, and the address bar is kept in sync with `replace`.
-- Tabs stay mounted inside `<Activity mode="hidden">` (React 19.3 ships
-  `Activity` as a stable export). Hidden tabs keep DOM, scroll and state while
-  their effects unmount, so a hidden inbox stops polling and resumes on return.
-- **The `+` control saves the current view.** It hands the new tab the source
-  tab's `treeKey` so React *moves* the mounted tree instead of rebuilding it:
-  filters, sub-tab selection and half-filled forms survive. The source tab takes
-  a fresh `treeKey` and remounts at its dashboard. Focus follows the saved view.
-  Flip that last behaviour by changing what `saveActiveAsTab` passes to
-  `setActiveId`.
-- Limit is 8 tabs. The first tab is pinned and cannot be closed.
-- Persistence is routes only. A reload reopens the same tabs at the same paths;
-  live component state cannot survive it. A page that needs more should use
-  `useTabTitle` plus its own storage.
-- Pages name their own tab with `useTabTitle(title, icon)`; otherwise the title
-  is the longest matching nav entry.
-
-Routes live in `routes/PersonaRoutes.jsx` with absolute paths, because a tab's
-router is seeded with a full application path. `App.jsx` matches `/brand/*`,
-`/agency/*` and `/creator/*` so the shell stays mounted across in-tab
-navigation. The inbox is inside the persona shell now, not a top-level route.
-
-Run the tab tests with:
-
-    node --test apps/web/src/components/tabs/tabsModel.test.mjs
+Routes live in `App.jsx` under `RequirePersona`. The inbox is a child route of
+each persona (`/brand/inbox`, `/agency/inbox`, `/creator/inbox`) so the sidebar
+stays visible. `/messages` is the one standalone inbox route.
 
 ## Pages
 
 Use `PageLayout` (`components/PageLayout.jsx`) for a page with a right rail, or
-`PageHeader` from `ui.jsx` for one without. Both render the shell utilities.
-The rail collapses with a container query on the content area, not a viewport
-breakpoint, because available width depends on the sidebar. Content is capped at
-1360px by the tab frame, which is the only width authority.
+`PageHeader` from `ui.jsx` for one without. The rail collapses with a container
+query on the content area, not a viewport breakpoint, because available width
+depends on the sidebar. Content is capped at 1360px by `Shell`.
 
 Primitives in `ui.jsx`: `Button` (`primary` `accent` `highlight` `secondary`
 `ghost` `danger`), `Chip` tones (adds `highlight`, `hero`), `Card` at
@@ -90,5 +60,4 @@ Primitives in `ui.jsx`: `Button` (`primary` `accent` `highlight` `secondary`
   brand dashboard is built to the full reference layout.
 - Inbox unread badges come from `useNavBadges`, which sums `unread` over
   `GET /conversations` once a minute. A dedicated count endpoint would be cheaper.
-- `RECENT` records module-level visits. Entity titles need pages to call
-  `useTabTitle`.
+- `RECENT` records module-level visits only, not individual records.
