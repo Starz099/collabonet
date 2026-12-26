@@ -43,7 +43,7 @@ def _add_people(url):
                          (user_id, f"{key}@example.com", name, f"demo:{key}"))
         rival = _one(conn, "INSERT INTO organizations(name,slug,created_by_user_id,owner_user_id) VALUES ('Rival Foods','rival-foods',%s,%s) "
                            "RETURNING id", rival_user, rival_user)
-        member = _one(conn, "INSERT INTO org_members(org_id,user_id,status,joined_at) VALUES (%s,%s,'active',now()) "
+        _one(conn, "INSERT INTO org_members(org_id,user_id,status,joined_at) VALUES (%s,%s,'active',now()) "
                             "RETURNING id", rival, rival_user)
         lena = _one(conn, """INSERT INTO org_members(org_id,user_id,status,joined_at,home_branch_id)
                              VALUES (%s,%s,'active',now(),%s) RETURNING id""", ORG, lena_user, sid("branch:mum"))

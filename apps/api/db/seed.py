@@ -119,7 +119,7 @@ def seed_brand(conn, now):
         kind="brand", base_currency="INR", verification_status="verified", hq_country="IN",
         created_by_user_id=owner, owner_user_id=owner,
     )
-    insert(conn, "org_settings", org_id=org)
+    insert(conn, "org_settings", org_id=org, manager_contact_lock="strict")
     insert(conn, "verification_records", subject_type="organization", subject_id=org, kind="business",
            status="verified", provider="demo", badge_label="Verified brand", verified_at=now)
     for key, name, city, country in (("ny", "New York", "New York", "US"), ("del", "Delhi", "New Delhi", "IN"),
@@ -464,7 +464,7 @@ def seed_creator_network(conn, now):
 
 def ensure_demo_rbac(conn, now):
     """One demo identity for every seeded company role and creator-manager role."""
-    from .seed_roles import assign, create_creator_role, create_org_role
+    from .seed_roles import create_creator_role, create_org_role
 
     people = [
         ("branch-manager", "branch.manager@lumen.example", "Meera Iyer", "brand"),
@@ -559,7 +559,7 @@ def seed_talent_desk(conn, now):
     insert(conn, "organizations", id=org, name="Talent Desk", slug="talent-desk", kind="agency",
            base_currency="INR", verification_status="verified", hq_country="IN",
            created_by_user_id=owner, owner_user_id=owner)
-    insert(conn, "org_settings", org_id=org)
+    insert(conn, "org_settings", org_id=org, manager_contact_lock="strict")
     branch = conn.execute("INSERT INTO org_branches(org_id,name,city,country) VALUES (%s,'Main','Mumbai','IN') RETURNING id",
                            (org,)).fetchone()[0]
     insert(conn, "org_members", id=sid("member:talent:max"), org_id=org, user_id=owner, status="active",
@@ -567,11 +567,11 @@ def seed_talent_desk(conn, now):
     roles = {name: create_org_role(conn, org, name, kind="agency",
                                    role_id=sid(f"role:talent:{name.lower().replace(' ', '-')}"))
              for name in ("Agency Administrator", "Talent Manager", "Coordinator")}
-    for key, name, role_name, title in (("scheduler", "Tanvi Rao", "Coordinator", "Coordinator"),
+    for key, _name, role_name, title in (("scheduler", "Tanvi Rao", "Coordinator", "Coordinator"),
                                         ("negotiator", "Pranav Kulkarni", "Talent Manager", "Talent Manager")):
         insert(conn, "org_members", id=sid(f"member:talent:{key}"), org_id=org, user_id=sid(f"user:{key}"),
                status="active", job_title=title, home_branch_id=branch, joined_at=now, last_active_at=now)
-        assign(conn, org, sid(f"member:talent:{key}"), roles[role_name], None)
+        assign(conn, org, sid(f"member:talent:{key}"), roles[role_name], branch)  # branch-limited keys need a branch
     return True
 
 
@@ -584,12 +584,16 @@ def seed_deal(conn, now):
     insert(conn, "contract_versions", id=ver, deal_id=deal, creator_id=cara, version_no=1,
            authored_by_user_id=sid("user:riya"), authored_by_party="brand", total_amount=10000, currency="INR",
            payee_payout_account_id=sid("payout:cara"), revision_rounds_included=1)
-    insert(conn, "contract_milestones", id=sid("cms:1"), version_id=ver, position=1, title="Reel delivered", amount=6000)
-    insert(conn, "contract_milestones", id=sid("cms:2"), version_id=ver, position=2, title="Story set delivered", amount=4000)
+    insert(conn, "contract_milestones", id=sid("cms:1"), version_id=ver, position=1, title="Reel delivered", amount=6000,
+           due_at=now + timedelta(days=14))
+    insert(conn, "contract_milestones", id=sid("cms:2"), version_id=ver, position=2, title="Story set delivered", amount=4000,
+           due_at=now + timedelta(days=21))
     insert(conn, "contract_deliverables", version_id=ver, position=1, title="Reel",
-           acceptance_criteria="30s reel with product in the first 5s", milestone_id=sid("cms:1"))
+           acceptance_criteria="30s reel with product in the first 5s", milestone_id=sid("cms:1"),
+           due_at=now + timedelta(days=14))
     insert(conn, "contract_deliverables", version_id=ver, position=2, title="Story set",
-           acceptance_criteria="3 frames with link sticker", milestone_id=sid("cms:2"))
+           acceptance_criteria="3 frames with link sticker", milestone_id=sid("cms:2"),
+           due_at=now + timedelta(days=21))
     update(conn, "contract_versions", ver, status="sent")
     update(conn, "contract_versions", ver, status="accepted")
     update(conn, "deals", deal, status="pending_signature")
@@ -637,6 +641,14 @@ def seed_deal(conn, now):
            requested_by_member_id=sid("member:riya"), approved_deliverable_by_member_id=sid("member:riya"),
            payee_payout_account_id=sid("payout:cara"))
     update(conn, "payment_releases", sid("release:1"), status="approved", second_approver_member_id=sid("member:fiona"))
+    # The payout runs as soon as a release is approved (modules/workspace/payments.settle_release): the ledger,
+    # milestone, hold and deal funding must agree with the paid release.
+    update(conn, "payment_releases", sid("release:1"), status="paid")
+    insert(conn, "payment_ledger", deal_id=deal, hold_id=sid("hold:summer"), release_id=sid("release:1"),
+           entry_type="release", direction="out", amount=6000, currency="INR")
+    update(conn, "milestones", milestone, status="released", released_at=now)
+    update(conn, "payment_holds", sid("hold:summer"), status="partially_released")
+    update(conn, "deals", deal, funding_status="partially_released")
 
 
 def seed_audit(conn, now):
@@ -653,9 +665,10 @@ DEMO_KEYS = ("olivia", "bela", "riya", "aman", "fiona", "cara", "dev", "esha", "
 
 def extra_parts():
     """Demo sections kept in their own modules. Each has KEYS, seeded(conn) and seed(conn, now)."""
-    from . import seed_creator_admin, seed_creator_team, seed_disputes, seed_staff, seed_team
+    from . import seed_agency, seed_agency_campaigns, seed_creator_admin, seed_creator_team, seed_disputes, seed_staff, seed_team
 
-    return (seed_disputes, seed_team, seed_creator_admin, seed_creator_team, seed_staff)
+    return (seed_disputes, seed_team, seed_creator_admin, seed_creator_team, seed_staff, seed_agency,
+            seed_agency_campaigns)
 
 
 def ensure_demo_identities(conn) -> bool:
@@ -871,3 +884,4 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
+

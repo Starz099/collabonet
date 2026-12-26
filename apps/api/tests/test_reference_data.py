@@ -30,7 +30,7 @@ def test_creator_only_permissions_are_never_delegated(conn):
 def test_state_machines_are_loaded(conn):
     machines = {r[0] for r in conn.execute("select distinct machine from state_transitions")}
     assert {"brief", "event", "invitation", "application", "claim", "deal", "funding", "contract_version"} <= machines
-    assert one(conn, "select count(*) from state_transitions") == 90
+    assert one(conn, "select count(*) from state_transitions") == 91
 
 
 def test_genres(conn):

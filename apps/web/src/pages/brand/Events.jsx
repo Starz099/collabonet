@@ -11,6 +11,7 @@ import { StatusChip } from "../../components/bits.jsx";
 import { BulkInviteModal, OutreachChip } from "../../components/InviteFlow.jsx";
 import { ProposeContract } from "../../components/TermsForm.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
+import { EventPanels, EventToolbar } from "../../features/briefs-events/EventTools.jsx";
 
 const eventTone = { draft: "muted", pending_approval: "warn", published: "ok", full: "info", live: "accent", ended: "muted", cancelled: "bad" };
 const shown = (e) => (["published", "full"].includes(e.status) ? (e.date < TODAY ? "ended" : e.date === TODAY ? "live" : e.status) : e.status);
@@ -92,6 +93,7 @@ export function EventDetail() {
         title={e.title} sub={`${e.venue} · ${fmtDate(e.date)} · ${e.mode === "walkin" ? "Walk-in" : "Invite-only"} · ${confirmed(e)} of ${e.capacity} confirmed`}
         actions={<>
           <Chip tone={eventTone[shown(e)]}>{shown(e).replace("_", " ")}</Chip>
+          <EventToolbar event={e} />
           {e.status === "draft" && brandMay(p, "hostEvent") && own && <Button onClick={() => act("EVENT_PUBLISH", { eventId: e.id })}>{canAny(session, ["org.events.event.publish"]) ? "Publish" : "Request approval to publish"}</Button>}
           {e.mode === "invite" && ["published", "full"].includes(e.status) && brandMay(p, "claimInvite") && own && <Button variant="secondary" onClick={() => setPick(true)}>Invite creators</Button>}
           {["published", "full"].includes(e.status) && canAny(session, ["org.events.event.cancel"]) && <Button variant="danger" onClick={() => setCancel(true)}>Cancel event</Button>}
@@ -103,6 +105,7 @@ export function EventDetail() {
         <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
           <Card className="p-5 text-sm">{e.description}</Card>
           <Card className="divide-y divide-line px-5 py-2"><Row label="Capacity">{e.capacity}</Row><Row label="Walk-in approval">{e.mode === "walkin" ? (e.approval ? "Host approves" : "Instant until full") : "n/a"}</Row><Row label="Paid participation">{e.paid ? "Deal attached" : "Attendance record only"}</Row></Card>
+          <EventPanels eventId={e.id} />
         </div>
       ) : (e.attendees.length + invites.length) === 0 ? <Empty title="Nobody yet" text={e.mode === "walkin" ? "Walk-in creators appear here once the event is published." : "Invite creators. The outreach check runs on each one."} /> : (
         <Card className="divide-y divide-line">
@@ -112,7 +115,7 @@ export function EventDetail() {
               <div key={a.creatorId} className="flex flex-wrap items-center gap-3 px-5 py-4">
                 <div className="flex-1"><p className="text-sm font-medium">{creatorById(a.creatorId).name}</p><p className="text-xs text-muted">{a.via === "walkin" ? "Walk-in" : "Accepted invite"}</p></div>
                 <StatusChip status={a.status} />
-                {a.status === "pending" && own && brandMay(p, "handleApplications") && <><Button size="sm" onClick={() => act("EVENT_DECIDE", { eventId: e.id, creatorId: a.creatorId, approve: true })}>Approve</Button><Button size="sm" variant="secondary" onClick={() => act("EVENT_DECIDE", { eventId: e.id, creatorId: a.creatorId, approve: false })}>Reject</Button></>}
+                {a.status === "pending" && e.canDecideWalkins && <><Button size="sm" onClick={() => act("EVENT_DECIDE", { eventId: e.id, creatorId: a.creatorId, approve: true })}>Approve</Button><Button size="sm" variant="secondary" onClick={() => act("EVENT_DECIDE", { eventId: e.id, creatorId: a.creatorId, approve: false })}>Reject</Button></>}
                 {a.status === "confirmed" && t && <><Button size="sm" variant="secondary" onClick={() => nav(`/brand/inbox/${t.id}`)}>Open chat</Button>{e.paid && authorize(state, session, { type: "DEAL_CREATE", threadId: t.id }).ok && <Button size="sm" onClick={() => setPropose(t)}>Open deal room</Button>}</>}
               </div>
             );

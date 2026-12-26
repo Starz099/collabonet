@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Timer } from "lucide-react";
 import { useApp } from "../../store.jsx";
-import { TODAY, creatorById } from "../../lib/data.js";
+import { ORG, TODAY, creatorById } from "../../lib/data.js";
 import { cooldownBlocks, fmtLong, outreachChip } from "../../lib/outreach.js";
 import { brandScope } from "../../lib/scope.js";
 import { Button, Chip, Field, Modal, Select, Textarea } from "../ui.jsx";
@@ -9,7 +9,7 @@ import { brandMay } from "../../lib/perms.js";
 import { BlockedActions, OutreachChip } from "../InviteFlow.jsx";
 
 // Selecting creators claims nothing. Opening this review checks each creator on its own and takes a
-// 30 minute claim on every free one. Blocked creators are listed with the reason and a way to resolve them.
+// A claim (the company's lock time) on every free one. Blocked creators are listed with the reason and a way to resolve them.
 export default function ReviewInvites({ creatorIds, campaign, onClose }) {
   const { state, session, act } = useApp();
   const p = session.person;
@@ -59,7 +59,7 @@ export default function ReviewInvites({ creatorIds, campaign, onClose }) {
     <Modal open={open} onClose={cancel} wide title={`Review invites for ${creatorIds.length} creator${creatorIds.length === 1 ? "" : "s"}`}
       footer={<><Button variant="secondary" onClick={cancel}>Cancel and release claims</Button><Button disabled={!target || !sendIds.length} onClick={send}>Send to {sendIds.length} free creator{sendIds.length === 1 ? "" : "s"}</Button></>}>
       <div className="space-y-4">
-        <div className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent"><Timer size={13} className="shrink-0" />Free creators are claimed for you for 30 minutes. Cancel, or let the time run out, and the claims are released.</div>
+        <div className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent"><Timer size={13} className="shrink-0" />Free creators are claimed for you for {ORG.claimMinutes} minutes. Cancel, or let the time run out, and the claims are released.</div>
         <Field label="Invite to" hint="Each creator gets one invite from your brand with you as the named contact. Chat opens only if they accept.">
           <Select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Choose a brief or event</option>

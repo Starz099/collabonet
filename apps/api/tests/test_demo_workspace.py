@@ -116,9 +116,10 @@ def test_neon_tokens_cannot_claim_a_demo_subject(monkeypatch):
 def test_brief_visibility_follows_branch_and_role(demo):
     titles = lambda who: {b["title"] for b in demo("GET", ORG + "/briefs", who)["briefs"]}
     assert titles("riya") == {"Summer Cooler Reel Campaign", "Winter Citrus Launch", "Diwali Gifting Series",
-                              "Monsoon Getaway Reels", "Street Snack Pairings", "Morning Workout Hydration"}
+                              "Monsoon Getaway Reels", "Street Snack Pairings", "Morning Workout Hydration",
+                              "Festive Sparkle Campaign"}
     assert titles("aman") == {"Delhi Street Food Series", "Monsoon Launch (draft)", "Old Delhi Food Walk"}
-    assert len(titles("olivia")) == 9 and len(titles("viewer")) == 9
+    assert len(titles("olivia")) == 10 and len(titles("viewer")) == 10  # incl. the agency story brief
     demo("GET", ORG + "/briefs", "fiona", 404)
     diwali = next(b for b in demo("GET", ORG + "/briefs", "riya")["briefs"] if b["title"].startswith("Diwali"))
     assert diwali["status"] == "pending_approval" and diwali["platforms"] == ["instagram"]
@@ -313,7 +314,9 @@ def test_full_deal_from_sent_contract_to_completion(demo):
     request = next(a for a in queue if a["type"] == "release_second_approval")
     assert request["can_decide"] is True and request["deal_id"] == str(deal)
     demo("POST", ORG + f"/approvals/{request['id']}/decision", "aman", 409, json={"decision": "approved"})
-    demo("POST", ORG + f"/approvals/{request['id']}/decision", "fiona", json={"decision": "approved"})
+    demo("POST", ORG + f"/approvals/{request['id']}/decision", "fiona", 403, json={"decision": "approved"})
+    demo("POST", ORG + f"/approvals/{request['id']}/decision", "fiona",
+         json={"decision": "approved", "step_up_event_id": step_up(demo, "fiona", "release_funds", "deal", deal)})
     room = demo("GET", f"/deals/{deal}/workspace", "aman")
     assert room["funding_status"] == "released" and room["milestones"][0]["status"] == "released"
     assert room["releases"][0]["status"] == "paid" and room["releases"][0]["second_approver_name"] == "Fiona Finance"
@@ -336,7 +339,7 @@ def test_step_up_is_single_use_and_bound_to_the_entity(demo):
                             headers={"Authorization": "Bearer " + demo.http.post(
                                 "/api/v1/demo/session", json={"key": "fiona"}).json()["token"]})
     assert reused.status_code in (403, 409)
-    demo("POST", "/demo/step-up", "fiona", 422, json={"purpose": "security_change", "entity_type": "deal",
+    demo("POST", "/demo/step-up", "fiona", 422, json={"purpose": "password_reset", "entity_type": "deal",
                                                        "entity_id": str(deal)})
 
 

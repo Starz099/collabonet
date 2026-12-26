@@ -3,6 +3,7 @@
 // permission check only explains denials early; the server decides.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./features/account/AuthContext.jsx";
+import { personaOf } from "./features/account/access.js";
 import { loadBrand, loadCreator } from "./features/workspace/load.js";
 import { HANDLERS, unavailableText } from "./features/workspace/actions.js";
 import { CREATORS, ORG, creatorById, setRegistries } from "./lib/data.js";
@@ -50,7 +51,7 @@ export function AppProvider({ children }) {
   const workspaces = useMemo(() => account?.workspaces || [], [account]);
   const workspace = useMemo(() => {
     if (!side) return null;
-    const list = workspaces.filter((w) => w.side === side);
+    const list = workspaces.filter((w) => personaOf(w) === side);
     return list.find((w) => workspaceKey(w) === picks[side]) || list[0] || null;
   }, [workspaces, side, picks]);
   const key = workspaceKey(workspace);
@@ -84,7 +85,7 @@ export function AppProvider({ children }) {
     if (workspace.side === "brand") {
       const person = data.self ? { ...data.self, effective: workspace.effective || [] } : null;
       if (!person) return null;
-      return { key: person.id, persona: "brand", orgId: workspace.id, person, isManager: false, branch: person.scope === "branch" ? person.branch : branchView, workspace };
+      return { key: person.id, persona: personaOf(workspace), orgId: workspace.id, person, isManager: false, branch: person.scope === "branch" ? person.branch : branchView, workspace };
     }
     const isManager = !!workspace.manager_id;
     // A manager's permissions change while they work (access requests, overrides): the manager context
@@ -99,6 +100,7 @@ export function AppProvider({ children }) {
   const act = useCallback(async (type, payload = {}) => {
     if (!session) return false;
     if (type === "CLEAR_TOAST") { setToast(null); return true; }
+    errRef.current = "";
     const cur = { ...ref.current.data.state, ...ref.current.extra };
     const actor = buildActor(cur, session);
     const check = authorize(cur, session, { type, ...payload, actor });
@@ -117,14 +119,15 @@ export function AppProvider({ children }) {
       if (result.toast !== false && result.text) showToast(result.text, result.tone || "ok");
       return true;
     } catch (e) {
-      showToast(e.message || "The request failed.", "bad");
+      errRef.current = e.message || "The request failed.";
+      showToast(errRef.current, "bad");
       if (e.status === 409) load();
       return false;
     }
   }, [session, load, showToast]);
 
   const choose = useCallback((w) => {
-    const next = { ...readPicks(), [w.side]: workspaceKey(w) };
+    const next = { ...readPicks(), [personaOf(w)]: workspaceKey(w) };
     try { localStorage.setItem(PICK_KEY, JSON.stringify(next)); } catch { /* storage disabled */ }
     setPicks(next);
   }, []);
@@ -133,6 +136,7 @@ export function AppProvider({ children }) {
     state, session, act, branchView, setBranchView, side, setSide, workspace, workspaces, choose,
     status: data.status, error: data.error, ready, reload: load,
     getState: () => ({ ...ref.current.data.state, ...ref.current.extra }),
+    lastError: () => errRef.current,
     actor: session ? buildActor(state, session) : null,
   }), [state, session, act, branchView, side, workspace, workspaces, choose, data.status, data.error, ready, load]);
 

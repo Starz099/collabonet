@@ -5,9 +5,11 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import model_validator
 
 from modules.messaging.repository import event
+from modules.notify import member_users, notify
 from modules.rbac import keys as k
 
-from .access import Context, conflict, missing, require_org
+from .access import Context, conflict, missing, org_grant, require_org
+from .collisions import manager_contacts
 from .outreach import CAMPAIGNS, active_target, lock_pair, member_id
 from .schemas import Input, Note
 
@@ -64,7 +66,11 @@ def create_handoff(org_id: UUID, creator_id: UUID, data: HandoffRequest, ctx: Co
     lock_pair(conn, org_id, creator_id)
     claim = live_claim(conn, org_id, creator_id)
     if not claim:
-        raise conflict("The creator is available to claim")
+        # Blocked by the manager contact lock: the request goes to the colleague who talks to the manager.
+        contacts = manager_contacts(conn, org_id, creator_id, member)
+        if not contacts or data.kind == "handoff":
+            raise conflict("The creator is available to claim")
+        claim = {"id": contacts[0]["claim_id"], "owner_member_id": contacts[0]["owner_member_id"]}
     if claim["owner_member_id"] == member:
         raise conflict("You already own this relationship")
     brief_id = data.campaign_id if data.target == "brief" else None
@@ -76,15 +82,20 @@ def create_handoff(org_id: UUID, creator_id: UUID, data: HandoffRequest, ctx: Co
         """, (org_id, claim["id"], member, data.kind, brief_id, event_id)).fetchone()
     if current:
         return current
-    return conn.execute("""
+    created = conn.execute("""
         INSERT INTO outreach_handoff_requests(org_id,creator_id,claim_id,requested_by_member_id,kind,
             brief_id,event_id,reason,due_at)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,
             CASE WHEN %s='notify_when_free' THEN NULL ELSE now()+make_interval(hours =>
-                COALESCE((SELECT handoff_escalation_hours FROM org_settings WHERE org_id=%s),24)) END)
+                (SELECT handoff_escalation_hours FROM org_settings WHERE org_id=%s)) END)
         RETURNING *
         """, (org_id, creator_id, claim["id"], member, data.kind, brief_id, event_id,
               data.reason, data.kind, org_id)).fetchone()
+    if data.kind != "notify_when_free":
+        notify(conn, member_users(conn, [claim["owner_member_id"]]), "handoff.requested",
+               "A teammate is asking about your creator", body=data.reason, org_id=org_id,
+               entity_type="handoff_request", entity_id=created["id"], reason="relationship_owner")
+    return created
 
 
 @router.get("/{creator_id}/handoff-requests")
@@ -105,7 +116,7 @@ def handoffs(org_id: UUID, creator_id: UUID, ctx: Context,
         """, (org_id, creator_id, member, member, limit, offset)).fetchall()}
 
 
-def transfer(conn, org_id, creator_id, claim, handoff, requester, requester_grant, uid, data):
+def transfer(conn, org_id, creator_id, claim, handoff, requester, requester_grant, uid, data, decider, kind):
     branch = requester_grant["role_branch_id"] or requester_grant["home_branch_id"]
     conn.execute("""
         UPDATE outreach_claims SET owner_member_id=%s,branch_id=%s,last_owner_activity_at=now(),
@@ -114,9 +125,9 @@ def transfer(conn, org_id, creator_id, claim, handoff, requester, requester_gran
     conn.execute("""
         INSERT INTO outreach_claim_transfers(org_id,claim_id,from_member_id,to_member_id,
             kind,handoff_request_id,decided_by_member_id,reason)
-        VALUES (%s,%s,%s,%s,'handoff_approved',%s,%s,%s)
-        """, (org_id, claim["id"], claim["owner_member_id"], requester["id"],
-              handoff["id"], claim["owner_member_id"], data.note))
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+        """, (org_id, claim["id"], claim["owner_member_id"], requester["id"], kind,
+              handoff["id"], decider, data.note))
     conn.execute("""
         UPDATE outreach_delegations SET status='ended',ended_at=now() WHERE claim_id=%s AND status='active'
         """, (claim["id"],))
@@ -145,15 +156,25 @@ def decide_handoff(org_id: UUID, creator_id: UUID, request_id: UUID, data: Hando
     conn, uid = ctx
     member = member_id(conn, uid, org_id)
     lock_pair(conn, org_id, creator_id)
-    claim = live_claim(conn, org_id, creator_id)
-    if not claim or claim["owner_member_id"] != member:
-        raise missing()
-    require_org(conn, uid, org_id, k.ORG_OUTREACH_HANDOFF_RESPOND, branch=claim["branch_id"], owners=(member,))
     handoff = conn.execute("""
         SELECT * FROM outreach_handoff_requests WHERE id=%s AND org_id=%s AND creator_id=%s
-            AND claim_id=%s AND kind<>'notify_when_free' FOR UPDATE
-        """, (request_id, org_id, creator_id, claim["id"])).fetchone()
+            AND kind<>'notify_when_free' FOR UPDATE
+        """, (request_id, org_id, creator_id)).fetchone()
     if not handoff:
+        raise missing()
+    # Usually the claim on this creator; for the manager contact lock it is the colleague's other claim.
+    claim = conn.execute("""
+        SELECT id,owner_member_id,branch_id FROM outreach_claims
+        WHERE id=%s AND org_id=%s AND released_at IS NULL
+          AND NOT (state='claimed' AND claim_expires_at<=now()) FOR UPDATE
+        """, (handoff["claim_id"], org_id)).fetchone()
+    if not claim:
+        raise missing()
+    owns = claim["owner_member_id"] == member
+    if owns:
+        require_org(conn, uid, org_id, k.ORG_OUTREACH_HANDOFF_RESPOND, branch=claim["branch_id"], owners=(member,))
+    elif not (handoff["status"] == "escalated" and org_grant(
+            conn, uid, org_id, k.ORG_OUTREACH_HANDOFF_ESCALATE_DECIDE, branch=claim["branch_id"])):
         raise missing()
     if handoff["status"] not in ("pending", "escalated"):
         raise conflict("This request has already been decided")
@@ -168,15 +189,21 @@ def decide_handoff(org_id: UUID, creator_id: UUID, request_id: UUID, data: Hando
             raise conflict("The requester no longer has an active membership")
         if handoff["kind"] == "handoff":
             grant = request_scope(conn, requester["user_id"], org_id, requester["id"])
-            transfer(conn, org_id, creator_id, claim, handoff, requester, grant, uid, data)
+            transfer(conn, org_id, creator_id, claim, handoff, requester, grant, uid, data, member,
+                     "handoff_approved" if owns else "escalated_decision")
         else:
             target = "brief" if handoff["brief_id"] else "event"
             request_scope(conn, requester["user_id"], org_id, requester["id"], target, handoff[f"{target}_id"])
             conn.execute("""
                 INSERT INTO outreach_delegations(org_id,claim_id,delegate_member_id,granted_by_member_id,brief_id,event_id)
                 VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING
-                """, (org_id, claim["id"], requester["id"], member, handoff["brief_id"], handoff["event_id"]))
-    return conn.execute("""
+                """, (org_id, claim["id"], requester["id"], claim["owner_member_id"],
+                  handoff["brief_id"], handoff["event_id"]))
+    decided = conn.execute("""
         UPDATE outreach_handoff_requests SET status=%s,decided_by_member_id=%s,decided_at=now(),
             decision_note=%s WHERE id=%s RETURNING *
         """, (data.decision, member, data.note, request_id)).fetchone()
+    notify(conn, member_users(conn, [handoff["requested_by_member_id"]]), "handoff.decided",
+           "Your request was approved" if data.decision == "approved" else "Your request was refused",
+           body=data.note, org_id=org_id, entity_type="handoff_request", entity_id=request_id, reason="requester")
+    return decided

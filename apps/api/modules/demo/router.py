@@ -35,9 +35,10 @@ class WorkspaceRequest(BaseModel):
 class StepUpRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     purpose: Literal["contract_acceptance", "contract_signature", "fund_hold", "release_funds", "payout_change",
-                     "role_change", "owner_change", "dispute_action", "review_submit"]
+                     "role_change", "owner_change", "dispute_action", "review_submit", "export_data", "security_change",
+                     "deliverable_reject", "refund_approve"]
     entity_type: Literal["contract_version", "deal", "payment_release", "dispute", "creator", "org_member",
-                         "organization"]
+                         "organization", "creator_list", "chat_thread"]
     entity_id: UUID
 
 

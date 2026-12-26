@@ -7,7 +7,9 @@ from fastapi import APIRouter
 from modules.rbac import keys as k
 
 from .access import Context, conflict, missing, org_grant, require_org
+from .approval_policy import effective_policy, may_decide
 from .common import audit, membership
+from .contract_access import hidden_deal_ids
 from .contracts import Approval, decide_approval
 from .disputes import decide_request, request_decider
 from .payments import second_approval
@@ -54,7 +56,9 @@ def decider(conn, uid, org_id, row):
     if key is None:
         return None
     # Release approvals are R3, but the queue sends no step-up proof yet (step_up_gap).
-    return org_grant(conn, uid, org_id, key, branch=row["branch_id"], step_up_gap=key == k.ORG_APPROVALS_RELEASE_DECIDE)
+    grant = org_grant(conn, uid, org_id, key, branch=row["branch_id"], step_up_gap=key == k.ORG_APPROVALS_RELEASE_DECIDE)
+    # Above the policy's escalation amount only a company-wide grant decides (approval_policy.py).
+    return grant if may_decide(effective_policy(conn, org_id, row["type"]), grant, row["amount"]) else None
 
 
 @router.get("")
@@ -65,6 +69,7 @@ def approvals(org_id: UUID, ctx: Context):
     rows = conn.execute(APPROVAL + " WHERE a.org_id=%s ORDER BY (a.status='pending') DESC,a.created_at DESC,a.id",
                         (org_id,)).fetchall()
     visible = []
+    hidden = set(hidden_deal_ids(conn, uid, org_id))
     for row in rows:
         # A member sees their own requests and, in scope, what they may decide. Members with general approval
         # authority (briefs, events, contracts) see every request in scope, decidable or not.
@@ -73,7 +78,14 @@ def approvals(org_id: UUID, ctx: Context):
         if not mine and not (org_grant(conn, uid, org_id, k.ORG_APPROVALS_QUEUE_VIEW, branch=row["branch_id"]) and (
                 can_decide or any(org_grant(conn, uid, org_id, key, branch=row["branch_id"]) for key in GENERAL))):
             continue
-        row["can_decide"] = row["status"] == "pending" and not mine and can_decide
+        row["can_decide"] = row["status"] == "pending" and not mine and can_decide and row["deal_id"] not in hidden
+        if row["can_decide"] and row["type"] in PAYMENT_TYPES:  # whoever approved the work cannot also pass the money
+            row["can_decide"] = not conn.execute(
+                "SELECT 1 FROM payment_releases WHERE id=%s AND approved_deliverable_by_member_id=%s",
+                (row["subject_id"], member["id"])).fetchone()
+        if row["deal_id"] in hidden:  # confidential contract: the amount stays with the people who may see it
+            row.pop("amount")
+            row["contract_restricted"] = True
         visible.append(row)
     return {"approvals": visible}
 
@@ -84,17 +96,20 @@ def decide(org_id: UUID, approval_id: UUID, data: Decision, ctx: Context):
     row = conn.execute(APPROVAL + " WHERE a.id=%s AND a.org_id=%s", (approval_id, org_id)).fetchone()
     if row is None:
         raise missing()
-    conn.execute("SELECT id FROM approval_requests WHERE id=%s FOR UPDATE", (approval_id,))
+    row["status"] = conn.execute("SELECT status::text AS status FROM approval_requests WHERE id=%s FOR UPDATE",
+                                 (approval_id,)).fetchone()["status"]
     member = membership(conn, uid, org_id)
     if row["status"] != "pending":
         raise conflict("This request was already decided")
     if row["requested_by_member_id"] == member["id"]:
         raise conflict("Nobody approves their own request")
     approve = data.decision == "approved"
+    if row["subject_type"] != "dispute" and row["type"] in DECIDE and decider(conn, uid, org_id, row) is None:
+        raise missing()
     if row["type"] == "contract_send":
         decide_approval(row["deal_id"], row["subject_id"], Approval(decision=data.decision, note=data.note), (conn, uid))
     elif row["type"] in PAYMENT_TYPES:
-        second_approval(conn, uid, {**row, "subject_id": row["subject_id"]}, approve)
+        second_approval(conn, uid, {**row, "subject_id": row["subject_id"]}, approve, data.step_up_event_id)
         conn.execute("""
             UPDATE approval_requests SET status=%s,decided_by_member_id=%s,decided_at=now(),decision_note=%s WHERE id=%s
             """, (data.decision, member["id"], data.note, approval_id))

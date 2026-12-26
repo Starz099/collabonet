@@ -7,13 +7,14 @@ export const latest = (deal) => deal.contract.versions[deal.contract.versions.le
 export const dealTotal = (deal) => latest(deal).total;
 export const milestones = (deal) => latest(deal).milestones;
 export const fundedAmount = (deal) => milestones(deal).filter((m) => m.funded).reduce((s, m) => s + m.amount, 0);
-export const releasedAmount = (deal) => deal.releases.filter((r) => r.status === "released").reduce((s, r) => s + r.amount, 0);
-export const heldAmount = (deal) => (deal.settled ? 0 : fundedAmount(deal) - releasedAmount(deal));
+export const releasedAmount = (deal) => deal.money?.released ?? deal.releases.filter((r) => r.status === "released").reduce((s, r) => s + r.amount, 0);
+export const heldAmount = (deal) => deal.money?.held ?? (deal.settled ? 0 : fundedAmount(deal) - releasedAmount(deal));
 export const releaseFor = (deal, milestoneId) => deal.releases.find((r) => r.milestoneId === milestoneId);
 
 export function fundingStatus(deal) {
   if (deal.settled) return deal.settled.toCreator === 0 ? "refunded" : deal.settled.toBrand === 0 ? "released" : "split";
   if (deal.status === "disputed") return "frozen";
+  if (deal.money?.refunded && !deal.money.held && !deal.money.released) return "refunded";
   const funded = fundedAmount(deal);
   if (!funded) return "unfunded";
   const rel = releasedAmount(deal);
@@ -78,7 +79,7 @@ export function nextAction(deal) {
       const apprUnreleased = deal.deliverables.find((d) => d.status === "approved" && releaseFor(deal, d.milestoneId)?.status !== "released");
       if (apprUnreleased) return { who: "brand", text: `Release the milestone for "${apprUnreleased.title}".` };
       const todo = deal.deliverables.find((d) => ["not_started", "in_progress", "changes_requested"].includes(d.status));
-      if (todo) return { who: "creator", text: `${todo.status === "changes_requested" ? "Resubmit" : "Submit"} "${todo.title}", due ${todo.due}.` };
+      if (todo) return { who: "creator", text: `${todo.status === "changes_requested" ? "Resubmit" : "Submit"} "${todo.title}"${todo.due ? `, due ${todo.due}` : ""}.` };
       return { who: "brand", text: "All deliverables are resolved. Mark the deal complete." };
     }
     case "disputed":

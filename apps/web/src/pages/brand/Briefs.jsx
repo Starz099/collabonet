@@ -11,6 +11,8 @@ import { StatusChip } from "../../components/bits.jsx";
 import { InviteModal, OutreachChip } from "../../components/InviteFlow.jsx";
 import { ProposeContract } from "../../components/TermsForm.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
+import { BriefAttachments, BriefToolbar, ShortlistButton, useApplicants } from "../../features/briefs-events/BriefTools.jsx";
+import AudienceSelect from "../../features/brand-agencies/AudienceSelect.jsx";
 
 export const briefTone = { draft: "muted", pending_approval: "warn", open: "ok", filled: "info", closed: "muted" };
 
@@ -86,6 +88,7 @@ export function BriefDetail() {
   const [pick, setPick] = useState(false);
   const [inviteId, setInviteId] = useState(null);
   const [propose, setPropose] = useState(null);
+  const applicants = useApplicants(id);
   if (!b) return <Empty title="Brief not found" action={<Link to="/brand/briefs" className="draw text-sm">Back to briefs</Link>} />;
 
   const rows = [
@@ -105,17 +108,20 @@ export function BriefDetail() {
         sub={`${b.branch} · owner ${b.ownerName} · ${inr(b.budget)} budget · due ${fmtDate(b.deadline)}`}
         actions={<>
           <Chip tone={briefTone[b.status]}>{b.status.replace("_", " ")}</Chip>
+          <BriefToolbar brief={b} />
           {canPublish && <Button onClick={() => act("BRIEF_PUBLISH", { briefId: b.id })}>{canAny(session, ["org.briefs.brief.publish"]) ? "Publish" : "Request approval to publish"}</Button>}
           {b.status === "open" && brandMay(p, "claimInvite") && <Button variant="secondary" onClick={() => setPick(true)}>Invite creators</Button>}
           {["open", "filled"].includes(b.status) && canAny(session, ["org.briefs.brief.close"]) && <Button variant="danger" onClick={() => setConfirmClose(true)}>Close brief</Button>}
         </>}
       />
       {b.status === "pending_approval" && <p className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-warn">Waiting for approval. The budget is above the drafter's cap of {inr(b.cap)}. Find it in Approvals.</p>}
+      <AudienceSelect brief={b} key={b.id + b.audience} />
       <Tabs value={tab} onChange={setTab} tabs={[{ key: "people", label: "Applicants & invitees", count: rows.length }, { key: "overview", label: "Overview" }]} />
       {tab === "overview" ? (
         <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
           <Card className="p-5"><p className="text-sm">{b.description}</p><p className="mt-4 text-xs font-medium text-muted">Deliverables</p><p className="text-sm">{b.deliverables}</p></Card>
           <Card className="px-5 py-2 divide-y divide-line"><Row label="Genre">{b.genre}</Row><Row label="Platforms">{b.platforms.join(", ")}</Row><Row label="Creators needed">{b.needed}</Row><Row label="Budget cap">{inr(b.cap)}</Row></Card>
+          <BriefAttachments briefId={b.id} />
         </div>
       ) : rows.length === 0 ? <Empty title="No applicants or invitees yet" text="Creators apply from Find Work. You can also invite any creator directly." /> : (
         <Card className="divide-y divide-line">
@@ -128,6 +134,7 @@ export function BriefDetail() {
                   <p className="flex items-center gap-2 text-sm font-medium">{cr.name}<Chip tone="muted">{r.kind === "applied" ? "Applied" : "Invited"}</Chip><StatusChip status={r.status} /></p>
                   <p className="mt-0.5 line-clamp-2 text-sm text-muted">{r.text}{r.rate ? ` · asks ${inr(r.rate)}` : ""}</p>
                 </div>
+                {r.kind === "applied" && r.status === "applied" && <ShortlistButton applicant={applicants.rows[r.ref.id]} toggle={applicants.toggle} allowed={applicants.canShortlist} />}
                 {r.kind === "applied" && r.status === "applied" && canHandle && <><Button size="sm" onClick={() => act("APPLICATION_DECIDE", { applicationId: r.ref.id, creatorId: cr.id, accept: true })}>Accept</Button><Button size="sm" variant="secondary" onClick={() => act("APPLICATION_DECIDE", { applicationId: r.ref.id, creatorId: cr.id, accept: false })}>Reject</Button></>}
                 {r.kind === "invited" && r.status === "invited" && brandMay(p, "claimInvite") && <Button size="sm" variant="secondary" onClick={() => act("INVITE_WITHDRAW", { inviteId: r.ref.id })}>Withdraw</Button>}
                 {r.status === "accepted" && th && <>

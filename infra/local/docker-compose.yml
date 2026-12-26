@@ -1,0 +1,67 @@
+# Local stand-ins for Cloudflare R2 and the production GitHub Actions scanner.
+#   docker compose -f infra/local/docker-compose.yml up -d --build
+# The database is the existing collabonet-db container on host port 5433 (not part of this file).
+name: collabonet-local
+
+services:
+  # MinIO's own Docker Hub and Quay images are no longer pullable, so this uses the last Bitnami build.
+  # Unmaintained, so local use only. MINIO_DEFAULT_BUCKETS creates the bucket on first start.
+  minio:
+    image: bitnamilegacy/minio:latest
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_DEFAULT_BUCKETS: collabonet-local
+    ports:
+      - "9000:9000"   # S3 API (R2_ENDPOINT_URL=http://localhost:9000)
+      - "9001:9001"   # web console
+    volumes:
+      - minio-data:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  scanner:
+    build:
+      context: ../..
+      dockerfile: infra/local/scanner.Dockerfile
+    depends_on:
+      minio:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DATABASE_URL: ${SCANNER_DATABASE_URL:-postgresql://postgres:collabonet@host.docker.internal:5433/collabonet}
+      R2_ENDPOINT_URL: http://minio:9000
+      R2_ACCESS_KEY_ID: minioadmin
+      R2_SECRET_ACCESS_KEY: minioadmin
+      R2_BUCKET: collabonet-local
+      R2_ALLOW_INSECURE_ENDPOINT: "1"
+      SCAN_MAX_FILES: "50"
+      SCAN_LOOP_SECONDS: "5"
+    restart: unless-stopped
+  # Local stand-in for the Cloudflare cron Worker: calls the API running on this machine (port 8000).
+  # Without it notifications are never delivered locally, because reading them no longer dispatches.
+  jobs:
+    image: curlimages/curl:latest
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      API_URL: ${JOBS_API_URL:-http://host.docker.internal:8000}
+      CRON_SECRET: ${CRON_SECRET:-local-cron-secret}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        n=0
+        while true; do
+          for schedule in frequent $$([ $$((n % 60)) -eq 0 ] && echo hourly) $$([ $$((n % 1440)) -eq 0 ] && echo daily); do
+            curl -s -o /dev/null --max-time 60 -X POST -H "X-Cron-Secret: $$CRON_SECRET" "$$API_URL/internal/jobs/$$schedule"
+          done
+          n=$$((n + 1))
+          sleep 60
+        done
+    restart: unless-stopped
+
+volumes:
+  minio-data:

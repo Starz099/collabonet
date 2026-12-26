@@ -106,6 +106,10 @@ const CREATOR = {
   dashboard: "creator.dashboard.home.view",
   briefs: "creator.findwork.briefs.view",
   apply: "creator.findwork.briefs.apply",
+  saveBrief: "creator.findwork.briefs.save",
+  discoverable: "creator.profile.discoverable.toggle",
+  sideChannelRead: "creator.inbox.side_channel.read",
+  sideChannelWrite: "creator.inbox.side_channel.write",
   withdrawApplication: "creator.findwork.applications.withdraw",
   events: "creator.findwork.events.view",
   joinEvent: "creator.findwork.events.join",
@@ -200,17 +204,22 @@ export const brandCan = (person, action) => (canAny(person, MATRIX[action]) ? "y
 export const brandMay = (person, action) => canAny(person, MATRIX[action]);
 
 // ---- navigation -----------------------------------------------------------
+// Any of these opens the brand Agencies page; each tab inside checks its own key.
+export const BRAND_AGENCY_KEYS = ["org.agencies.directory.view", "org.agencies.requests.decide", "org.agencies.pitches.view", "org.agencies.creators.view"];
 export const BRAND_NAV = [
   { to: "/brand/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true, keys: [ORG.dashboard] },
   { to: "/brand/discover", label: "Discover Creators", icon: "Search", keys: [ORG.discover] },
   { to: "/brand/briefs", label: "Briefs", icon: "FileText", keys: [ORG.briefs] },
   { to: "/brand/events", label: "Events", icon: "Ticket", keys: [ORG.events] },
-  { to: "/brand/roster", label: "Roster", icon: "Users", keys: [ORG.outreachStatus, ORG.roster] },
+  { to: "/brand/roster", label: "Roster", icon: "Users", keys: [ORG.roster] },
   { to: "/brand/inbox", label: "Inbox", icon: "MessageSquare", keys: [ORG.inbox] },
   { to: "/brand/deals", label: "Deals", icon: "Handshake", keys: [ORG.deals] },
   { to: "/brand/calendar", label: "Calendar", icon: "Calendar", keys: [ORG.calendar] },
   { to: "/brand/portfolio", label: "Company Portfolio", icon: "Building2", keys: [ORG.portfolio, ORG.portfolioEdit] },
   { to: "/brand/approvals", label: "Approvals", icon: "ShieldCheck", keys: [ORG.approvals] },
+  { to: "/brand/audit", label: "Audit log", icon: "ScrollText", keys: ["org.audit.own.view", "org.audit.activity.view", "org.audit.money.view", "org.audit.security.view"] },
+  { to: "/brand/settings", label: "Settings", icon: "Settings", keys: ["org.settings.general.view"] },
+  { to: "/brand/agencies", label: "Agencies", icon: "Briefcase", keys: BRAND_AGENCY_KEYS },
   { to: "/brand/team", label: "Team & Access", icon: "KeyRound", keys: [ORG.team, ORG.roles] },
 ];
 
@@ -221,9 +230,11 @@ export const CREATOR_NAV = [
   { to: "/creator/network", label: "Network", icon: "Share2", keys: [CREATOR.network] },
   { to: "/creator/inbox", label: "Inbox", icon: "MessageSquare", keys: [CREATOR.inbox] },
   { to: "/creator/deals", label: "Deals", icon: "Handshake", keys: [CREATOR.terms, CREATOR.deliverables] },
+  { to: "/creator/earnings", label: "Earnings", icon: "Wallet", keys: [CREATOR.earnings] },
   { to: "/creator/calendar", label: "Calendar", icon: "Calendar", keys: [CREATOR.calendar] },
   { to: "/creator/profile", label: "Profile", icon: "UserRound", keys: [CREATOR.profile] },
   { to: "/creator/team", label: "Team & Manager", icon: "KeyRound", keys: [CREATOR.team], ownerOnly: true },
+  { to: "/creator/agency", label: "Agency", icon: "Building2", keys: [CREATOR.team], ownerOnly: true },
   { to: "/creator/activity", label: "Activity", icon: "Activity", keys: [CREATOR.activity] },
 ];
 
@@ -260,8 +271,22 @@ export function creatorCan(state, session, cap) {
   return "y";
 }
 
+export const AGENCY_NAV = [
+  { to: "/agency/dashboard", label: "Dashboard", icon: "LayoutDashboard", end: true, keys: ["org.dashboard.home.view"] },
+  { to: "/agency/find-creators", label: "Find Creators", icon: "Search", keys: ["org.talent.creators.search"] },
+  { to: "/agency/talent", label: "Talent", icon: "Users", keys: ["org.talent.roster.view", "org.talent.requests.view"] },
+  { to: "/agency/opportunities", label: "Opportunities", icon: "Briefcase", keys: ["org.opportunities.briefs.view"] },
+  { to: "/agency/brands", label: "Brands", icon: "Handshake", keys: ["org.brands.directory.view"] },
+  { to: "/agency/campaigns", label: "Pitches & Campaigns", icon: "Megaphone", keys: ["org.pitches.list.view", "org.campaigns.list.view"] },
+  { to: "/agency/inbox", label: "Inbox", icon: "MessageSquare", keys: ["org.inbox.threads.view"] },
+  { to: "/agency/team", label: "Team & Access", icon: "KeyRound", keys: ["org.team.members.view", "org.team.roles.view"] },
+  { to: "/agency/branches", label: "Branches", icon: "GitBranch", keys: ["org.branches.list.view"] },
+  { to: "/agency/portfolio", label: "Agency Portfolio", icon: "Building2", keys: ["org.portfolio.draft.view", "org.portfolio.basics.edit"] },
+];
+
 export function navFor(state, session) {
   if (!session) return [];
+  if (session.persona === "agency") return AGENCY_NAV.filter((n) => canAny(session, n.keys)).map((n) => ({ ...n, state: "ok" }));
   if (session.persona === "brand") {
     return BRAND_NAV.filter((n) => canAny(session, n.keys)).map((n) => ({ ...n, state: "ok" }));
   }
@@ -336,6 +361,12 @@ const CREATOR_ACTIONS = {
   CONTRACT_COUNTER: [CREATOR.counter], CONTRACT_ACCEPT: [CREATOR.acceptVersion], SIGN_CREATOR: [CREATOR.sign],
   SUBMIT_DELIVERABLE: [CREATOR.submit, CREATOR.resubmit], DELIVERABLE_START: [CREATOR.upload],
   PROFILE_SAVE: [CREATOR.profileBio, CREATOR.profilePortfolio, CREATOR.profilePlatforms],
+  PROFILE_BIO_SAVE: [CREATOR.profileBio], PROFILE_PORTFOLIO_SAVE: [CREATOR.profilePortfolio],
+  PLATFORMS_SAVE: [CREATOR.profilePlatforms], MEDIA_SET: [CREATOR.profileBio], MEDIA_CLEAR: [CREATOR.profileBio],
+  DISCOVERABLE_SET: [CREATOR.discoverable],
+  RATE_SUGGEST: [CREATOR.rateSuggest], RATE_SUGGESTION_WITHDRAW: [CREATOR.rateSuggest], RATE_SUGGESTION_DECIDE: [CREATOR.rates],
+  FINDWORK_BRIEF_SAVE: [CREATOR.saveBrief],
+  COLLAB_DRAFT_SAVE: [CREATOR.collabDraft], COLLAB_DRAFT_DISCARD: [CREATOR.collabDraft], COLLAB_DRAFT_SEND: [CREATOR.collabSend],
   RATES_SAVE: [CREATOR.rates], DISPUTE_RAISE: [CREATOR.disputeRaise], DISPUTE_DECIDE: [CREATOR.disputeDecide],
   DISPUTE_EVIDENCE: [CREATOR.disputeEvidence], REVIEW_SUBMIT: [CREATOR.reviewSubmit],
   COLLAB_REQUEST: [CREATOR.collabSend], COLLAB_DECIDE: [CREATOR.collabDecide],
@@ -357,6 +388,7 @@ export function authorize(state, session, a) {
     const cap = a.type === "INVITE_RESPOND" ? "respondInvite" : a.type === "APPLY" ? "apply"
       : a.type === "CONTRACT_COUNTER" ? "counter" : a.type === "SIGN_CREATOR" || a.type === "CONTRACT_ACCEPT" ? "sign"
       : a.type === "SUBMIT_DELIVERABLE" ? "submit" : null;
+    if (cap === "sign" && creatorCan(state, session, cap) === "ask") return deny("With Ask me first on, only the creator can sign or accept.");
     if (cap && creatorCan(state, session, cap) === "ask") return { ok: true, queue: true };
     return allow;
   }

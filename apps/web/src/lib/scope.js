@@ -68,7 +68,7 @@ export function creatorTasks(state, session) {
     if (d.status === "signing" && !d.contract.signatures.creator) out.push({ tone: "warn", label: "Ready for your signature", sub: d.title, to });
     if (d.status === "pending_funding") out.push({ tone: "muted", label: "Waiting for the brand to fund", sub: d.title, to });
     if (d.status === "active" && can("payStatus")) d.deliverables.forEach((x) => {
-      if (["not_started", "in_progress", "changes_requested"].includes(x.status)) out.push({ tone: x.due < TODAY ? "bad" : "info", label: x.status === "changes_requested" ? "Changes requested" : `Due ${x.due}`, sub: `${x.title}, ${d.title}`, to });
+      if (["not_started", "in_progress", "changes_requested"].includes(x.status)) out.push({ tone: x.due && x.due < TODAY ? "bad" : "info", label: x.status === "changes_requested" ? "Changes requested" : x.due ? `Due ${x.due}` : "No due date", sub: `${x.title}, ${d.title}`, to });
     });
     if (d.status === "completed" && !d.reviews.creator && !d.reviews.revealed && creatorCan(state, session, "review") === "y") out.push({ tone: "info", label: "Leave your review", sub: d.title, to });
   });

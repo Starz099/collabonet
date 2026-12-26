@@ -1,0 +1,8 @@
+{
+  "name": "collabonet-cron",
+  "main": "src/index.js",
+  "compatibility_date": "2025-01-01",
+  // Set API_URL to the Render service URL (no trailing slash). CRON_SECRET is a Worker secret, not set here.
+  "vars": { "API_URL": "https://collabonet-api.onrender.com" },
+  "triggers": { "crons": ["*/5 * * * *", "0 * * * *", "0 3 * * *"] }
+}

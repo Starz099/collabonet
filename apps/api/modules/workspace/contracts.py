@@ -11,15 +11,21 @@ from psycopg.types.json import Jsonb
 
 from modules.rbac import keys as k
 
+from .agency import notice
+from .approval_policy import waived
 from .access import Context, conflict, creator_grant, missing
+from .contract_access import can_view_confidential_contract, require_contract_access
 from .creators import Amount
 from .deals import deal_access, load_deal, org_deal_grant
+from .room_access import org_action
 from .schemas import Input, Name, Note, Platform, ShortText
 
 router = APIRouter(prefix="/api/v1/deals/{deal_id}/contracts", tags=["contracts"])
 VERSION = """id,deal_id,version_no,status,authored_by_party,total_amount,currency,revision_rounds_included,
     response_window_hours,ai_mediation_clause,dispute_clause_text,usage_rights_text,starts_on,ends_on,
-    payee_payout_account_id,supersedes_version_id,sent_at,accepted_at,signed_at"""
+    payee_payout_account_id,supersedes_version_id,sent_at,accepted_at,signed_at,exclusivity_text,exclusivity_days,
+    disclosure_required,disclosure_text,cancellation_fee_percent,cancellation_terms_text,is_confidential"""
+NO_PAYOUT_ACCOUNT = "The creator needs a usable primary payout account before a contract can be drafted or sent"
 DRAFT_CONDITION = ("up_to_approval_limit_else_internal_approval", "within_approval_limit")
 ORG_KEYS = {"draft": k.ORG_CONTRACTS_DRAFT_CREATE, "send": k.ORG_CONTRACTS_VERSION_SEND,
             "withdraw": k.ORG_CONTRACTS_VERSION_WITHDRAW, "changes": k.ORG_CONTRACTS_CHANGES_REQUEST}
@@ -63,6 +69,13 @@ class Terms(Input):
     usage_rights_text: Note | None = None
     starts_on: date | None = None
     ends_on: date | None = None
+    exclusivity_text: Note | None = None
+    exclusivity_days: int | None = Field(None, ge=1)
+    disclosure_required: bool | None = None
+    disclosure_text: Note | None = None
+    cancellation_fee_percent: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)] | None = None
+    cancellation_terms_text: Note | None = None
+    is_confidential: bool = False
 
     @model_validator(mode="after")
     def valid_terms(self):
@@ -116,9 +129,26 @@ def party_grant(conn, uid, deal, party, action):
         if grant and grant["manager_id"]:
             if action == "accept" or (action == "sign" and grant["ask_me_first"]):
                 grant = None
+    # A confidential contract's terms and amounts are only for the people named in contract_access.
+    if grant is not None and party == "brand" and not can_view_confidential_contract(conn, uid, deal):
+        grant = None
     if grant is None:
         raise missing()
     return grant
+
+
+def check_term_limits(conn, data):
+    # Limits and the disclosure default come from deal_room_settings, not from code.
+    limits = conn.execute("SELECT * FROM deal_room_settings WHERE singleton").fetchone()
+    if data.exclusivity_days and data.exclusivity_days > limits["max_exclusivity_days"]:
+        raise HTTPException(422, f"Exclusivity can run at most {limits['max_exclusivity_days']} days")
+    if data.cancellation_fee_percent and data.cancellation_fee_percent > limits["max_cancellation_fee_percent"]:
+        raise HTTPException(422, f"The cancellation fee can be at most {limits['max_cancellation_fee_percent']}%")
+    if data.disclosure_text and data.disclosure_required is False:
+        raise HTTPException(422, "Remove the disclosure wording or require disclosure")
+    if data.disclosure_required is None:
+        return limits["default_disclosure_required"]
+    return data.disclosure_required
 
 
 def load_version(conn, deal, version_id, *, current=False):
@@ -141,6 +171,10 @@ def terms_content(conn, version_id):
             'ai_mediation_clause',v.ai_mediation_clause,'dispute_clause_text',v.dispute_clause_text,
             'usage_rights_text',v.usage_rights_text,'starts_on',v.starts_on,'ends_on',v.ends_on,
             'payee_payout_account_id',v.payee_payout_account_id,
+            'exclusivity_text',v.exclusivity_text,'exclusivity_days',v.exclusivity_days,
+            'disclosure_required',v.disclosure_required,'disclosure_text',v.disclosure_text,
+            'cancellation_fee_percent',v.cancellation_fee_percent::text,
+            'cancellation_terms_text',v.cancellation_terms_text,'is_confidential',v.is_confidential,
             'milestones',COALESCE((SELECT jsonb_agg(to_jsonb(m) - 'version_id' ORDER BY m.position)
                                     FROM contract_milestones m WHERE m.version_id=v.id),'[]'),
             'deliverables',COALESCE((SELECT jsonb_agg(to_jsonb(x) - 'version_id' ORDER BY x.position)
@@ -168,6 +202,7 @@ def render_version(conn, version_id):
             row["content_hash"] = bytes(stored).hex()
     for key in ("milestones", "deliverables", "clauses"):
         row[key] = content[key]
+    row["second_signature_required"] = second_signature_needed(conn, version_id, row["total_amount"])
     row["signatures"] = conn.execute("""
         SELECT party,capacity,signer_user_id,signed_at FROM contract_signatures
         WHERE version_id=%s ORDER BY signed_at,id
@@ -188,6 +223,8 @@ def contracts(deal_id: UUID, ctx: Context, limit: int = Query(30, ge=1, le=100),
     conn, uid = ctx
     deal = load_deal(conn, deal_id)
     party, _ = deal_access(conn, uid, deal, k.CREATOR_CONTRACTS_TERMS_VIEW, k.ORG_CONTRACTS_TERMS_VIEW)
+    if party == "brand":
+        require_contract_access(conn, uid, deal)
     return {"contracts": conn.execute("SELECT " + VERSION + """
         FROM contract_versions WHERE deal_id=%s AND (authored_by_party=%s OR sent_at IS NOT NULL)
         ORDER BY version_no DESC LIMIT %s OFFSET %s
@@ -199,6 +236,8 @@ def contract(deal_id: UUID, version_id: UUID, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id)
     party, _ = deal_access(conn, uid, deal, k.CREATOR_CONTRACTS_TERMS_VIEW, k.ORG_CONTRACTS_TERMS_VIEW)
+    if party == "brand":
+        require_contract_access(conn, uid, deal)
     version = load_version(conn, deal, version_id)
     if version["authored_by_party"] != party and not version["sent_at"]:
         raise missing()
@@ -212,6 +251,16 @@ def draft_contract(deal_id: UUID, data: Terms, ctx: Context):
     grant = party_grant(conn, uid, deal, data.party, "draft")
     if deal["status"] not in ("draft", "negotiating", "pending_signature"):
         raise conflict("The deal is no longer in contract negotiation")
+    disclosure_required = check_term_limits(conn, data)
+    # Checked before anything changes: a draft without a payee can never be sent, and each failed attempt would
+    # otherwise withdraw the last draft and leave a new one behind.
+    primary_payee = conn.execute("""
+        SELECT id FROM creator_payout_accounts WHERE creator_id=%s AND is_primary
+        AND status IN ('active','cooling_off') AND disabled_at IS NULL AND usable_from<=now()
+        AND (currency IS NULL OR currency=%s)
+        """, (deal["creator_id"], deal["currency"])).fetchone()
+    if primary_payee is None:
+        raise conflict(NO_PAYOUT_ACCOUNT)
     previous = deal["current_version_id"]
     if previous:
         version = load_version(conn, deal, previous)
@@ -226,22 +275,20 @@ def draft_contract(deal_id: UUID, data: Terms, ctx: Context):
                          ("withdrawn" if state == "draft" else "superseded", previous))
         elif state not in ("withdrawn", "superseded"):
             raise conflict("Resolve the current contract version before drafting another")
-    primary_payee = conn.execute("""
-        SELECT id FROM creator_payout_accounts WHERE creator_id=%s AND is_primary
-        AND status IN ('active','cooling_off') AND disabled_at IS NULL AND usable_from<=now()
-        AND (currency IS NULL OR currency=%s)
-        """, (deal["creator_id"], deal["currency"])).fetchone()
     version_id = conn.execute("""
         INSERT INTO contract_versions(deal_id,creator_id,version_no,authored_by_user_id,authored_by_party,
           authored_via_manager_id,supersedes_version_id,total_amount,currency,revision_rounds_included,
           response_window_hours,ai_mediation_clause,dispute_clause_text,usage_rights_text,starts_on,ends_on,
-          payee_payout_account_id)
-        SELECT %s,%s,COALESCE(max(version_no),0)+1,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+          payee_payout_account_id,exclusivity_text,exclusivity_days,disclosure_required,disclosure_text,
+          cancellation_fee_percent,cancellation_terms_text,is_confidential)
+        SELECT %s,%s,COALESCE(max(version_no),0)+1,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
         FROM contract_versions WHERE deal_id=%s RETURNING id
         """, (deal_id, deal["creator_id"], uid, data.party, grant.get("manager_id"), previous,
               data.total_amount, deal["currency"], data.revision_rounds_included, data.response_window_hours,
               data.ai_mediation_clause, data.dispute_clause_text, data.usage_rights_text, data.starts_on,
-              data.ends_on, primary_payee["id"] if primary_payee else None, deal_id)).fetchone()["id"]
+              data.ends_on, primary_payee["id"], data.exclusivity_text,
+              data.exclusivity_days, disclosure_required, data.disclosure_text, data.cancellation_fee_percent,
+              data.cancellation_terms_text, data.is_confidential, deal_id)).fetchone()["id"]
     milestones = {}
     for position, milestone in enumerate(data.milestones, 1):
         milestones[position] = conn.execute("""
@@ -279,13 +326,14 @@ def send_contract(deal_id: UUID, version_id: UUID, ctx: Context):
     if deal["status"] != "negotiating" or version["status"] not in ("draft", "pending_internal_approval"):
         raise conflict("This contract version cannot be sent")
     if version["payee_payout_account_id"] is None:
-        raise conflict("The creator needs a usable primary payout account before the contract can be sent")
+        raise conflict(NO_PAYOUT_ACCOUNT)
     if version["status"] == "draft" and party == "brand":
         settings = conn.execute("SELECT approvals_enabled FROM org_settings WHERE org_id=%s",
                                 (deal["org_id"],)).fetchone()
         cap = grant["approval_limit"]
         if settings and settings["approvals_enabled"] and grant["limit_kind"] == "approval" and (
-                cap is None and not grant["authority_member_id"] or cap is not None and version["total_amount"] > cap):
+                cap is None and not grant["authority_member_id"] or cap is not None and version["total_amount"] > cap
+                ) and not waived(conn, deal["org_id"], "contract_send", version["total_amount"]):
             request = conn.execute("""
                 INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,
                     requested_by_member_id,amount,currency,reason,required_permission)
@@ -334,6 +382,8 @@ def decide_approval(deal_id: UUID, version_id: UUID, data: Approval, ctx: Contex
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
     grant = org_deal_grant(conn, uid, deal, k.ORG_APPROVALS_CONTRACT_SEND_DECIDE)
+    if grant:
+        require_contract_access(conn, uid, deal)
     if not grant:
         raise missing()
     version = load_version(conn, deal, version_id, current=True)
@@ -413,6 +463,13 @@ def signatures(conn, version_id):
         """, (version_id,)).fetchall()
 
 
+def second_signature_needed(conn, version_id, amount):
+    primary = conn.execute("""
+        SELECT authority_snapshot FROM contract_signatures WHERE version_id=%s AND capacity='authorized_signatory'
+        """, (version_id,)).fetchone()
+    return bool(primary) and second_required(primary, amount)
+
+
 def second_required(primary, amount):
     limit = primary["authority_snapshot"].get("signing_limit")
     return limit is not None and amount > Decimal(str(limit))
@@ -438,8 +495,12 @@ def sign(deal_id: UUID, version_id: UUID, data: Proof, ctx: Context):
                     row["capacity"] == "second_signatory" for row in previous_signatures):
                 raise conflict("The brand has already signed")
             capacity = "second_signatory"
+            if org_action(conn, uid, deal, "countersign") is None:
+                raise missing()
     else:
         capacity = "manager_delegated" if manager_id else "creator"
+        if manager_id and deal["source_mandate_id"]:  # an agency sourced this deal: only the creator signs
+            raise HTTPException(403, notice(conn, "delegated_signing_off"))
         if manager_id and (not grant["delegated_signing_enabled"] or
                 grant["delegated_signing_currency"] != version["currency"] or
                 grant["delegated_signing_cap"] < version["total_amount"]):
@@ -477,3 +538,5 @@ def sign(deal_id: UUID, version_id: UUID, data: Proof, ctx: Context):
             UPDATE deals SET signed_version_id=%s,status='pending_funding',updated_at=now() WHERE id=%s
             """, (version_id, deal_id))
     return render_version(conn, version_id)
+
+

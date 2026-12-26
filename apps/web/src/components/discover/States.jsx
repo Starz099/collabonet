@@ -1,7 +1,6 @@
 import { Component } from "react";
 import { Info, RefreshCw, X } from "lucide-react";
 import { Button, Card, Empty } from "../ui.jsx";
-import { PRESETS } from "../../lib/discover.js";
 
 export const SkeletonCards = ({ n = 6 }) => (
   <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading creators">
@@ -47,7 +46,7 @@ export class ErrorBoundary extends Component {
   }
 }
 
-export function PresetBanner({ onPick, onDismiss }) {
+export function PresetBanner({ presets, onPick, onDismiss }) {
   return (
     <div className="mb-4 rounded-xl border border-line bg-white px-4 py-3">
       <div className="flex items-start justify-between gap-3">
@@ -55,7 +54,7 @@ export function PresetBanner({ onPick, onDismiss }) {
         <button onClick={onDismiss} className="rounded-md p-1 text-faint hover:bg-soft" aria-label="Dismiss presets"><X size={14} /></button>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {PRESETS.map((p) => <button key={p.key} onClick={() => onPick(p)} className={`press rounded-full border px-3 py-1 text-xs ${p.key === "food" ? "border-accent bg-accent-soft font-medium text-accent" : "border-line text-muted hover:bg-soft hover:text-ink"}`}>{p.label}</button>)}
+        {presets.map((p) => <button key={p.key} onClick={() => onPick(p)} className={`press rounded-full border px-3 py-1 text-xs ${p.key === "food" ? "border-accent bg-accent-soft font-medium text-accent" : "border-line text-muted hover:bg-soft hover:text-ink"}`}>{p.label}</button>)}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bookmark, Check, ChevronDown, CircleSlash, HelpCircle, Lock, Timer } from "lucide-react";
 import { fmtK, profileOf, shortDate } from "../../lib/discover.js";
 import { fmtLong } from "../../lib/outreach.js";
+import { ORG } from "../../lib/data.js";
 import { Avatar, Button, Card, Chip } from "../ui.jsx";
 import { OutreachChip } from "../InviteFlow.jsx";
 import { NotShared, Src, VerifiedMark } from "./parts.jsx";
@@ -43,6 +44,7 @@ export function CardActions({ chip, campaign, canInvite, delegated, onInvite, on
   if (!canInvite) action = null;
   else if (chip.kind === "unassigned") action = <span className="text-xs text-muted">In the reassignment queue</span>;
   else if (coolsHere) action = <span className="flex items-center gap-1 text-xs text-muted"><Timer size={12} />{chip.scope === "brand" ? "Cooling down" : "Cooling down for this brief"} until {fmtLong(chip.cooldownUntil)}</span>;
+  else if (chip.kind === "manager" && chip.strict && !delegated) action = <Button size="sm" onClick={() => onContact("delegation")}>Ask for delegation</Button>;
   else if (["contacted", "engaged"].includes(chip.kind) && !chip.mine && !delegated) action = <ContactMenu onPick={onContact} />;
   else action = <Button size="sm" onClick={onInvite} title={chip.kind === "cooldown" ? "They declined another brief. Inviting to a different one is allowed, with a warning." : ""}>Invite</Button>;
   return (
@@ -134,7 +136,7 @@ export default function CreatorCard({ item, chip, fit, x, selected, onSelect, on
         </p>
       </div>
 
-      {claimExpired && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-warn">Your 30-minute claim expired. The creator is re-checked when you invite again.</p>}
+      {claimExpired && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-warn">Your {ORG.claimMinutes}-minute claim expired. The creator is re-checked when you invite again.</p>}
 
       {/* Relationship chip and one clear action sit at the bottom */}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4">

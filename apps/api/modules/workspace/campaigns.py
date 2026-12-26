@@ -8,6 +8,7 @@ from pydantic import AwareDatetime, Field, model_validator
 
 from modules.rbac import keys as k
 
+from .approval_policy import waived
 from .access import Context, conflict, missing, org_grant, require_creator, require_org
 from .common import audit, engage_relationship, membership, open_brand_thread
 from .schemas import Input, Name, Note, Platform, ShortText
@@ -22,7 +23,7 @@ SELECT b.id,b.org_id,o.name AS organization_name,b.branch_id,br.name AS branch,b
     u.full_name AS owner_name,b.title,b.description,b.budget_amount,b.budget_cap,b.currency,b.deadline,
     b.min_followers,b.required_creator_count,
     CASE WHEN b.status='draft' AND ar.status='pending' THEN 'pending_approval' ELSE b.status::text END AS status,
-    b.published_at,b.closed_at,b.created_at,b.approval_request_id,
+    b.published_at,b.closed_at,b.created_at,b.approval_request_id,b.audience,
     ARRAY(SELECT p.platform::text FROM brief_platforms p WHERE p.brief_id=b.id ORDER BY 1) AS platforms,
     ARRAY(SELECT g.name FROM brief_genres bg JOIN genres g ON g.id=bg.genre_id WHERE bg.brief_id=b.id ORDER BY g.name) AS genres,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('position',d.position,'title',d.title,'platform',d.platform,
@@ -122,6 +123,13 @@ class ApplicationInput(Input):
 
 
 # ---------------------------------------------------------------- visibility
+def for_creator(row):
+    """Who at the brand owns a brief or event, and its internal approval, are not part of what a creator is shown."""
+    for key in ("owner_member_id", "approval_request_id", "budget_cap", "audience"):
+        row.pop(key, None)
+    return row
+
+
 def campaign_grant(conn, uid, org_id, kind, branch_id, owner_member_id):
     return org_grant(conn, uid, org_id, VIEW[kind], branch=branch_id, owners=(owner_member_id,),
                      conditions=("view_only",))
@@ -205,7 +213,12 @@ def briefs(org_id: UUID, ctx: Context):
     conn, uid = ctx
     require_campaign_collection(conn, uid, org_id, "briefs")
     rows = conn.execute(BRIEF + " WHERE b.org_id=%s ORDER BY b.created_at DESC,b.id", (org_id,)).fetchall()
-    return {"briefs": [r for r in rows if campaign_grant(conn, uid, org_id, "briefs", r["branch_id"], r["owner_member_id"])]}
+    visible = [r for r in rows if campaign_grant(conn, uid, org_id, "briefs", r["branch_id"], r["owner_member_id"])]
+    for row in visible:  # amounts need org.briefs.budget.view
+        if not org_grant(conn, uid, org_id, k.ORG_BRIEFS_BUDGET_VIEW, branch=row["branch_id"],
+                         owners=(row["owner_member_id"],)):
+            row["budget_amount"] = row["budget_cap"] = None
+    return {"briefs": visible}
 
 
 @router.post("/organizations/{org_id}/briefs", status_code=201)
@@ -257,6 +270,9 @@ def update_brief(org_id: UUID, brief_id: UUID, data: BriefInput, ctx: Context):
         raise conflict("Only a draft that is not waiting for approval can be edited")
     if data.branch_id and data.branch_id != brief["branch_id"]:
         raise conflict("Create a new brief to move it to another branch")
+    if data.budget_amount != brief["budget_amount"]:
+        require_org(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_EDIT_BUDGET, branch=brief["branch_id"],
+                    owners=(brief["owner_member_id"],))
     conn.execute("""
         UPDATE briefs SET title=%s,description=%s,budget_amount=%s,deadline=%s,min_followers=%s,
             required_creator_count=%s,approval_request_id=NULL WHERE id=%s
@@ -275,7 +291,12 @@ def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
                         owners=(brief["owner_member_id"],), conditions=BUDGET_CAP)
     if brief["status"] != "draft":
         raise conflict("Only a draft brief can be published")
-    if brief["budget_amount"] > brief["budget_cap"]:
+    if brief["budget_amount"] > brief["budget_cap"] and waived(conn, org_id, "brief_publish", brief["budget_amount"]):
+        # The company policy asks nobody at this amount, so it becomes the brief's cap (the database requires
+        # an approval record for anything above the cap).
+        conn.execute("UPDATE briefs SET budget_cap=budget_amount WHERE id=%s", (brief_id,))
+        audit(conn, uid, "brief.cap_raised_by_policy", "brief", brief_id, org_id=org_id)
+    elif brief["budget_amount"] > brief["budget_cap"]:
         decider = org_grant(conn, uid, org_id, k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, branch=brief["branch_id"])
         if decider is None or brief["owner_member_id"] == member["id"]:
             request = approval_request(conn, org_id, brief["branch_id"], "brief_publish", "brief", brief_id,
@@ -320,8 +341,12 @@ def organization_applications(org_id: UUID, ctx: Context):
     conn, uid = ctx
     require_campaign_collection(conn, uid, org_id, "applications")
     rows = conn.execute(APPLICATION + " WHERE a.org_id=%s ORDER BY a.created_at DESC,a.id", (org_id,)).fetchall()
-    return {"applications": [r for r in rows
-                             if campaign_grant(conn, uid, org_id, "applications", r["branch_id"], r["owner_member_id"])]}
+    visible = [r for r in rows if campaign_grant(conn, uid, org_id, "applications", r["branch_id"], r["owner_member_id"])]
+    for row in visible:  # quotes need their own permission (org.briefs.applicants.view_quotes)
+        if not org_grant(conn, uid, org_id, k.ORG_BRIEFS_APPLICANTS_VIEW_QUOTES, branch=row["branch_id"],
+                         owners=(row["owner_member_id"],)):
+            row["proposed_rate"] = row["currency"] = None
+    return {"applications": visible}
 
 
 @router.post("/organizations/{org_id}/applications/{application_id}/decision")
@@ -364,6 +389,9 @@ def events(org_id: UUID, ctx: Context):
     require_campaign_collection(conn, uid, org_id, "events")
     rows = conn.execute(EVENT + " WHERE e.org_id=%s ORDER BY e.starts_at,e.id", (org_id,)).fetchall()
     visible = [r for r in rows if campaign_grant(conn, uid, org_id, "events", r["branch_id"], r["owner_member_id"])]
+    for row in visible:
+        row["can_decide_walkins"] = org_grant(conn, uid, org_id, k.ORG_EVENTS_WALKINS_DECIDE, branch=row["branch_id"],
+                                              owners=(row["owner_member_id"],), conditions=("own_briefs",)) is not None
     for row in visible:
         row["registrations"] = conn.execute(REGISTRATIONS + " WHERE r.event_id=%s ORDER BY r.requested_at,r.id",
                                             (row["id"],)).fetchall()
@@ -458,9 +486,12 @@ def creator_actor(conn, uid, creator_id, key):
 def opportunities(creator_id: UUID, ctx: Context):
     conn, uid = ctx
     creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_VIEW)
+    # A brief the brand made "invited only" (briefs.audience) shows only to creators it invited.
     open_briefs = conn.execute(BRIEF + """
-        WHERE b.status='open' ORDER BY b.published_at DESC,b.id
-        """).fetchall()
+        WHERE b.status='open' AND (b.audience<>'invited_only' OR EXISTS (SELECT 1 FROM invitations i
+            WHERE i.brief_id=b.id AND i.creator_id=%s AND i.status IN ('invited','accepted')))
+        ORDER BY b.published_at DESC,b.id
+        """, (creator_id,)).fetchall()
     walk_ins = conn.execute(EVENT + """
         WHERE e.mode='walk_in' AND e.status IN ('published','full') AND e.starts_at>now()
         ORDER BY e.starts_at,e.id
@@ -470,6 +501,11 @@ def opportunities(creator_id: UUID, ctx: Context):
             SELECT id,status::text AS status FROM event_registrations
             WHERE event_id=%s AND creator_id=%s ORDER BY requested_at DESC LIMIT 1
             """, (row["id"], creator_id)).fetchone()
+    # The drafter's budget cap and the approval request are the brand's internal controls, not part of an offer to creators.
+    for row in open_briefs:
+        for_creator(row)
+    for row in walk_ins:
+        for_creator(row)
     return {"briefs": open_briefs, "events": walk_ins}
 
 
@@ -477,8 +513,8 @@ def opportunities(creator_id: UUID, ctx: Context):
 def creator_applications(creator_id: UUID, ctx: Context):
     conn, uid = ctx
     creator_actor(conn, uid, creator_id, k.CREATOR_INVITES_APPLICATIONS_VIEW)
-    return {"applications": conn.execute(APPLICATION + " WHERE a.creator_id=%s ORDER BY a.created_at DESC,a.id",
-                                         (creator_id,)).fetchall()}
+    rows = conn.execute(APPLICATION + " WHERE a.creator_id=%s ORDER BY a.created_at DESC,a.id", (creator_id,)).fetchall()
+    return {"applications": [for_creator(row) for row in rows]}
 
 
 @router.post("/creators/{creator_id}/applications", status_code=201)
@@ -486,16 +522,23 @@ def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
     conn, uid = ctx
     actor = creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_APPLY)
     brief = conn.execute("""
-        SELECT b.id,b.org_id,b.status,b.currency FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
+        SELECT b.id,b.org_id,b.status,b.currency,b.audience FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
         WHERE b.id=%s FOR SHARE OF b
         """, (data.brief_id,)).fetchone()
     if brief is None:
         raise missing()
     if brief["status"] != "open":
         raise conflict("This brief is not open for applications")
+    if brief["audience"] == "invited_only" and not conn.execute("""SELECT 1 FROM invitations WHERE brief_id=%s AND creator_id=%s
+                                                                AND status IN ('invited','accepted')""", (data.brief_id, creator_id)).fetchone():
+        raise missing()
     if conn.execute("SELECT 1 FROM applications WHERE brief_id=%s AND creator_id=%s AND status IN ('applied','accepted')",
                     (data.brief_id, creator_id)).fetchone():
         raise conflict("You already applied to this brief")
+    if conn.execute("""SELECT 1 FROM invitations WHERE brief_id=%s AND creator_id=%s
+                       AND (status IN ('accepted','held') OR status='invited' AND expires_at>now())""",
+                    (data.brief_id, creator_id)).fetchone():
+        raise conflict("You already have an invitation for this brief. Reply to it instead.")
     application_id = conn.execute("""
         INSERT INTO applications(org_id,brief_id,creator_id,submitted_by_user_id,submitted_via_manager_id,pitch,
             proposed_rate,currency)
@@ -504,7 +547,7 @@ def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
               brief["currency"] if data.proposed_rate is not None else None)).fetchone()["id"]
     audit(conn, uid, "application.submitted", "application", application_id, creator_id=creator_id,
           manager_id=actor["manager_id"])
-    return conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone()
+    return for_creator(conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone())
 
 
 @router.post("/creators/{creator_id}/applications/{application_id}/withdraw")
@@ -520,7 +563,7 @@ def withdraw_application(creator_id: UUID, application_id: UUID, ctx: Context):
     conn.execute("UPDATE applications SET status='withdrawn',withdrawn_at=now() WHERE id=%s", (application_id,))
     audit(conn, uid, "application.withdrawn", "application", application_id, creator_id=creator_id,
           manager_id=actor["manager_id"])
-    return conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone()
+    return for_creator(conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone())
 
 
 @router.get("/creators/{creator_id}/registrations")
@@ -566,4 +609,6 @@ def join_event(creator_id: UUID, event_id: UUID, ctx: Context):
                           event["owner_member_id"], event["branch_id"])
     audit(conn, uid, "event.joined", "event_registration", registration, creator_id=creator_id,
           manager_id=actor["manager_id"])
-    return {"id": registration, "status": status, "event": read_event(conn, event_id, registrations=False)}
+    return {"id": registration, "status": status, "event": for_creator(read_event(conn, event_id, registrations=False))}
+
+

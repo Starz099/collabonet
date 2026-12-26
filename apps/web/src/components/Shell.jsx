@@ -6,18 +6,20 @@ import { useApp, workspaceKey } from "../store.jsx";
 import { useAuth } from "../features/account/AuthContext.jsx";
 import { demoMode } from "../auth.js";
 import { navFor } from "../lib/perms.js";
+import { personaOf } from "../features/account/access.js";
 import { ORG, creatorById } from "../lib/data.js";
 import { Avatar, Chip, Select, Toast } from "./ui.jsx";
 import { cn } from "../lib/cn.js";
 import { ActingAsBanner } from "../features/creator-team/ManagerView.jsx";
 import InviteNotice from "../features/creator-team/InviteNotice.jsx";
+import NotificationBell from "../features/company/NotificationBell.jsx";
 
 // The signed-in account's workspaces, from GET /api/v1/account.
 export function WorkspaceSwitcher() {
   const { workspace, workspaces, choose } = useApp();
   const nav = useNavigate();
   if (workspaces.length < 2) return null;
-  const go = (k) => { const w = workspaces.find((x) => workspaceKey(x) === k); if (!w) return; choose(w); nav(`/${w.side}/dashboard`); };
+  const go = (k) => { const w = workspaces.find((x) => workspaceKey(x) === k); if (!w) return; choose(w); nav(`/${personaOf(w)}/dashboard`); };
   return (
     <label className="block">
       <span className="mb-1 block px-1 text-[11px] font-medium uppercase tracking-wide text-faint">Workspace</span>
@@ -40,7 +42,8 @@ export default function Shell() {
   const loc = useLocation();
   const nav = navFor(state, session);
   const inbox = /\/inbox(\/|$)/.test(loc.pathname);
-  const isBrand = session.persona === "brand";
+  const isAgency = session.persona === "agency";
+  const isBrand = session.persona === "brand" || isAgency;
   const p = session.person;
   const title = nav.find((n) => (n.end ? loc.pathname === n.to : loc.pathname.startsWith(n.to)))?.label;
 
@@ -51,8 +54,8 @@ export default function Shell() {
         <span className="text-[15px] font-semibold tracking-tight">CollaboNet</span>
       </Link>
       <div className="px-4 pb-3">
-        <p className="mb-1 px-1 text-[11px] font-medium uppercase tracking-wide text-faint">{isBrand ? "Brand" : "Creator"}</p>
-        <p className="px-1 text-sm font-medium">{isBrand ? ORG.name : creatorById(session.creatorId).name}</p>
+        <p className="mb-1 px-1 text-[11px] font-medium uppercase tracking-wide text-faint">{isAgency ? "Agency" : isBrand ? "Brand" : "Creator"}</p>
+        <p className="px-1 text-sm font-medium">{isAgency ? session.workspace?.name : isBrand ? ORG.name : creatorById(session.creatorId).name}</p>
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-3">
         {nav.map((n) => {
@@ -92,13 +95,14 @@ export default function Shell() {
           <button className="rounded-md p-1.5 hover:bg-soft md:hidden" onClick={() => setOpen(true)}><Menu size={18} /></button>
           <span className="text-sm font-medium">{title}</span>
           <div className="ml-auto flex items-center gap-3">
-            {isBrand && p.scope === "org" && !loc.pathname.startsWith("/brand/discover") && (
+            {session.persona === "brand" && p.scope === "org" && !loc.pathname.startsWith("/brand/discover") && (
               <Select value={branchView} onChange={(e) => setBranchView(e.target.value)} className="h-8 w-40 text-[13px]">
                 <option>All branches</option>
                 {ORG.branches.map((b) => <option key={b}>{b}</option>)}
               </Select>
             )}
-            {isBrand && p.scope === "branch" && <Chip>Branch: {p.branch}</Chip>}
+            {session.persona === "brand" && p.scope === "branch" && <Chip>Branch: {p.branch}</Chip>}
+            {isBrand && session.orgId && <NotificationBell orgId={session.orgId} />}
           </div>
         </header>
         <InviteNotice />

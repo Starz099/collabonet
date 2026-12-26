@@ -2,25 +2,57 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, Field, model_validator
 
 from modules.rbac import keys as k
 
 from .access import Context, conflict, missing, require_creator
 from .deals import deal_access, load_deal, org_deal_grant
+from .room_access import is_deal_reviewer
 from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1/deals/{deal_id}/deliverables", tags=["deliverables"])
 
 
 class Submission(Input):
-    url: AnyHttpUrl
+    url: AnyHttpUrl | None = None
     note: Note | None = None
+    file_ids: list[UUID] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def has_work(self):
+        if self.url is None and not self.file_ids:
+            raise ValueError("Give a link or at least one uploaded file")
+        return self
 
 
 class Review(Input):
     decision: Literal["approved", "changes_requested"]
     comments: Note | None = None
+
+
+def attach_files(conn, deal_id, deliverable_id, submission_id, file_ids):
+    ids = list(dict.fromkeys(file_ids))
+    if not ids:
+        return
+    limit = conn.execute("SELECT max_files_per_submission FROM deal_room_settings WHERE singleton").fetchone()
+    if len(ids) > limit["max_files_per_submission"]:
+        raise conflict(f"A submission can hold {limit['max_files_per_submission']} files")
+    rows = conn.execute("""
+        SELECT u.file_id,u.completed_at,f.scan_status::text AS scan_status FROM deliverable_uploads u
+        JOIN files f ON f.id=u.file_id
+        WHERE u.file_id=ANY(%s) AND u.deal_id=%s AND u.deliverable_id=%s AND u.submission_id IS NULL
+          AND u.discarded_at IS NULL FOR UPDATE OF u
+        """, (ids, deal_id, deliverable_id)).fetchall()
+    if len(rows) != len(ids):
+        raise missing()
+    if any(r["completed_at"] is None for r in rows):
+        raise conflict("Finish uploading every file first")
+    if any(r["scan_status"] in ("infected", "failed") for r in rows):
+        raise conflict("A file did not pass the safety scan")
+    conn.execute("UPDATE deliverable_uploads SET submission_id=%s WHERE file_id=ANY(%s)", (submission_id, ids))
+    for file_id in ids:
+        conn.execute("INSERT INTO deliverable_submission_files(submission_id,file_id) VALUES (%s,%s)", (submission_id, file_id))
 
 
 def load_item(conn, deal_id, item_id, *, lock=False):
@@ -61,9 +93,11 @@ def submissions(deal_id: UUID, deliverable_id: UUID, ctx: Context,
 def submit(deal_id: UUID, deliverable_id: UUID, data: Submission, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    creator = require_creator(conn, uid, deal["creator_id"], k.CREATOR_DELIVERABLES_WORK_SUBMIT,
-                              deal_id=deal_id, item_key=str(deliverable_id))
     item = load_item(conn, deal_id, deliverable_id, lock=True)
+    # Sending work again after a change request is a resubmission, with its own permission.
+    creator = require_creator(conn, uid, deal["creator_id"], k.CREATOR_DELIVERABLES_WORK_RESUBMIT
+                              if item["status"] == "changes_requested" else k.CREATOR_DELIVERABLES_WORK_SUBMIT,
+                              deal_id=deal_id, item_key=str(deliverable_id))
     if deal["status"] != "active" or item["status"] not in ("not_started", "in_progress", "changes_requested"):
         raise conflict("This deliverable is not ready to accept a submission")
     if item["status"] != "in_progress":
@@ -73,7 +107,10 @@ def submit(deal_id: UUID, deliverable_id: UUID, data: Submission, ctx: Context):
             submitted_via_manager_id,link_url,note)
         SELECT %s,COALESCE(max(submission_no),0)+1,%s,%s,%s,%s
         FROM deliverable_submissions WHERE deliverable_id=%s RETURNING *
-        """, (deliverable_id, uid, creator["manager_id"], str(data.url), data.note, deliverable_id)).fetchone()
+        """, (deliverable_id, uid, creator["manager_id"], str(data.url) if data.url else None, data.note,
+              deliverable_id)).fetchone()
+    attach_files(conn, deal_id, deliverable_id, submission["id"], data.file_ids)
+    # The deliverable.submitted notification comes from trg_outbox_submission (0021); notifying here too would tell the owners twice.
     conn.execute("UPDATE deliverables SET status='submitted',updated_at=now() WHERE id=%s", (deliverable_id,))
     return submission
 
@@ -84,10 +121,7 @@ def review(deal_id: UUID, deliverable_id: UUID, submission_id: UUID, data: Revie
     deal = load_deal(conn, deal_id, lock=True)
     key = k.ORG_DELIVERABLES_REVIEW_APPROVE if data.decision == "approved" else k.ORG_DELIVERABLES_REVIEW_REQUEST_CHANGES
     brand = org_deal_grant(conn, uid, deal, key, conditions=("own_deals",))
-    if not brand or (brand["member_id"] != deal["owner_member_id"] and not conn.execute("""
-        SELECT 1 FROM deal_participants WHERE deal_id=%s AND org_member_id=%s AND user_id=%s
-        AND party='brand' AND participant_role='approver' AND removed_at IS NULL
-        """, (deal_id, brand["member_id"], uid)).fetchone()):
+    if not is_deal_reviewer(conn, uid, deal, brand):
         raise missing()
     item = load_item(conn, deal_id, deliverable_id, lock=True)
     if deal["status"] != "active" or item["status"] not in ("submitted", "under_review"):

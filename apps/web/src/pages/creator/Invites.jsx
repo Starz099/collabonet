@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "../../store.jsx";
 import { fmtDate, inr } from "../../lib/data.js";
-import { authorize } from "../../lib/perms.js";
+import { CREATOR, authorize, can as hasKey } from "../../lib/perms.js";
 import { Button, Card, Chip, Empty, Modal, PageHeader, Tabs } from "../../components/ui.jsx";
 import { StatusChip } from "../../components/bits.jsx";
 
@@ -18,6 +18,8 @@ export default function Invites() {
   const apps = state.applications.filter((a) => a.creatorId === me);
   const walkins = state.events.flatMap((e) => e.attendees.filter((a) => a.creatorId === me && a.via === "walkin").map((a) => ({ e, a })));
   const can = (i) => authorize(state, session, { type: "INVITE_RESPOND", inviteId: i.id });
+  // Accept and decline are separate permissions: a manager may hold one without the other.
+  const canAccept = hasKey(session, CREATOR.inviteAccept), canDecline = hasKey(session, CREATOR.inviteDecline);
   const src = (i) => (i.kind === "event" ? state.events.find((e) => e.id === i.refId) : state.briefs.find((b) => b.id === i.refId));
   const thread = state.threads.find((t) => t.creatorId === me && !t.kind);
   return (
@@ -36,7 +38,7 @@ export default function Invites() {
                   <p className="mt-0.5 text-xs text-muted">{i.orgName}, contact {i.fromName}{s?.branch ? ` (${s.branch})` : ""}{s && i.kind === "event" && s.date ? ` · ${fmtDate(s.date)}${s.venue ? `, ${s.venue}` : ""}` : s?.budget ? ` · ${inr(s.budget)} budget, due ${fmtDate(s.deadline)}` : ""} · reply by {fmtDate(i.expires)}</p>
                   {i.message && <p className="mt-1 text-sm text-muted">"{i.message}"</p>}
                 </div>
-                {i.status === "invited" && <><Button size="sm" disabled={!r.ok} title={r.ok ? "" : r.reason} onClick={() => act("INVITE_RESPOND", { inviteId: i.id, accept: true, label: `Accept invite to ${s?.title}` })}>Accept</Button><Button size="sm" variant="secondary" disabled={!r.ok} onClick={() => setDecline(i)}>Decline</Button></>}
+                {i.status === "invited" && <><Button size="sm" disabled={!r.ok || !canAccept} title={r.ok && canAccept ? "" : (r.reason || "Your manager scope does not include accepting.")} onClick={() => act("INVITE_RESPOND", { inviteId: i.id, accept: true, label: `Accept invite to ${s?.title}` })}>Accept</Button><Button size="sm" variant="secondary" disabled={!r.ok || !canDecline} title={r.ok && canDecline ? "" : (r.reason || "Your manager scope does not include declining.")} onClick={() => setDecline(i)}>Decline</Button></>}
                 {i.status === "accepted" && (i.threadId || thread) && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${i.threadId || thread.id}`)}>Open chat</Button>}
               </div>
             );
@@ -50,7 +52,7 @@ export default function Invites() {
             return (
               <div key={a.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
                 <div className="min-w-0 flex-1"><p className="flex items-center gap-2 text-sm font-medium">{b?.title || a.briefTitle}<StatusChip status={a.status} /></p><p className="mt-0.5 line-clamp-1 text-xs text-muted">{a.orgName} · {a.pitch}{a.rate ? ` · ${inr(a.rate)}` : ""}{a.by !== "creator" ? ` · sent by ${a.by}` : ""}</p></div>
-                {a.status === "applied" && <Button size="sm" variant="secondary" disabled={!r.ok} onClick={() => act("APPLICATION_WITHDRAW", { applicationId: a.id })}>Withdraw</Button>}
+                {a.status === "applied" && <Button size="sm" variant="secondary" disabled={!r.ok} title={r.ok ? "" : r.reason} onClick={() => act("APPLICATION_WITHDRAW", { applicationId: a.id })}>Withdraw</Button>}
                 {a.status === "accepted" && (a.threadId || thread) && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${a.threadId || thread.id}`)}>Open chat</Button>}
               </div>
             );
@@ -60,8 +62,8 @@ export default function Invites() {
       ))}
       <Modal open={!!decline} onClose={() => setDecline(null)} title="Decline this invite?"
         footer={<><Button variant="secondary" onClick={() => setDecline(null)}>Cancel</Button><Button variant="danger" onClick={() => { act("INVITE_RESPOND", { inviteId: decline.id, accept: false, notInterested, label: "Decline an invite" }); setDecline(null); setNotInterested(false); }}>Decline</Button></>}>
-        <p className="text-sm text-muted">The slot is released and the brand is told. The brand waits 30 days before inviting you to the same {decline?.kind === "event" ? "event" : "brief"} again. You can still apply on your own.</p>
-        <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={notInterested} onChange={(e) => setNotInterested(e.target.checked)} className="mt-0.5 size-4 accent-[#0f6b5c]" /><span><b>Not interested in this brand.</b> <span className="text-muted">The 30 days then apply to every brief and event from this brand.</span></span></label>
+        <p className="text-sm text-muted">The slot is released and the brand is told. The brand waits {decline?.cooldownDays ?? "a set number of"} days before inviting you to the same {decline?.kind === "event" ? "event" : "brief"} again. You can still apply on your own.</p>
+        <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={notInterested} onChange={(e) => setNotInterested(e.target.checked)} className="mt-0.5 size-4 accent-[#0f6b5c]" /><span><b>Not interested in this brand.</b> <span className="text-muted">The cooldown then applies to every brief and event from this brand.</span></span></label>
       </Modal>
     </>
   );

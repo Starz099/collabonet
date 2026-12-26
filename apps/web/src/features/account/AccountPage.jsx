@@ -3,13 +3,13 @@ import {Link,useNavigate,useSearchParams} from "react-router-dom";
 import AuthPanel from "../../AuthPanel.jsx";
 import {authClient,demoMode} from "../../auth.js";
 import {useAuth} from "./AuthContext.jsx";
-import {routeDecision,safeReturn} from "./access.js";
+import {routeDecision,safeReturn,personaOf} from "./access.js";
 import {api} from "../messaging/api.js";
 import ManagerInvites from "../creator-team/ManagerInvites.jsx";
 import {useOpenManagedWorkspace} from "../creator-team/InviteNotice.jsx";
 import {demoPersona,fetchPersonas,createDemoWorkspace} from "./demo-session.js";
 
-const homeOf=persona=>`/${persona.workspaces[0]?.side||"brand"}/dashboard`;
+const homeOf=persona=>`/${personaOf(persona.workspaces[0])||"brand"}/dashboard`;
 
 // Seeded personas from GET /api/v1/demo/personas. Signing in asks the API for a token for that
 // persona; every page then loads the persona's seeded data from Postgres through the API.
@@ -26,7 +26,7 @@ function DemoSignIn({next,hasNext}){
     setBusy(true);setError("");
     await auth.signInDemo(key);
     setBusy(false);
-    nav(hasNext&&next!=="/workspace"&&next.startsWith(`/${persona.workspaces[0].side}`)?next:homeOf(persona),{replace:true});
+    nav(hasNext&&next!=="/workspace"&&next.startsWith(`/${personaOf(persona.workspaces[0])}`)?next:homeOf(persona),{replace:true});
   };
   const create=async e=>{
     e.preventDefault();setCreating(true);setError("");setCreated("");
@@ -110,7 +110,8 @@ export default function AccountPage({workspace=false}){
         <p className="font-semibold">{w.name}</p><p className="text-sm text-muted">{w.side}{w.kind?` · ${w.kind}`:""} · {w.role}{w.branch?" · "+w.branch:""}</p>
         {!w.owner&&!(w.effective||[]).length&&<p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-warn">No access yet. Your membership has no roles, so every action is denied until an administrator assigns one.</p>}
         {w.can_inbox&&<Link className="mt-3 inline-block rounded bg-ink px-3 py-2 text-white" to={"/"+w.side+"/inbox"}>Open {w.side} inbox</Link>}
-        {w.side==="brand"&&routeDecision({sides:["brand"],workspaces:[w]},"brand","discover")==="allowed"&&
+        {personaOf(w)==="agency"&&<Link className="ml-3 inline-block text-accent" to="/agency/dashboard">Open agency</Link>}
+        {personaOf(w)==="brand"&&routeDecision({sides:["brand"],workspaces:[w]},"brand","discover")==="allowed"&&
           <Link className="ml-3 inline-block text-accent" to={"/brand/discover?workspace="+encodeURIComponent(w.id)}>Discover creators</Link>}
         {w.side==="creator"&&routeDecision({sides:["creator"],workspaces:[w]},"creator","profile")==="allowed"&&
           <Link className="ml-3 inline-block text-accent" to={"/creator/profile?workspace="+encodeURIComponent(w.id)}>Edit media kit</Link>}

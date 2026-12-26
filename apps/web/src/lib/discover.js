@@ -1,17 +1,12 @@
-// Discover Creators: discovery profiles, the filter catalogue, and the search engine.
-// Spec: "Final Filter Specification and Page Design". The data model covers the full catalogue.
-// A filter is exposed only when its phase is live and enough creators have the data (section 11).
-import { TODAY, day } from "./data.js";
-import { can } from "./perms.js";
+// Discover Creators: presentation helpers and the translation between the page's filter chips and the API's
+// filter object. Filtering, sorting, paging and match alerts all run on the server (GET /organizations/{org}/creators);
+// option lists, sort options, presets and limits come from GET /organizations/{org}/discover/filters.
+// A filter appears here only when the database holds the data to run it.
+import { TODAY } from "./data.js";
 
-export const LIVE_PHASE = 4; // P1 core, P2 performance and commercial, P3 trust, P4 intelligent
-export const MIN_COVERAGE = 0.3; // hide a filter below this share of creators
-export const SHOW_COVERAGE_BELOW = 0.8; // show the coverage next to a filter below this share
 export const MIN_DEALS = 3; // completed deals before reliability indicators show
-export const BRAND_CATEGORY = "Beverages"; // Lumen Beverages; used by avoid and exclusivity checks
 export const SOURCE = { C: "Platform-connected", D: "Creator-declared", V: "Verified", E: "Estimated", S: "CollaboNet" };
 
-const A = (n) => day(-n);
 export const daysSince = (d) => Math.round((new Date(TODAY) - new Date(d)) / 86400000);
 export const ago = (d) => {
   if (!d) return "";
@@ -25,213 +20,194 @@ export const ago = (d) => {
 export const fmtK = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 export const shortDate = (s) => (s ? new Date(s + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "");
 
-// ---------------------------------------------------------------------------------------------
-// Discovery profiles. Missing keys mean "Not shared". Rates: `band` is the public starting-from
-// band, `CREATORS[].rates` are shared after acceptance, `CREATORS[].floor` is private and never read here.
-// ---------------------------------------------------------------------------------------------
-// Filled by the store from the API for the creators the current workspace can see.
+// Discovery facts the API sends with each creator, keyed by creator id. Missing keys mean "Not shared".
 export const PROFILES = {};
 export const profileOf = (id) => PROFILES[id] || {};
 
-// ---------------------------------------------------------------------------------------------
-// Taxonomy (industry > niche). Admin-configurable in production. Genre, brand industry, content format
-// and campaign objective stay separate dimensions.
-// ---------------------------------------------------------------------------------------------
-export const TAXONOMY = [
-  { industry: "Food and beverages", niches: ["Food", "Beverages", "Recipes", "Restaurants"] },
-  { industry: "Fashion and lifestyle", niches: ["Lifestyle", "Fashion", "Home"] },
-  { industry: "Technology", niches: ["Tech", "Gadgets", "SaaS"] },
-  { industry: "Fitness and wellness", niches: ["Fitness", "Nutrition", "Yoga"] },
-  { industry: "Travel and tourism", niches: ["Travel", "Stays", "Hospitality"] },
-  { industry: "Gaming and esports", niches: ["Gaming", "Esports"] },
-  { industry: "Beauty and personal care", niches: ["Beauty", "Skincare"] },
-  { industry: "Education", niches: ["Career", "Languages"] },
-];
-
-export const PLATFORMS = ["Instagram", "YouTube", "TikTok", "Facebook", "X", "LinkedIn", "Twitch", "Snapchat", "Pinterest", "Reddit", "Discord", "Spotify", "Podcast", "Blog", "Newsletter"];
-export const REL_STATES = ["Available", "Being contacted", "Engaged", "Worked with before", "Cooling down", "Saved"];
-const KIND_TO_STATE = { available: "Available", contacted: "Being contacted", engaged: "Engaged", past: "Worked with before", cooldown: "Cooling down", unassigned: "Unassigned" };
-export const stateLabel = (kind) => KIND_TO_STATE[kind] || "Available";
-// Grouping for the results header.
-export const stateGroup = (kind) => (["available", "past"].includes(kind) ? "available" : ["contacted", "engaged"].includes(kind) ? "busy" : kind === "cooldown" ? "cooling" : "other");
-
-export const PRESETS = [
-  { key: "food", label: "Food and beverage", filters: { genre: ["Food", "Beverages", "Recipes", "Restaurants"], platform: ["Instagram", "YouTube"] } },
-  { key: "auto", label: "Automotive", filters: { genre: ["Gadgets"], platform: ["YouTube"] } },
-  { key: "gaming", label: "Gaming", filters: { genre: ["Gaming", "Esports"], platform: ["YouTube", "Twitch"], formats: ["Live"] } },
-  { key: "fashion", label: "Fashion", filters: { genre: ["Fashion", "Lifestyle"], platform: ["Instagram"], formats: ["UGC"] } },
-  { key: "tech", label: "Technology and SaaS", filters: { genre: ["Tech", "Gadgets", "SaaS"], platform: ["YouTube", "LinkedIn"] } },
-  { key: "beauty", label: "Beauty and personal care", filters: { genre: ["Beauty", "Skincare"], platform: ["Instagram", "YouTube"] } },
-  { key: "travel", label: "Travel and hospitality", filters: { genre: ["Travel", "Stays", "Hospitality"], eventCaps: ["Attend", "Host"] } },
-  { key: "edu", label: "Education", filters: { genre: ["Career", "Languages"], langs: ["English", "Hindi"] } },
-];
-
-// ---------------------------------------------------------------------------------------------
-// Filter catalogue. get(c, p, x) returns the creator's value, or undefined when it is not shared.
-// kinds: tree, multi, range, bool, date, rate, days. `needs: "rates"` locks the filter for roles that cannot see rates.
-// ---------------------------------------------------------------------------------------------
-const has = (v) => v !== undefined && v !== null;
-const anyOf = (have, want) => Array.isArray(have) && want.some((w) => have.includes(w));
-const inRange = (v, [lo, hi]) => (lo == null || v >= lo) && (hi == null || v <= hi);
-const considered = (c, x) => (x.platforms.length ? x.platforms : [...c.platforms].sort((a, b) => b[1] - a[1]).slice(0, 2).map((i) => i[0]));
-const avgMetric = (key) => (c, p, x) => {
-  const vals = considered(c, x).map((pl) => p.metrics?.[pl]?.[key]).filter(has);
-  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : undefined;
-};
 export const totalFollowers = (c, plats) => c.platforms.filter(([n]) => !plats?.length || plats.includes(n)).reduce((s, [, v]) => s + v, 0);
-const reliable = (p) => p.collabs && p.collabs.completed >= MIN_DEALS;
-const F = (id, label, group, phase, src, kind, o = {}) => ({ id, label, group, phase, src, kind, ...o });
+
+// Relationship chip kinds (lib/outreach.js) to the words the cards use.
+const KIND_TO_STATE = { available: "Available", contacted: "Being contacted", engaged: "Engaged", past: "Worked with before", cooldown: "Cooling down", unassigned: "Unassigned", manager: "Manager in contact" };
+export const stateLabel = (kind) => KIND_TO_STATE[kind] || "Available";
+
+// ---------------------------------------------------------------------------------------------
+// Filter catalogue: how each filter is labeled and edited. The values a filter accepts come from the API.
+// `params` are the API parameter names. needs: "advanced" (advanced search) or "rates" (rate permission).
+// ---------------------------------------------------------------------------------------------
+const multi = (id, label, group, o = {}) => ({ id, label, group, kind: "multi", params: [id], ...o });
+const range = (id, label, group, params, o = {}) => ({ id, label, group, kind: "range", params, ...o });
 
 export const GROUPS = [
   { key: "identity", label: "Identity and profile" },
   { key: "channels", label: "Platforms and channels" },
   { key: "audience", label: "Audience" },
   { key: "engagement", label: "Engagement and performance" },
-  { key: "growth", label: "Growth and momentum" },
-  { key: "content", label: "Content and capabilities" },
   { key: "experience", label: "Brand collaboration experience" },
-  { key: "prefs", label: "Collaboration preferences and availability" },
-  { key: "pricing", label: "Pricing and commercial fit" },
-  { key: "logistics", label: "Location, logistics and events" },
-  { key: "skills", label: "Skills and services" },
-  { key: "trust", label: "Trust and reliability" },
-  { key: "safety", label: "Brand safety and suitability" },
+  { key: "pricing", label: "Pricing" },
   { key: "relationship", label: "Relationship and outreach (internal)" },
 ];
 
 export const FILTERS = [
   // Quick filters
-  F("genre", "Genre", "quick", 1, "D", "tree", { get: (c) => c.genres, test: anyOf }),
-  F("platform", "Platform", "quick", 1, "C", "multi", { options: PLATFORMS.slice(0, 7), get: (c) => c.platforms.map((i) => i[0]), test: anyOf }),
-  F("location", "Location", "quick", 1, "D", "multi", { options: "cities", get: (c) => [c.city], test: anyOf }),
-  F("audSize", "Audience size", "quick", 1, "C", "range", { unit: "k followers", scale: 1000, get: (c, p, x) => totalFollowers(c, x.platforms) / 1000, test: inRange, note: "Total across platforms may include duplicates." }),
-  F("availability", "Availability", "quick", 1, "D", "multi", { options: ["Accepting briefs", "Limited", "Booked"], get: (c, p) => (p.avail ? [p.avail.status] : undefined), test: anyOf }),
-  F("relationship", "Relationship", "quick", 1, "S", "multi", { options: REL_STATES, get: (c, p, x) => [stateLabel(x.chipOf(c.id).kind), ...(x.saved.has(c.id) ? ["Saved"] : [])], test: anyOf }),
+  multi("genre", "Genre", "quick"),
+  multi("platform", "Platform", "quick"),
+  multi("city", "Location", "quick"),
+  range("followers", "Audience size", "quick", ["min_followers", "max_followers"], { unit: "followers", advancedParam: 1, note: "Applies to one platform: at least one of the selected platforms (or any platform) must fall in the range." }),
+  multi("relationship", "Relationship", "quick"),
 
-  // 6.1 Identity
-  F("roles", "Professional role", "identity", 1, "D", "multi", { options: ["Influencer", "Educator", "Reviewer", "Entertainer", "Journalist", "Artist", "Host", "Performer", "Athlete", "Founder", "Expert"], get: (c, p) => p.roles, test: anyOf }),
-  F("langs", "Content language", "identity", 1, "D", "multi", { options: ["English", "Hindi", "Marathi", "Punjabi", "Tamil", "Bengali"], get: (c, p) => p.langs, test: anyOf }),
-  F("verified", "Verification", "identity", 1, "V", "multi", { options: ["Verified identity", "Not verified"], get: (c) => [c.verified ? "Verified identity" : "Not verified"], test: anyOf }),
-  F("representation", "Representation", "identity", 1, "S", "multi", { options: ["Independent", "Has manager (Authorized by creator)"], get: (c, p) => (has(p.manager) ? [p.manager ? "Has manager (Authorized by creator)" : "Independent"] : undefined), test: anyOf }),
-  F("region", "Operating region", "identity", 1, "D", "multi", { options: ["Local", "Regional", "National", "International"], get: (c, p) => (p.region ? [p.region] : undefined), test: anyOf }),
-  F("joined", "Joined CollaboNet", "identity", 1, "S", "days", { options: [[30, "Last 30 days"], [90, "Last 90 days"], [180, "Last 180 days"], [365, "Last year"]], get: (c, p) => (p.joined ? daysSince(p.joined) : undefined), test: (v, max) => v <= max }),
+  // Identity
+  multi("language", "Content language", "identity", { needs: "advanced" }),
+  multi("verification", "Verification", "identity", { needs: "advanced" }),
+  multi("representation", "Representation", "identity", { needs: "advanced" }),
+  { id: "joined", label: "Joined CollaboNet", group: "identity", kind: "days", params: ["joined_within_days"], needs: "advanced" },
 
-  // 6.3 Channels
-  F("accounts", "Account status", "channels", 1, "S", "multi", { options: ["Verified", "Connected", "Manually listed"], get: (c, p, x) => (p.accounts ? considered(c, x).map((pl) => ({ verified: "Verified", connected: "Connected", manual: "Manually listed" })[p.accounts[pl]]).filter(Boolean) : undefined), test: anyOf }),
-  F("freq", "Posting frequency", "channels", 2, "C", "multi", { options: ["Daily", "Several weekly", "Weekly", "Monthly", "Irregular"], get: (c, p) => (p.freq ? [p.freq] : undefined), test: anyOf }),
+  // Channels
+  multi("account", "Account status", "channels", { needs: "advanced", note: "Verified by the platform, connected (synced), or listed by hand." }),
 
-  // 6.4 Audience (audience-level only; never a creator's own age, gender or other protected attribute)
-  F("audGeo", "Audience location (20%+ of audience)", "audience", 2, "C", "multi", { options: "audCities", get: (c, p) => (p.aud ? Object.entries(p.aud.geo).filter(([, s]) => s >= 20).map(([k]) => k) : undefined), test: anyOf }),
-  F("audAge", "Audience age bracket (40%+ of audience)", "audience", 2, "C", "multi", { options: ["18-24", "25-34", "35-44"], get: (c, p) => (p.aud ? Object.entries(p.aud.age).filter(([, s]) => s >= 40).map(([k]) => k) : undefined), test: anyOf, note: "Audience data, not the creator's own age." }),
-  F("audLang", "Audience language", "audience", 2, "C", "multi", { options: ["English", "Hindi", "Marathi", "Punjabi"], get: (c, p) => p.aud?.lang, test: anyOf }),
-  F("auth", "Audience authenticity (est., minimum %)", "audience", 2, "E", "range", { unit: "%", get: (c, p) => p.aud?.auth?.[0], test: inRange, note: "Estimated. Uses the low end of the range." }),
+  // Audience (audience-level only; never a creator's own age, gender or other protected attribute)
+  multi("segment", "Audience tier", "audience", { needs: "advanced", note: "Follower bands. One platform has to fall in the band." }),
+  multi("audience_geo", "Audience location", "audience", { needs: "advanced", limitKey: "audience_geo_min_share" }),
+  multi("audience_age", "Audience age bracket", "audience", { needs: "advanced", limitKey: "audience_age_min_share", note: "Audience data, not the creator's own age." }),
 
-  // 6.5 Engagement
-  F("er", "Engagement rate", "engagement", 2, "C", "range", { unit: "%", get: avgMetric("er"), test: inRange, note: "Average over the selected platforms, or the creator's top two. Last 90 days." }),
-  F("views", "Average views per post", "engagement", 2, "C", "range", { unit: "k", scale: 1000, get: (c, p, x) => { const v = avgMetric("views")(c, p, x); return v === undefined ? v : v / 1000; }, test: inRange, note: "A YouTube view and an Instagram view are not the same. Select one platform to compare like with like." }),
-  F("retention", "YouTube watch-time retention", "engagement", 2, "C", "range", { unit: "%", when: (x) => x.platforms.includes("YouTube"), get: (c, p) => p.metrics?.YouTube?.retention, test: inRange }),
-  F("consistency", "Consistency", "engagement", 2, "C", "multi", { options: ["Consistent", "Variable", "Declining"], get: (c, p) => (p.consistency ? [p.consistency] : undefined), test: anyOf }),
-  F("trend", "Trend", "engagement", 2, "C", "multi", { options: ["Growing", "Stable", "Declining"], get: (c, p) => (p.trend ? [p.trend] : undefined), test: anyOf }),
+  // Engagement
+  range("er", "Engagement rate", "engagement", ["min_er", "max_er"], { unit: "%", needs: "advanced", note: "Average over the selected platforms, or all of the creator's platforms." }),
+  range("views", "Average views per post", "engagement", ["min_views", "max_views"], { unit: "views", needs: "advanced", note: "A YouTube view and an Instagram view are not the same. Select one platform to compare like with like." }),
 
-  // 6.6 Growth
-  F("growth", "Follower growth, last 90 days", "growth", 2, "C", "range", { unit: "%", get: avgMetric("growth"), test: inRange }),
-  F("segment", "Segment", "growth", 2, "S", "multi", { options: ["Emerging", "Established", "Mature"], get: (c, p) => (p.segment ? [p.segment] : undefined), test: anyOf }),
+  // Experience
+  range("completed", "Reviewed collaborations", "experience", ["min_completed", "max_completed"], { unit: "reviews", needs: "advanced", note: "Collaborations with a published brand review." }),
 
-  // 6.7 Content
-  F("formats", "Formats", "content", 1, "D", "multi", { options: ["Short video", "Long video", "Live", "Photo", "Podcast", "Written", "Graphics", "UGC", "Testimonial", "Affiliate"], get: (c, p) => p.formats, test: anyOf }),
-  F("presence", "On camera, faceless, voice-over", "content", 1, "D", "multi", { options: ["On-camera", "Faceless", "Voice-over"], get: (c, p) => p.presence, test: anyOf }),
-  F("caps", "Capabilities", "content", 2, "D", "multi", { options: ["Product placement", "Custom content", "Multilingual"], get: (c, p) => p.caps, test: anyOf }),
+  // Pricing: the public rate card only. Rates are compared as bands, never as exact amounts.
+  { id: "rate", label: "Starting-from rate (public band)", group: "pricing", kind: "rate", params: ["rate_max", "rate_format"], needs: "rates" },
+  multi("format", "Deliverable on the public rate card", "pricing", { needs: "rates" }),
 
-  // 6.8 Experience
-  F("completed", "Collaborations completed", "experience", 2, "S", "range", { unit: "deals", get: (c, p) => p.collabs?.completed, test: inRange }),
-  F("cats", "Brand categories worked with", "experience", 2, "S", "multi", { options: ["Food", "Beverages", "Tech", "Fitness", "Travel", "Fashion", "Hospitality"], get: (c, p) => p.collabs?.cats, test: anyOf }),
-  F("similar", "Has worked on similar products", "experience", 2, "D", "bool", { get: (c, p) => p.collabs?.similar, test: (v) => v === true }),
-
-  // 6.9 Preferences and availability
-  F("openTo", "Open to", "prefs", 1, "D", "multi", { options: ["Paid", "Barter", "Affiliate", "Long-term", "One-time", "Event", "Product review", "Ambassador", "UGC-only"], get: (c, p) => p.openTo, test: anyOf }),
-  F("freeBy", "Free to start by", "prefs", 2, "D", "date", { get: (c, p) => p.avail, test: (v, date) => v.from <= date }),
-  F("avoid", "Does not avoid my category", "prefs", 2, "D", "bool", { get: (c, p) => p.avoid, test: (v) => !v.includes("Carbonated drinks") && !v.includes(BRAND_CATEGORY) }),
-
-  // 6.10 Pricing: public band only. The private floor is never read.
-  F("rate", "Starting-from rate (public band)", "pricing", 2, "D", "rate", { needs: "rates", get: (c, p) => p.band, test: (band, v) => (v.format === "Any" ? Math.min(...Object.values(band)) <= v.max : has(band[v.format]) && band[v.format] <= v.max) }),
-  F("budget", "Budget compatibility with selected brief", "pricing", 2, "S", "multi", {
-    needs: "rates", options: ["Within", "Near", "Above"], when: (x) => !!x.campaign?.per,
-    get: (c, p, x) => { if (!p.band) return undefined; const min = Math.min(...Object.values(p.band)); const per = x.campaign.per; return [min <= per ? "Within" : min <= per * 1.2 ? "Near" : "Above"]; },
-    test: anyOf,
-  }),
-  F("commercial", "Commercial models", "pricing", 2, "D", "multi", { needs: "rates", options: ["Retainer", "Bundle", "Affiliate", "Product-only"], get: (c, p) => p.commercial, test: anyOf }),
-  F("negotiable", "Negotiable", "pricing", 3, "D", "bool", { needs: "rates", get: (c, p) => p.negotiable, test: (v) => v === true }),
-
-  // 6.12 Logistics
-  F("travel", "Travel willingness", "logistics", 2, "D", "multi", { options: ["Domestic", "International"], get: (c, p) => (p.travel ? (p.travel === "International" ? ["Domestic", "International"] : [p.travel]) : undefined), test: anyOf }),
-  F("onsite", "On-site or remote", "logistics", 2, "D", "multi", { options: ["On-site", "Remote"], get: (c, p) => p.onsite, test: anyOf }),
-  F("eventCaps", "Event capabilities", "logistics", 2, "D", "multi", { options: ["Attend", "Host", "Perform", "Appear"], get: (c, p) => p.eventCaps, test: anyOf }),
-
-  // 6.15 Skills
-  F("skills", "Skills and services", "skills", 2, "D", "multi", { options: ["Videography", "Video editing", "Photography", "Graphic design", "Scriptwriting", "Copywriting", "Hosting", "Modelling", "Creative direction"], get: (c, p) => p.skills, test: anyOf }),
-
-  // 6.13 Trust: indicators need MIN_DEALS completed deals, otherwise "Not enough history". There is no dispute filter.
-  F("onTime", "On-time delivery rate (minimum %)", "trust", 3, "S", "range", { unit: "%", get: (c, p) => (reliable(p) ? p.rel?.onTime : undefined), test: inRange, note: `Needs ${MIN_DEALS}+ completed deals. Shows its basis and can be appealed.` }),
-  F("response", "Response time", "trust", 3, "S", "multi", { options: ["Within a day", "Within 3 days"], get: (c, p) => (reliable(p) && p.rel?.response ? [p.rel.response] : undefined), test: anyOf }),
-  F("testimonials", "Has brand testimonials", "trust", 3, "S", "bool", { get: (c, p) => (reliable(p) ? p.testimonials : undefined), test: (v) => v === true }),
-
-  // 6.14 Brand safety (creator-declared)
-  F("tone", "Content tone", "safety", 3, "D", "multi", { options: ["Professional", "Humorous", "Educational", "Edgy", "Family-friendly"], get: (c, p) => p.tone, test: anyOf }),
-  F("exclusivity", "Has category exclusivity in", "safety", 3, "D", "multi", { options: ["Beverages", "Snacks", "Fashion", "Tech"], get: (c, p) => (p.exclusivity ? [p.exclusivity] : []), test: anyOf, note: "Never reveals the third-party brand or terms." }),
-
-  // 6.16 Relationship and outreach (internal)
-  F("ownership", "Ownership", "relationship", 1, "S", "multi", {
-    options: ["Owned by me", "My branch", "Another branch"],
-    get: (c, p, x) => { const ch = x.chipOf(c.id); if (!ch.ownerName) return []; const mine = !!ch.mine; const same = !x.person.branch || ch.branch === x.person.branch; return [...(mine ? ["Owned by me"] : []), ...(same ? ["My branch"] : ["Another branch"])]; },
-    test: anyOf,
-  }),
-  F("listed", "Saved", "relationship", 1, "S", "multi", { options: ["In any list", "In a list I made"], get: (c, p, x) => [...(x.saved.has(c.id) ? ["In any list"] : []), ...(x.mySaved.has(c.id) ? ["In a list I made"] : [])], test: anyOf }),
-  F("deals", "Deals", "relationship", 1, "S", "multi", {
-    options: ["Deal in progress", "Previous campaign", "Previous event participant"],
-    get: (c, p, x) => [...x.state.deals.filter((d) => d.creatorId === c.id).map((d) => (d.status === "completed" ? "Previous campaign" : "Deal in progress")), ...(x.state.events.some((e) => e.attendees.some((a) => a.creatorId === c.id && a.status === "confirmed")) ? ["Previous event participant"] : [])],
-    test: anyOf,
-  }),
-  F("handoff", "Handoff", "relationship", 1, "S", "multi", {
-    options: ["Awaiting handoff", "Delegation available"],
-    get: (c, p, x) => [...(x.state.approvals.some((a) => a.type === "handoff" && a.status === "pending" && a.creatorId === c.id) ? ["Awaiting handoff"] : []), ...((x.state.claims[c.id]?.delegations || []).length ? ["Delegation available"] : [])],
-    test: anyOf,
-  }),
+  // Relationship and outreach (internal, this company only)
+  multi("ownership", "Ownership", "relationship", { needs: "advanced" }),
+  multi("listed", "Saved", "relationship", { needs: "advanced" }),
+  multi("deals", "Deals", "relationship", { needs: "advanced" }),
+  multi("handoff", "Handoff", "relationship", { needs: "advanced" }),
 ];
 export const FILTER_BY_ID = Object.fromEntries(FILTERS.map((f) => [f.id, f]));
 
-// Preset helper: some presets use filters (eventCaps, formats) that exist in the catalogue.
-export const lockedFor = (def, person) => (def.needs === "rates" && !can(person, "org.discover.mediakit.view_rates") ? "This filter needs permission to see creator rates." : "");
+const NEEDS = { advanced: "This filter needs advanced search permission.", rates: "This filter needs permission to see creator rates." };
+// Why a filter is locked for this person, or "". `can` is the API's {advanced, rates}.
+export const lockedFor = (def, can) => (def.needs && !can?.[def.needs] ? NEEDS[def.needs] : "");
 
-export function optionsOf(def, creators) {
-  if (def.options === "cities") return [...new Set(creators.map((c) => c.city))].sort();
-  if (def.options === "audCities") return [...new Set(creators.flatMap((c) => Object.keys(profileOf(c.id).aud?.geo || {})))].sort();
-  return def.options || [];
+// Filters the panel may show: those whose option list the database has (or that need none).
+export function entriesFor(options, can) {
+  return FILTERS.filter((def) => (def.kind !== "multi" && def.kind !== "days") || (options?.[def.id] || []).length)
+    .map((def) => ({ def, locked: lockedFor(def, can) }));
+}
+export const optionsFor = (def, options) => options?.[def.kind === "rate" ? "format" : def.id] || [];
+const labelIn = (list, value) => list?.find((o) => String(o.value) === String(value))?.label ?? String(value);
+
+// ---------------------------------------------------------------------------------------------
+// Chips <-> API filter object. A chip is { id, value, mode }; mode "preferred" only ranks.
+// ---------------------------------------------------------------------------------------------
+const num = (v) => (v == null || v === "" ? null : Number(v));
+
+// API parameters for one chip.
+export function paramsOf(def, value) {
+  if (def.kind === "multi") return { [def.params[0]]: value };
+  if (def.kind === "days") return { joined_within_days: Number(value) };
+  if (def.kind === "range") {
+    const [lo, hi] = value;
+    return { ...(lo != null ? { [def.params[0]]: lo } : {}), ...(hi != null ? { [def.params[1]]: hi } : {}) };
+  }
+  if (def.kind === "rate") return { rate_max: value.max, ...(value.format && value.format !== "any" ? { rate_format: value.format } : {}) };
+  return {};
 }
 
-// Share of creators that have data for the filter. Used to hide thin filters or show the coverage.
-export function coverage(def, creators, x) {
-  if (!creators.length) return 1;
-  const n = creators.filter((c) => has(def.get(c, profileOf(c.id), x))).length;
-  return n / creators.length;
+export const emptyAdv = () => ({ op: "AND", items: [] });
+const advLive = (i) => (i.items ? advCount(i) > 0 : !isEmptyValue(FILTER_BY_ID[i.id], i.value));
+export const advCount = (n) => n.items.reduce((s, i) => s + (i.items ? advCount(i) : advLive(i) ? 1 : 0), 0);
+
+function advToApi(node) {
+  const items = node.items.filter(advLive).map((i) => (i.items ? advToApi(i) : paramsOf(FILTER_BY_ID[i.id], i.value)));
+  return { op: node.op, items };
 }
 
-// Which filters the UI may show: phase is live, the filter's condition holds, and coverage is enough.
-export function exposed(creators, x, person) {
-  return FILTERS.filter((f) => f.phase <= LIVE_PHASE && (!f.when || f.when(x))).map((f) => ({ def: f, cov: coverage(f, creators, x), locked: lockedFor(f, person) })).filter((e) => e.cov >= MIN_COVERAGE || e.def.group === "quick" || e.def.group === "relationship");
+// The filter object the page sends and a saved search stores. One shape for both.
+export function filterObject({ live = [], text = "", strict = true, excludes = [], hideUnavailable = false, adv = null }) {
+  const out = {};
+  for (const f of live) Object.assign(out, paramsOf(FILTER_BY_ID[f.id], f.value));
+  const q = text.trim();
+  if (q) out.q = q.slice(0, 120);
+  const preferred = live.filter((f) => f.mode === "preferred").map((f) => f.id);
+  if (preferred.length) out.preferred = preferred;
+  if (!strict) out.strict = false;
+  if (excludes.length) out.exclude = excludes;
+  if (hideUnavailable) out.hide_unavailable = true;
+  if (adv && advCount(adv) > 0) out.advanced = advToApi(adv);
+  return out;
+}
+
+// Query string for GET /creators: lists repeat, `advanced` is JSON.
+export function toQuery(object, { tab, sort, limit, offset } = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...object, tab: tab && tab !== "recommended" ? tab : undefined, sort, limit, offset })) {
+    if (value == null || value === "" || (Array.isArray(value) && !value.length)) continue;
+    if (Array.isArray(value)) value.forEach((v) => query.append(key, String(v)));
+    else query.set(key, key === "advanced" ? JSON.stringify(value) : String(value));
+  }
+  return query;
+}
+
+const list = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]);
+function chipsFrom(obj) {
+  const preferred = list(obj.preferred);
+  const out = [];
+  const add = (def, value) => out.push({ id: def.id, value, mode: preferred.includes(def.id) ? "preferred" : "mandatory" });
+  const source = { ...obj, verification: [...list(obj.verification), ...(obj.verified_only === true ? ["verified"] : [])] };
+  for (const def of FILTERS) {
+    if (def.kind === "multi" && list(source[def.params[0]]).length) add(def, list(source[def.params[0]]));
+    else if (def.kind === "days" && source.joined_within_days != null) add(def, Number(source.joined_within_days));
+    else if (def.kind === "range") {
+      const lo = num(source[def.params[0]]) || null, hi = num(source[def.params[1]]);
+      if (lo != null || hi != null) add(def, [lo, hi]);
+    } else if (def.kind === "rate" && source.rate_max != null) add(def, { format: source.rate_format || "any", max: Number(source.rate_max) });
+  }
+  return out;
+}
+
+function advFrom(node) {
+  const items = node.items.map((i) => {
+    if (i.items) return advFrom(i);
+    const chips = chipsFrom(i).map((c) => ({ ...c, mode: "mandatory" }));
+    return chips.length === 1 ? chips[0] : { op: "AND", items: chips };
+  });
+  return { op: node.op, items };
+}
+
+// The page state a stored filter object stands for. Old saved searches (single values, verified_only) are read too.
+export function fromFilterObject(obj = {}) {
+  return {
+    filters: chipsFrom(obj), text: obj.q || "", strict: obj.strict !== false, excludes: list(obj.exclude),
+    hideUnavailable: !!obj.hide_unavailable, adv: obj.advanced ? advFrom(obj.advanced) : emptyAdv(),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
-// Exclusions (section 6.17)
+// Labels
 // ---------------------------------------------------------------------------------------------
-export const EXCLUDES = [
-  { id: "inList", label: "Already in a list", phase: 1, test: (c, x) => x.saved.has(c.id) },
-  { id: "invited", label: "Already invited", phase: 1, test: (c, x) => x.state.invites.some((i) => i.creatorId === c.id && i.status === "invited") },
-  { id: "busy", label: "Active engagement or unresolved conflict", phase: 1, test: (c, x) => ["engaged", "contacted", "unassigned"].includes(x.chipOf(c.id).kind) },
-  { id: "cooling", label: "In cooling-down", phase: 1, test: (c, x) => x.chipOf(c.id).kind === "cooldown" },
-  { id: "exclusivity", label: "Category-exclusivity conflict", phase: 3, test: (c) => profileOf(c.id).exclusivity === BRAND_CATEGORY },
-  { id: "avoids", label: "Declared brand-safety mismatch", phase: 3, test: (c) => { const a = profileOf(c.id).avoid || []; return a.includes(BRAND_CATEGORY) || a.includes("Carbonated drinks"); } },
-  { id: "thin", label: "Insufficient verified data", phase: 3, test: (c) => !c.verified || !reliable(profileOf(c.id)) },
-];
+export function filterLabel(f, opts = {}) {
+  const def = FILTER_BY_ID[f.id];
+  const v = f.value;
+  const options = opts.options?.[def.id];
+  let text;
+  if (def.kind === "range") {
+    const [lo, hi] = v;
+    const u = def.unit === "%" ? "%" : "";
+    const n = (x) => (def.unit === "followers" || def.unit === "views" ? fmtK(x) : x);
+    text = lo != null && hi != null ? `${n(lo)}–${n(hi)}${u}` : lo != null ? `${n(lo)}${u}+` : `up to ${n(hi)}${u}`;
+  } else if (def.kind === "days") text = labelIn(options, v);
+  else if (def.kind === "rate") text = `${v.format === "any" || !v.format ? "Any format" : v.format} up to ${opts.currency || ""} ${fmtK(v.max)}`.replace("  ", " ");
+  else {
+    const names = v.map((x) => labelIn(options, x));
+    text = names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
+  }
+  return opts.short ? text : `${def.label}: ${text}`;
+}
+export const isEmptyValue = (def, v) => v == null || (Array.isArray(v) && !v.length) || (def.kind === "range" && v[0] == null && v[1] == null) || (def.kind === "rate" && !v.max);
 
 // ---------------------------------------------------------------------------------------------
 // Campaign context ("Searching for")
@@ -252,175 +228,56 @@ export function campaignOf(state, key) {
   return { key, kind, id, title: e.title, branch: e.branch, genre: null, platforms: [], city: cityOfVenue(e.venue), formats: [], per: null, budget: null, by: e.date, byLabel: "Event date" };
 }
 
-// Requirements become visible, editable chips marked Preferred.
-export function campaignFilters(cp) {
+// The option value whose label or value equals `name`, or `name` itself.
+const valueOf = (options, name) => options?.find((o) => String(o.value).toLowerCase() === String(name).toLowerCase() || o.label.toLowerCase() === String(name).toLowerCase())?.value ?? name;
+
+// Requirements become visible, editable chips marked Preferred. Only filters the database can run are added.
+export function campaignFilters(cp, options) {
   if (!cp) return [];
   const out = [];
-  if (cp.genre) out.push({ id: "genre", value: [cp.genre], mode: "preferred", from: "campaign" });
-  if (cp.platforms.length) out.push({ id: "platform", value: [...cp.platforms], mode: "preferred", from: "campaign" });
-  if (cp.city) out.push({ id: "location", value: [cp.city], mode: "preferred", from: "campaign" });
-  if (cp.by) out.push({ id: "freeBy", value: cp.by, mode: "preferred", from: "campaign" });
-  if (cp.per) out.push({ id: "budget", value: ["Within", "Near"], mode: "preferred", from: "campaign" });
+  if (cp.genre) out.push({ id: "genre", value: [valueOf(options?.genre, cp.genre)], mode: "preferred", from: "campaign" });
+  if (cp.platforms.length) out.push({ id: "platform", value: cp.platforms.map((p) => valueOf(options?.platform, p)), mode: "preferred", from: "campaign" });
+  if (cp.city) out.push({ id: "city", value: [cp.city], mode: "preferred", from: "campaign" });
   return out;
 }
 
-// Fit is explained, not scored: eight criteria, each Met, Not met or Not shared.
+// Fit is explained, not scored: criteria that are Met, Not met or Not shared.
+const anyOf = (have, want) => Array.isArray(have) && want.some((w) => have.includes(w));
 export function fitChecklist(c, cp) {
   if (!cp) return null;
   const p = profileOf(c.id);
   const row = (key, label, state, note) => ({ key, label, state, note });
   const rows = [];
   rows.push(cp.genre ? row("genre", "Genre", c.genres.includes(cp.genre) ? "met" : "not", `${cp.genre}: creator covers ${c.genres.join(", ")}`) : row("genre", "Genre", "na", "Not set for events"));
-  rows.push(cp.city ? row("geo", "Geography", c.city === cp.city ? "met" : p.aud?.geo?.[cp.city] >= 20 ? "met" : "not", c.city === cp.city ? `Based in ${c.city}` : p.aud?.geo?.[cp.city] >= 20 ? `${p.aud.geo[cp.city]}% of audience in ${cp.city}` : `Based in ${c.city}`) : row("geo", "Geography", "na"));
+  rows.push(cp.city ? row("geo", "Geography", c.city === cp.city ? "met" : "not", `Based in ${c.city}`) : row("geo", "Geography", "na"));
   rows.push(cp.platforms.length ? row("platform", "Platform", cp.platforms.every((pl) => c.platforms.some((i) => i[0] === pl)) ? "met" : "not", `Needs ${cp.platforms.join(" and ")}`) : row("platform", "Platform", "na"));
   rows.push(cp.formats.length ? row("format", "Format", !p.formats ? "unknown" : anyOf(p.formats, cp.formats) ? "met" : "not", `Needs ${cp.formats.join(" or ")}`) : row("format", "Format", "na"));
-  rows.push(cp.city ? row("audience", "Audience", !p.aud ? "unknown" : (p.aud.geo[cp.city] || 0) >= 20 ? "met" : "not", p.aud ? `${p.aud.geo[cp.city] || 0}% of audience in ${cp.city}` : "Audience data not shared") : row("audience", "Audience", "na"));
-  rows.push(cp.genre ? row("experience", "Experience", !p.collabs ? "unknown" : p.collabs.cats.includes(cp.genre) || p.collabs.similar ? "met" : "not", p.collabs ? `${p.collabs.completed} collaborations, ${p.collabs.cats.join(", ")}` : "") : row("experience", "Experience", "na"));
-  rows.push(cp.by ? row("availability", "Availability", !p.avail ? "unknown" : p.avail.from <= cp.by ? "met" : "not", p.avail ? `${p.avail.status}, free from ${shortDate(p.avail.from)}` : "") : row("availability", "Availability", "na"));
-  rows.push(cp.per ? row("commercial", "Commercial fit", !p.band ? "unknown" : Math.min(...Object.values(p.band)) <= cp.per ? "met" : "not", p.band ? `Starts from ₹${Math.min(...Object.values(p.band)).toLocaleString("en-IN")} against ₹${cp.per.toLocaleString("en-IN")} per creator` : "Rate not shared") : row("commercial", "Commercial fit", "na"));
   const scored = rows.filter((r) => r.state !== "na");
   return { rows, met: scored.filter((r) => r.state === "met").length, total: scored.length };
 }
 
 // ---------------------------------------------------------------------------------------------
-// Search engine
-// OR inside a filter, AND across filters. Mandatory removes, Preferred only ranks.
-// Strict returns creators meeting every mandatory filter. Flexible adds close matches (one miss) and "Data not shared" creators.
-// ---------------------------------------------------------------------------------------------
-export function evalFilter(c, f, x) {
-  const def = FILTER_BY_ID[f.id];
-  if (!def) return { state: "met" };
-  const v = def.get(c, profileOf(c.id), x);
-  if (!has(v)) return { state: "unknown" };
-  return { state: def.test(v, f.value, x) ? "met" : "not" };
-}
-
-export function filterLabel(f, opts = {}) {
-  const def = FILTER_BY_ID[f.id];
-  const v = f.value;
-  let text;
-  if (def.kind === "range") { const [lo, hi] = v; text = lo != null && hi != null ? `${lo}–${hi}${def.unit?.startsWith("k") ? "k" : def.unit === "%" ? "%" : ""}` : lo != null ? `${lo}${def.unit === "%" ? "%" : def.unit?.startsWith("k") ? "k" : ""}+` : `up to ${hi}${def.unit === "%" ? "%" : def.unit?.startsWith("k") ? "k" : ""}`; if (def.id === "audSize") text = lo != null && hi != null ? `${lo}k–${hi}k` : lo != null ? `${lo}k+` : `up to ${hi}k`; }
-  else if (def.kind === "bool") text = def.label;
-  else if (def.kind === "date") text = shortDate(v);
-  else if (def.kind === "days") text = def.options.find((o) => o[0] === v)?.[1] || String(v);
-  else if (def.kind === "rate") text = `${v.format === "Any" ? "Any format" : v.format} up to ₹${fmtK(v.max)}`;
-  else text = v.length > 2 ? `${v.slice(0, 2).join(", ")} +${v.length - 2}` : v.join(", ");
-  if (def.kind === "bool") return opts.short ? def.label : def.label;
-  return opts.short ? text : `${def.label}: ${text}`;
-}
-export const isEmptyValue = (def, v) => v == null || (Array.isArray(v) && !v.length) || (def.kind === "range" && v[0] == null && v[1] == null) || (def.kind === "rate" && !v.max);
-
-export function runSearch(creators, { filters, strict, text, excludes, hideUnavailable }, x) {
-  const tokens = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const out = [];
-  for (const c of creators) {
-    const p = profileOf(c.id);
-    const hay = [c.name, c.handle, c.city, ...c.genres, ...(p.skills || []), ...(p.langs || []), ...(p.roles || []), ...(p.formats || [])].join(" ").toLowerCase();
-    if (!tokens.every((t) => hay.includes(t))) continue;
-    if (excludes.some((id) => EXCLUDES.find((e) => e.id === id)?.test(c, x))) continue;
-    const kind = x.chipOf(c.id).kind;
-    if (hideUnavailable && !["available", "past"].includes(kind) && !(kind === "cooldown" && x.chipOf(c.id).scope === "brief")) continue;
-
-    const res = filters.map((f) => ({ f, ...evalFilter(c, f, x) }));
-    const mand = res.filter((r) => r.f.mode === "mandatory");
-    const notMet = mand.filter((r) => r.state === "not");
-    const unknown = mand.filter((r) => r.state === "unknown");
-    const missing = [...notMet, ...unknown];
-    let status = "match";
-    if (missing.length) {
-      if (strict) continue;
-      if (notMet.length > 1) continue;
-      status = notMet.length ? "close" : "nodata";
-    }
-    const met = res.filter((r) => r.state === "met").length;
-    out.push({ c, status, met, total: res.length, missing: notMet.map((r) => FILTER_BY_ID[r.f.id].label), noData: unknown.map((r) => FILTER_BY_ID[r.f.id].label), results: res });
-  }
-  return out;
-}
-
-// For the no-match state: which mandatory filter removed the most creators.
-export function biggestBlocker(creators, filters, x) {
-  const mand = filters.filter((f) => f.mode === "mandatory");
-  if (!mand.length) return null;
-  let best = null;
-  for (const f of mand) {
-    const rest = filters.filter((g) => g !== f);
-    const n = runSearch(creators, { filters: rest, strict: true, text: "", excludes: [], hideUnavailable: false }, x).length;
-    if (!best || n > best.gain) best = { f, gain: n };
-  }
-  return best;
-}
-
-export const SORTS = [
-  { key: "fit", label: "Best fit", needsCampaign: true },
-  { key: "relevant", label: "Most relevant" },
-  { key: "er", label: "Engagement rate" },
-  { key: "views", label: "Average views" },
-  { key: "size", label: "Audience size" },
-  { key: "growth", label: "Fastest growth" },
-  { key: "experience", label: "Most completed collaborations" },
-  { key: "rate", label: "Lowest shared rate", needsRates: true },
-  { key: "active", label: "Recently active" },
-  { key: "joined", label: "Recently joined" },
-  { key: "soonest", label: "Available soonest" },
-];
-
-export function sortItems(items, key, x) {
-  const num = (fn, dir = -1) => (a, b) => { const va = fn(a.c); const vb = fn(b.c); if (va === undefined && vb === undefined) return 0; if (va === undefined) return 1; if (vb === undefined) return -1; return dir * (va - vb); };
-  const p = (c) => profileOf(c.id);
-  const fitOf = (c) => { const f = fitChecklist(c, x.campaign); return f ? f.met : 0; };
-  const base = (a, b) => b.met - a.met || b.c.rating - a.c.rating;
-  const by = {
-    fit: (a, b) => fitOf(b.c) - fitOf(a.c) || base(a, b),
-    relevant: base,
-    er: num((c) => avgMetric("er")(c, p(c), x)),
-    views: num((c) => avgMetric("views")(c, p(c), x)),
-    size: num((c) => totalFollowers(c, x.platforms)),
-    growth: num((c) => avgMetric("growth")(c, p(c), x)),
-    experience: num((c) => p(c).collabs?.completed),
-    rate: num((c) => (p(c).band ? Math.min(...Object.values(p(c).band)) : undefined), 1),
-    active: num((c) => (p(c).sync ? -daysSince(p(c).sync) : undefined)),
-    joined: num((c) => (p(c).joined ? -daysSince(p(c).joined) : undefined)),
-    soonest: num((c) => (p(c).avail ? daysSince(p(c).avail.from) : undefined)),
-  }[key] || base;
-  return [...items].sort(by);
-}
-
-// ---------------------------------------------------------------------------------------------
 // Natural-language search. The sentence is translated into chips for review. Nothing is applied silently.
+// Everything it can recognise comes from the option lists the API sent.
 // ---------------------------------------------------------------------------------------------
-export function parseQuery(text, creators) {
+const words = (s) => String(s).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+export function parseQuery(text, options = {}, can = {}) {
   const t = text.toLowerCase();
   const found = [];
-  const rest = new Set();
-  const cities = optionsOf(FILTER_BY_ID.location, creators);
-  const hit = (list, extra = {}) => list.filter((o) => new RegExp(`\\b${(extra[o] || o).toLowerCase()}\\b`).test(t));
-  const loc = hit(cities); if (loc.length) found.push({ id: "location", value: loc });
-  const niches = TAXONOMY.flatMap((i) => i.niches);
-  const syn = { Beverages: "beverages?|drinks?", Food: "food|foodie|cooking|recipes?", Tech: "tech|gadgets?", Fitness: "fitness|gym", Travel: "travel" };
-  const g = niches.filter((n) => new RegExp(`\\b(${syn[n] || n.toLowerCase()})\\b`).test(t)); if (g.length) found.push({ id: "genre", value: g });
-  const pl = [...(/instagram|\breels?\b/.test(t) ? ["Instagram"] : []), ...(/youtube|shorts/.test(t) ? ["YouTube"] : [])]; if (pl.length) found.push({ id: "platform", value: pl });
-  const lg = ["English", "Hindi", "Marathi", "Punjabi"].filter((l) => t.includes(l.toLowerCase())); if (lg.length) found.push({ id: "langs", value: lg });
-  if (/\breels?\b|shorts/.test(t)) found.push({ id: "formats", value: ["Short video"] });
-  if (/\bavailable\b|accepting/.test(t)) found.push({ id: "availability", value: ["Accepting briefs"] });
-  if (/\bverified\b/.test(t)) found.push({ id: "verified", value: ["Verified identity"] });
-  const seg = ["Emerging", "Established", "Mature"].filter((s) => t.includes(s.toLowerCase())); if (seg.length) found.push({ id: "segment", value: seg });
-  const m = t.match(/(?:under|below|less than|up to|within)\s*(?:₹|rs\.?|inr)?\s*([\d.]+)\s*(lakhs?|lacs?|k|thousand)?/);
-  if (m) { const n = parseFloat(m[1]) * (/^la/.test(m[2] || "") ? 100000 : /^(k|th)/.test(m[2] || "") ? 1000 : 1); if (n >= 1000) found.push({ id: "rate", value: { format: "Any", max: n } }); }
-  const sz = t.match(/(\d+)\s*k\s*(?:-|to|–)\s*(\d+)\s*k/); if (sz) found.push({ id: "audSize", value: [+sz[1], +sz[2]] });
+  const has = (w) => new RegExp(`\\b${w}\\b`).test(t);
+  const pick = (id, test) => { const hit = (options[id] || []).filter(test).map((o) => o.value); if (hit.length) found.push({ id, value: hit }); };
+  pick("city", (o) => has(o.label.toLowerCase()));
+  pick("genre", (o) => has(String(o.value).toLowerCase()) || words(o.label).some(has));
+  pick("platform", (o) => has(o.label.toLowerCase()) || has(String(o.value)));
+  pick("language", (o) => has(o.label.toLowerCase()));
+  if (has("verified") && (options.verification || []).some((o) => o.value === "verified")) found.push({ id: "verification", value: ["verified"] });
+  if (can.rates) {
+    const m = t.match(/(?:under|below|less than|up to|within)\s*(?:₹|rs\.?|inr)?\s*([\d.]+)\s*(lakhs?|lacs?|k|thousand)?/);
+    if (m) { const n = parseFloat(m[1]) * (/^la/.test(m[2] || "") ? 100000 : /^(k|th)/.test(m[2] || "") ? 1000 : 1); if (n >= 1000) found.push({ id: "rate", value: { format: "any", max: n } }); }
+  }
+  const sz = t.match(/(\d+)\s*k\s*(?:-|to|–)\s*(\d+)\s*k/);
+  if (sz) found.push({ id: "followers", value: [+sz[1] * 1000, +sz[2] * 1000] });
   // Phrases we could not turn into a filter are listed, never guessed.
-  const unmatched = (t.match(/[a-z-]+-friendly(?: audience)?|car[a-z -]*audience/g) || []);
-  unmatched.forEach((u) => rest.add(u.trim()));
-  return { chips: found.map((f) => ({ ...f, mode: "preferred", pending: true })), unmatched: [...rest] };
-}
-
-// Advanced builder: nested groups with AND or OR. A creator with no data for a condition does not satisfy it.
-export const emptyAdv = () => ({ op: "AND", items: [] });
-const advLive = (i) => (i.items ? advCount(i) > 0 : !isEmptyValue(FILTER_BY_ID[i.id], i.value));
-export const advCount = (n) => n.items.reduce((s, i) => s + (i.items ? advCount(i) : advLive(i) ? 1 : 0), 0);
-export function evalAdv(node, c, x) {
-  const one = (i) => (i.items ? evalAdv(i, c, x) : evalFilter(c, i, x).state === "met");
-  const live = node.items.filter(advLive);
-  if (!live.length) return true;
-  return node.op === "AND" ? live.every(one) : live.some(one);
+  const unmatched = (t.match(/[a-z-]+-friendly(?: audience)?|car[a-z -]*audience/g) || []).map((u) => u.trim());
+  return { chips: found.map((f) => ({ ...f, mode: "preferred", pending: true })), unmatched: [...new Set(unmatched)] };
 }

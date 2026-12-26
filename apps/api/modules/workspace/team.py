@@ -6,6 +6,7 @@ from pydantic import AwareDatetime
 
 from modules.rbac import keys as k
 
+from . import collisions
 from .access import Context, missing, org_grant, require_org
 from .common import membership
 from .schemas import Input, Name, Note
@@ -160,6 +161,7 @@ def relationships(org_id: UUID, ctx: Context):
     """Who owns each creator relationship right now: the data behind outreach chips and the roster."""
     conn, uid = ctx
     require_org(conn, uid, org_id, k.ORG_OUTREACH_STATUS_VIEW, collection=True, conditions=("view_only",))
+    member = membership(conn, uid, org_id)["id"]
     claims = [claim_details(conn, claim) for claim in conn.execute(CLAIM + """
         WHERE oc.org_id=%s AND oc.released_at IS NULL AND NOT (oc.state='claimed' AND oc.claim_expires_at<=now())
         """, (org_id,)).fetchall()]
@@ -180,7 +182,8 @@ def relationships(org_id: UUID, ctx: Context):
         LEFT JOIN org_branches lb ON lb.id=r.last_owner_branch_id
         WHERE r.org_id=%s AND r.first_engaged_at IS NOT NULL
         """, (org_id,)).fetchall()
-    return {"claims": claims, "cooldowns": cooldowns, "past": past}
+    return {"claims": claims, "cooldowns": cooldowns, "past": past,
+            "manager_contacts": collisions.chips(conn, org_id, member)}
 
 
 @router.get("/audit")
@@ -203,7 +206,8 @@ def audit_log(org_id: UUID, ctx: Context):
 @router.get("/calendar")
 def calendar(org_id: UUID, ctx: Context):
     conn, uid = ctx
-    membership(conn, uid, org_id)
+    member = membership(conn, uid, org_id)
+    require_org(conn, uid, org_id, k.ORG_CALENDAR_ENTRIES_VIEW, collection=True, owners=(member["id"],))
     return {"entries": conn.execute("""
         SELECT id,kind::text AS kind,title,description,starts_at,ends_at,all_day,created_by_user_id
         FROM calendar_entries WHERE org_id=%s AND party='brand' AND kind='manual' AND created_by_user_id=%s
@@ -215,6 +219,7 @@ def calendar(org_id: UUID, ctx: Context):
 def add_task(org_id: UUID, data: Task, ctx: Context):
     conn, uid = ctx
     member = membership(conn, uid, org_id)
+    require_org(conn, uid, org_id, k.ORG_CALENDAR_ENTRIES_CREATE, branch=member["home_branch_id"], owners=(member["id"],))
     return conn.execute("""
         INSERT INTO calendar_entries(party,org_id,branch_id,kind,title,description,starts_at,all_day,created_by_user_id)
         VALUES ('brand',%s,%s,'manual',%s,%s,%s,%s,%s)
@@ -226,7 +231,8 @@ def add_task(org_id: UUID, data: Task, ctx: Context):
 @router.delete("/calendar/{entry_id}")
 def delete_task(org_id: UUID, entry_id: UUID, ctx: Context):
     conn, uid = ctx
-    membership(conn, uid, org_id)
+    member = membership(conn, uid, org_id)
+    require_org(conn, uid, org_id, k.ORG_CALENDAR_ENTRIES_EDIT, collection=True, owners=(member["id"],))
     if not conn.execute("""
         DELETE FROM calendar_entries WHERE id=%s AND org_id=%s AND kind='manual' AND created_by_user_id=%s
         """, (entry_id, org_id, uid)).rowcount:

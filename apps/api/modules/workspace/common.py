@@ -59,7 +59,8 @@ def engage_relationship(conn, org_id, creator_id, member_id, branch_id, *, brief
     conn.execute("""
         INSERT INTO brand_creator_relationships(org_id,creator_id,first_engaged_at,last_engaged_at)
         VALUES (%s,%s,now(),now())
-        ON CONFLICT (org_id,creator_id) DO UPDATE SET last_engaged_at=now(),updated_at=now()
+        ON CONFLICT (org_id,creator_id) DO UPDATE SET last_engaged_at=now(),updated_at=now(),
+            ended_at=NULL,end_reason=NULL,ended_by_member_id=NULL
         """, (org_id, creator_id))
     return claim
 

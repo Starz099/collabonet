@@ -6,14 +6,16 @@ from pydantic import model_validator
 from modules.rbac import keys as k
 
 from .access import Context, conflict, creator_grant, missing, org_grant, require_creator, require_org
+from .agency import agency_source
+from .contract_access import CONFIDENTIAL, can_view_confidential_contract
 from .outreach import lock_pair
 from .schemas import Input, Name
 
 router = APIRouter(prefix="/api/v1", tags=["deals"])
-DEAL = """SELECT d.id,d.deal_number,d.org_id,d.branch_id,d.creator_id,d.thread_id,d.title,d.source,
+DEAL = f"""SELECT d.id,d.deal_number,d.org_id,d.branch_id,d.creator_id,d.thread_id,d.title,d.source,
     d.source_invitation_id,d.status,d.funding_status,d.owner_member_id,d.backup_owner_member_id,
-    d.currency,d.current_version_id,d.signed_version_id,d.created_at,d.updated_at,
-    o.base_currency
+    d.currency,d.current_version_id,d.signed_version_id,d.source_mandate_id,d.created_at,d.updated_at,
+    o.base_currency,{CONFIDENTIAL} AS contract_confidential
     FROM deals d JOIN organizations o ON o.id=d.org_id AND o.status='active'
     JOIN creators c ON c.id=d.creator_id AND c.status='active'
     JOIN users u ON u.id=c.owner_user_id AND u.status='active' AND u.deleted_at IS NULL"""
@@ -89,16 +91,29 @@ def load_deal(conn, deal_id, *, lock=False):
     return row
 
 
-def deal_summary(deal):
-    return {k: v for k, v in deal.items() if k != "base_currency"}
+def restriction(conn, uid, deal, party):
+    """contract_restricted: a brand-side caller who may not open this deal's confidential contract details."""
+    return {"contract_restricted": party == "brand" and deal["contract_confidential"]
+            and not can_view_confidential_contract(conn, uid, deal)}
+
+
+BRAND_ONLY_FIELDS = ("owner_member_id", "backup_owner_member_id", "approval_request_id")
+
+
+def deal_summary(deal, party="brand"):
+    """The deal row. A creator-side caller does not get the brand's internal member and approval ids."""
+    hidden = ("base_currency", *BRAND_ONLY_FIELDS) if party == "creator" else ("base_currency",)
+    return {k: v for k, v in deal.items() if k not in hidden}
 
 
 @router.get("/deals/{deal_id}")
 def get_deal(deal_id: UUID, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id)
-    deal_access(conn, uid, deal)
-    return deal_summary(deal)
+    party, _ = deal_access(conn, uid, deal)
+    source = agency_source(conn, deal)
+    return {**deal_summary(deal, party), **restriction(conn, uid, deal, party), "agency_source": source,
+            "agency_conflict": source["conflict_banner"] if source and party == "creator" and source["conflict"] else None}
 
 
 @router.get("/organizations/{org_id}/deals")
@@ -121,7 +136,7 @@ def organization_deals(org_id: UUID, ctx: Context, limit: int = Query(30, ge=1, 
             if offset:
                 offset -= 1
                 continue
-            visible.append(deal_summary(row))
+            visible.append({**deal_summary(row), **restriction(conn, uid, row, "brand")})
             if len(visible) == limit:
                 break
     return {"deals": visible}
@@ -135,7 +150,7 @@ def creator_deals(creator_id: UUID, ctx: Context, limit: int = Query(30, ge=1, l
     rows = conn.execute(DEAL + """
         WHERE d.creator_id=%s ORDER BY d.created_at DESC,d.id LIMIT %s OFFSET %s
         """, (creator_id, limit, offset)).fetchall()
-    return {"deals": [deal_summary(row) for row in rows
+    return {"deals": [deal_summary(row, "creator") for row in rows
                       if creator_grant(conn, uid, creator_id, k.CREATOR_DEALS_LIST_VIEW, deal_id=row["id"])]}
 
 
@@ -185,3 +200,4 @@ def create_deal(org_id: UUID, data: DealInput, ctx: Context):
         VALUES (%s,%s,'brand','owner',%s,%s),(%s,%s,'creator','creator',NULL,%s)
         """, (deal_id, owner["user_id"], owner["id"], uid, deal_id, invitation["owner_user_id"], uid))
     return deal_summary(load_deal(conn, deal_id))
+

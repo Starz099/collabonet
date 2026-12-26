@@ -12,6 +12,7 @@ from modules.rbac import keys as k
 
 from .access import Context, conflict, creator_grant, missing, org_grant
 from .common import audit, consume_step_up
+from .contract_access import can_view_confidential_contract
 from .deals import deal_access, load_deal, org_deal_grant
 from .schemas import Input, Note
 
@@ -64,7 +65,12 @@ def latest_assessment(conn, dispute_id):
         """, (dispute_id,)).fetchone()
 
 
-def render(conn, dispute_id, details):
+def amounts_hidden(conn, uid, deal, party):
+    """True for a brand-side caller who may not see the amounts of a confidential contract."""
+    return party == "brand" and not can_view_confidential_contract(conn, uid, deal)
+
+
+def render(conn, dispute_id, details, hide_amounts=False):
     """The dispute read object. Managers without the dispute-details toggle get no statements or scores."""
     row = conn.execute(DISPUTE + " WHERE x.id=%s", (dispute_id,)).fetchone()
     evidence = conn.execute("""
@@ -93,7 +99,7 @@ def render(conn, dispute_id, details):
         FROM dispute_resolutions WHERE dispute_id=%s
         """, (dispute_id,)).fetchone()
     pending = row["status"] == "pending_confirmation" and request is not None and request["status"] == "pending"
-    return {
+    out = {
         "id": row["id"], "status": row["status"], "reason": row["reason"], "raised_by_party": row["raised_by_party"],
         "deliverable_id": row["deliverable_id"], "amount_in_dispute": row["amount_in_dispute"],
         "summary": opening if details else None, "requested_by_name": row["requested_by_name"],
@@ -103,6 +109,12 @@ def render(conn, dispute_id, details):
         "evidence": evidence if details else [], "assessment": assessment if details else None,
         "responses": responses, "resolution": resolution,
     }
+    if hide_amounts:  # confidential contract: amounts are omitted, not blanked
+        out.pop("amount_in_dispute")
+        if resolution:
+            out["resolution"] = {key: value for key, value in resolution.items()
+                                  if key not in ("creator_amount", "brand_refund_amount")}
+    return out
 
 
 def sees_details(conn, uid, deal, manager_id):
@@ -118,7 +130,8 @@ def deal_dispute(conn, uid, deal, party, grant):
         """, (deal["id"],)).fetchone()
     if row is None:
         return None
-    return render(conn, row["id"], party == "brand" or sees_details(conn, uid, deal, grant.get("manager_id")))
+    return render(conn, row["id"], party == "brand" or sees_details(conn, uid, deal, grant.get("manager_id")),
+                  amounts_hidden(conn, uid, deal, party))
 
 
 def deal_reviews(conn, deal, party):
@@ -404,17 +417,17 @@ def raise_dispute(deal_id: UUID, data: DisputeInput, ctx: Context):
         conn.execute("""
             INSERT INTO approval_requests(org_id,branch_id,approval_type,subject_type,subject_id,requested_by_member_id,
                 amount,currency,reason,required_permission)
-            VALUES (%s,%s,'other','dispute',%s,%s,%s,%s,%s,%s)
+            VALUES (%s,%s,'other','dispute',%s,%s,%s,%s,%s,%s) RETURNING id
             """, (deal["org_id"], deal["branch_id"], dispute_id, actor["member_id"], at_stake(conn, deal_id),
                   deal["currency"], data.statement, k.ORG_DISPUTES_DISPUTE_RAISE))
     audit(conn, uid, "dispute.raised" if actor["direct"] else "dispute.requested", "dispute", dispute_id,
           deal_id=deal_id, **scope(deal, actor["party"]), metadata={"reason": reason})
-    return render(conn, dispute_id, True)
+    return render(conn, dispute_id, True, amounts_hidden(conn, uid, deal, actor["party"]))
 
 
-def participant(conn, uid, deal):
+def participant(conn, uid, deal, key=k.ORG_DISPUTES_EVIDENCE_UPLOAD):
     """Brand members who work the deal (not view-only), the creator, or a manager who prepares evidence."""
-    if org_deal_grant(conn, uid, deal, k.ORG_DISPUTES_EVIDENCE_UPLOAD, conditions=("own_deals",)):
+    if org_deal_grant(conn, uid, deal, key, conditions=("own_deals",)):
         return "brand", None
     creator = creator_grant(conn, uid, deal["creator_id"], k.CREATOR_DISPUTES_EVIDENCE_PREPARE, deal_id=deal["id"])
     if creator is None:
@@ -426,7 +439,7 @@ def participant(conn, uid, deal):
 def add_evidence(deal_id: UUID, dispute_id: UUID, data: Evidence, ctx: Context):
     conn, uid = ctx
     deal = load_deal(conn, deal_id, lock=True)
-    party, manager_id = participant(conn, uid, deal)
+    party, manager_id = participant(conn, uid, deal, k.ORG_DISPUTES_STATEMENT_WRITE)
     dispute = load_dispute(conn, deal_id, dispute_id)
     if not dispute["window_open"]:
         raise conflict(WINDOW_CLOSED)
@@ -435,7 +448,8 @@ def add_evidence(deal_id: UUID, dispute_id: UUID, data: Evidence, ctx: Context):
         VALUES (%s,%s,'statement',%s,%s,%s)
         """, (dispute_id, party, uid, manager_id, data.statement))
     audit(conn, uid, "dispute.evidence_added", "dispute", dispute_id, deal_id=deal_id, **scope(deal, party, manager_id))
-    return render(conn, dispute_id, party == "brand" or sees_details(conn, uid, deal, manager_id))
+    return render(conn, dispute_id, party == "brand" or sees_details(conn, uid, deal, manager_id),
+                  amounts_hidden(conn, uid, deal, party))
 
 
 @router.post("/deals/{deal_id}/disputes/{dispute_id}/close-evidence")
@@ -452,7 +466,8 @@ def close_evidence(deal_id: UUID, dispute_id: UUID, ctx: Context):
                  ("awaiting_responses" if assessment["auto_eligible"] else "panel_review", dispute_id))
     audit(conn, uid, "dispute.ai_assessed", "dispute", dispute_id, deal_id=deal_id, **scope(deal, party, manager_id),
           metadata={"outcome": assessment["recommended_outcome"], "auto_eligible": assessment["auto_eligible"]})
-    return render(conn, dispute_id, party == "brand" or sees_details(conn, uid, deal, manager_id))
+    return render(conn, dispute_id, party == "brand" or sees_details(conn, uid, deal, manager_id),
+                  amounts_hidden(conn, uid, deal, party))
 
 
 def answerer(conn, uid, deal, dispute):
@@ -534,7 +549,8 @@ def panel_decision(dispute_id: UUID, ctx: Context):
     manager_id = grant.get("manager_id") if party == "creator" else None
     resolve(conn, uid, deal, dispute, assessment["recommended_outcome"], assessment["recommended_creator_share"],
             "panel", assessment["id"], scope(deal, party, manager_id))
-    return render(conn, dispute_id, party == "brand" or sees_details(conn, uid, deal, manager_id))
+    return render(conn, dispute_id, party == "brand" or sees_details(conn, uid, deal, manager_id),
+                  amounts_hidden(conn, uid, deal, party))
 
 
 # ---------------------------------------------------------------- reviews

@@ -47,6 +47,25 @@ with reviews, a custom role, a pending team invite and an offboarded member's cr
 The write flows in `apps/web/tests/demo_flows_browser.py` change this data; to start again, recreate the database and
 run the migrate and seed commands again.
 
+## Local stack: MinIO and the file scanner
+
+Uploads start as `pending` and download only once a scanner marks them `clean`. Locally, `infra/local/docker-compose.yml` runs MinIO (stands in for R2) and a scanner container (ClamAV plus the same `scan_worker` used in production) that scans every 5 seconds against the `collabonet-db` container on port 5433.
+
+```bash
+docker compose -f infra/local/docker-compose.yml up -d --build   # first start downloads signatures, allow a minute
+```
+
+Add to `.env.local` (the bucket `collabonet-local` is created automatically; console at http://localhost:9001, login `minioadmin`/`minioadmin`):
+
+```bash
+R2_ENDPOINT_URL=http://localhost:9000
+R2_ACCESS_KEY_ID=minioadmin
+R2_SECRET_ACCESS_KEY=minioadmin
+R2_BUCKET=collabonet-local
+R2_ALLOW_INSECURE_ENDPOINT=1   # lets the API use http:// for MinIO; never set in production
+```
+
+The local database must be migrated (`python -m db.migrate up`). To use another database, set `SCANNER_DATABASE_URL` (host `host.docker.internal`) before `up`. Stop with `docker compose -f infra/local/docker-compose.yml down`. The MinIO image is `bitnamilegacy/minio` because MinIO no longer publishes pullable images; it is for local use only.
 ## API endpoints
 
 | Endpoint | Checks |

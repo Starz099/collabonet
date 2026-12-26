@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CalendarPlus, ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Pencil, Trash2 } from "lucide-react";
+import { api } from "../../features/messaging/api.js";
 import { useApp } from "../../store.jsx";
 import { TODAY } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
@@ -15,7 +16,7 @@ const fmt = (d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: 
 // One unified calendar. Deliverable due dates switch on only when a deal is Active.
 // Personal tasks are scheduled from the "Schedule a task" button and are private to the person who added them.
 export default function Calendar() {
-  const { state, session, act } = useApp();
+  const { state, session, act, reload } = useApp();
   const isBrand = session.persona === "brand";
   const base = isBrand ? "/brand" : "/creator";
   const [cursor, setCursor] = useState(() => new Date(TODAY + "T00:00:00"));
@@ -24,7 +25,22 @@ export default function Calendar() {
   const [form, setForm] = useState(blank);
   const upd = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const canAdd = isBrand ? canAny(session, ["org.calendar.entries.create"]) : canAny(session, ["creator.calendar.entries.create"]);
+  const canEdit = isBrand ? canAny(session, ["org.calendar.entries.edit"]) : canAny(session, ["creator.calendar.entries.edit"]);
+  const [editing, setEditing] = useState(null);
+  const [editError, setEditError] = useState(null);
   const save = () => { if (act("TASK_ADD", { task: form })) { setOpen(false); setForm(blank); } };
+  // Editing changes the entry on the server (org.calendar.entries.edit); a reload then shows the stored result.
+  const saveEdit = async () => {
+    setEditError(null);
+    try {
+      await api(`/organizations/${session.orgId}/calendar/${editing}`, "PATCH", {
+        title: form.title, description: form.note.trim() || null, all_day: !form.time,
+        starts_at: new Date(`${form.date}T${form.time || "00:00"}:00`).toISOString() });
+      setEditing(null); setOpen(false); setForm(blank); await reload();
+    } catch (e) { setEditError(e.message || "The entry could not be saved."); }
+  };
+  const startEdit = (x) => { setForm({ title: x.title, date: x.date, time: x.time || "", note: x.note || "" }); setEditing(x.id); setEditError(null); setOpen(true); };
+  const closeDialog = () => { setOpen(false); setEditing(null); };
 
   const items = useMemo(() => {
     const out = [];
@@ -39,7 +55,7 @@ export default function Calendar() {
     state.deals.filter((d) => canSeeDeal(session, d) && d.status === "active" && (!isBrand || brandScope(state, session).deals.includes(d))).forEach((d) =>
       d.deliverables.filter((x) => !["approved", "rejected"].includes(x.status)).forEach((x) => out.push({ date: x.due, label: `${x.title}, ${d.title}`, kind: "deliverable", to: `${base}/deals/${d.id}` })));
     const me = isBrand ? session.person.id : session.creatorId;
-    (state.tasks || []).filter((t) => t.persona === session.persona && t.ownerId === me).forEach((t) => out.push({ date: t.date, label: t.time ? `${t.time} ${t.title}` : t.title, kind: "task", id: t.id, note: t.note }));
+    (state.tasks || []).filter((t) => t.persona === session.persona && t.ownerId === me).forEach((t) => out.push({ date: t.date, label: t.time ? `${t.time} ${t.title}` : t.title, kind: "task", id: t.id, note: t.note, title: t.title, time: t.time }));
     return out;
   }, [state, session, isBrand, base]);
 
@@ -86,7 +102,8 @@ export default function Calendar() {
                   <span className="w-12 text-xs text-muted">{fmt(x.date)}</span>
                   <span className="min-w-0 flex-1"><span className="block truncate">{x.label}</span>{x.note && <span className="block truncate text-xs text-muted">{x.note}</span>}</span>
                   <Chip tone={KIND.task[1]}>{KIND.task[0]}</Chip>
-                  <button aria-label="Remove task" onClick={() => act("TASK_DELETE", { taskId: x.id })} className="rounded-md p-1 text-muted hover:bg-soft hover:text-bad"><Trash2 size={14} /></button>
+                  {canEdit && isBrand && <button aria-label="Edit task" onClick={() => startEdit(x)} className="rounded-md p-1 text-muted hover:bg-soft hover:text-ink"><Pencil size={14} /></button>}
+                  {canEdit && <button aria-label="Remove task" onClick={() => act("TASK_DELETE", { taskId: x.id })} className="rounded-md p-1 text-muted hover:bg-soft hover:text-bad"><Trash2 size={14} /></button>}
                 </li>
               ) : (
                 <li key={i}><Link to={x.to} className="flex items-center gap-3 px-5 py-3 text-sm hover:bg-soft"><span className="w-12 text-xs text-muted">{fmt(x.date)}</span><span className="min-w-0 flex-1 truncate">{x.label}</span><Chip tone={KIND[x.kind][1]}>{KIND[x.kind][0]}</Chip></Link></li>
@@ -95,7 +112,7 @@ export default function Calendar() {
           )}
         </Card>
       </div>
-      <Modal open={open} onClose={() => setOpen(false)} title="Schedule a task" footer={<><Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button><Button onClick={save}>Add to calendar</Button></>}>
+      <Modal open={open} onClose={closeDialog} title={editing ? "Edit task" : "Schedule a task"} footer={<><Button variant="secondary" onClick={closeDialog}>Cancel</Button><Button disabled={!form.title.trim()} onClick={editing ? saveEdit : save}>{editing ? "Save changes" : "Add to calendar"}</Button></>}>
         <div className="space-y-3">
           <Field label="Task"><Input value={form.title} onChange={upd("title")} placeholder="e.g. Review shoot moodboard" autoFocus /></Field>
           <div className="grid grid-cols-2 gap-3">
@@ -103,6 +120,7 @@ export default function Calendar() {
             <Field label="Time (optional)"><Input type="time" value={form.time} onChange={upd("time")} /></Field>
           </div>
           <Field label="Note (optional)"><Textarea value={form.note} onChange={upd("note")} placeholder="Anything to remember" /></Field>
+          {editError && <p role="alert" className="text-sm text-bad">{editError}</p>}
         </div>
       </Modal>
     </>

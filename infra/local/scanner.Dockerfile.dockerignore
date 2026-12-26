@@ -1,0 +1,7 @@
+**
+!apps/api/**
+!infra/local/scanner-entrypoint.sh
+apps/api/.venv
+apps/api/**/__pycache__
+apps/api/.pytest_cache
+apps/api/.env*

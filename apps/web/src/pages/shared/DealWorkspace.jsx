@@ -11,6 +11,8 @@ import { DealChip, Pipeline, StatusChip } from "../../components/bits.jsx";
 import { TermsForm } from "../../components/TermsForm.jsx";
 import { demoMode } from "../../auth.js";
 import { cn } from "../../lib/cn.js";
+import DealRoom from "../../features/deal-room/DealRoom.jsx";
+import { roomApi, useLoad } from "../../features/deal-room/api.js";
 
 const DELIV_TONE = { not_started: "muted", in_progress: "info", submitted: "warn", under_review: "warn", changes_requested: "bad", approved: "ok", rejected: "bad", disputed: "bad" };
 const FUND_TONE = { unfunded: "muted", held: "info", partially_released: "info", released: "ok", frozen: "bad", refunded: "muted", split: "accent" };
@@ -34,6 +36,16 @@ function diffVersions(prev, cur) {
   return out;
 }
 
+// A confidential contract: only the deal owner, backup owner, people on the deal, authorized signatories and
+// company-wide contract viewers see its terms and amounts. The API leaves those fields out for everyone else.
+const Restricted = ({ what }) => (
+  <Card className="px-6 py-10 text-center" role="status">
+    <Chip tone="warn">Restricted</Chip>
+    <p className="mt-3 font-medium">{what} are restricted</p>
+    <p className="mx-auto mt-1 max-w-md text-sm text-muted">This contract is marked confidential. Ask the deal owner to add you to the deal if you need to see it.</p>
+  </Card>
+);
+
 const LockedTab = ({ name, creatorOnly, onRequest }) => (
   <Card className="p-8 text-center"><Lock className="mx-auto mb-3 text-faint" size={20} /><p className="font-medium">{name} is locked</p><p className="mx-auto mt-1 max-w-md text-sm text-muted">{creatorOnly ? "This is creator-only. A manager can prepare or draft but never decides." : "Your manager scope does not include this."}</p>{!creatorOnly && <Button className="mt-4" variant="secondary" onClick={onRequest}>Request access</Button>}</Card>
 );
@@ -52,6 +64,9 @@ export default function DealWorkspace() {
   const [confirmDispute, setConfirmDispute] = useState(false);
   const [evidence, setEvidence] = useState("");
   const isBrand = session.persona === "brand";
+  // Only the deal owner or an approver may review. The API reports that in the room capabilities.
+  const caps = useLoad(() => (isBrand && id ? roomApi.capabilities(id).catch(() => null) : Promise.resolve(null)), [id, isBrand]);
+  const apiMayReview = caps.data?.can?.review_approve === true;
   const base = isBrand ? "/brand" : "/creator";
   if (!deal || !canSeeDeal(session, deal)) return <Empty title="Deal not found" text="It may belong to another branch or owner. Cross-branch data is limited to a status chip." action={<Link to={`${base}/deals`} className="draw text-sm">Back to deals</Link>} />;
 
@@ -64,7 +79,7 @@ export default function DealWorkspace() {
   const A = (type, extra = {}) => authorize(state, session, { type, dealId: deal.id, ...extra });
   const okTo = (type, extra) => A(type, extra).ok;
   const side = isBrand ? "brand" : "creator";
-  const seeTerms = isBrand ? true : creatorCan(state, session, "contract") === "y";
+  const seeTerms = isBrand ? !deal.restricted : creatorCan(state, session, "contract") === "y";
   const seePay = isBrand ? true : creatorCan(state, session, "payStatus") === "y";
   const seeAmounts = isBrand ? true : creatorCan(state, session, "payAmounts") === "y";
   const money = (n) => (seeAmounts && seeTerms ? inr(n) : "Hidden");
@@ -87,6 +102,7 @@ export default function DealWorkspace() {
     ...(dispute ? [{ key: "dispute", label: "Dispute" }] : []),
     { key: "reviews", label: "Feedback & reviews", disabled: !done },
     { key: "people", label: "People & access" },
+    { key: "room", label: "Deal room" },
   ];
 
   const run = (label, detail, fn) => setBio({ label, detail, fn });
@@ -117,7 +133,7 @@ export default function DealWorkspace() {
         <Row label="Brand">{deal.orgName}, {deal.branch}</Row>
         <Row label="Brand contact">{deal.ownerName}</Row>
         <Row label="Creator">{cr.name}</Row>
-        <Row label="Value">{money(dealTotal(deal))}</Row>
+        <Row label="Value">{deal.restricted ? <Chip tone="muted">Restricted</Chip> : money(dealTotal(deal))}</Row>
         <Row label="Funding"><Chip tone={FUND_TONE[fs]}>{fs.replace("_", " ")}</Chip></Row>
         <Row label="Next due">{fmtDate(deal.deliverables.filter((d) => !["approved", "rejected"].includes(d.status)).map((d) => d.due).sort()[0] || v.deliverables[0]?.due)}</Row>
       </Card>
@@ -143,7 +159,7 @@ export default function DealWorkspace() {
     </div>
   );
   const c = deal.contract;
-  const contract = !seeTerms ? <LockedTab name="Contract" onRequest={() => request("Contract terms")} /> : (
+  const contract = deal.restricted ? <Restricted what="The contract terms" /> : !seeTerms ? <LockedTab name="Contract" onRequest={() => request("Contract terms")} /> : (
     <div className="space-y-6">
       <Card>
         <CardHead title={`Version ${v.v}`} sub={`By ${v.by === "brand" ? "the brand" : "the creator"} · ${fmtDate(v.at)}${c.locked ? " · signed snapshot locked" : ""}`} action={<Chip tone={c.locked ? "ok" : "info"}>{c.locked ? "Locked" : STATUS_LABEL[deal.status]}</Chip>} />
@@ -196,7 +212,7 @@ export default function DealWorkspace() {
       {deal.deliverables.map((d) => (
         <Card key={d.id} className="p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><p className="font-medium">{d.title}</p><p className="text-xs text-muted">Due {fmtDate(d.due)}{d.due < TODAY && !["approved", "rejected"].includes(d.status) ? " · overdue" : ""} · revision round {d.revisionsUsed} of {v.rounds}</p><p className="mt-1 text-xs text-faint">Acceptance: {d.criteria}</p></div>
+            <div><p className="font-medium">{d.title}</p><p className="text-xs text-muted">Due {fmtDate(d.due)}{d.due && d.due < TODAY && !["approved", "rejected"].includes(d.status) ? " · overdue" : ""} · revision round {d.revisionsUsed} of {v.rounds}</p><p className="mt-1 text-xs text-faint">Acceptance: {d.criteria}</p></div>
             <Chip tone={DELIV_TONE[d.status]}>{d.status.replace("_", " ")}</Chip>
           </div>
           {d.submissions.map((s) => <p key={s.id} className="mt-3 rounded-lg bg-soft px-3 py-2 text-sm"><b>{s.by}</b> submitted <a className="draw text-accent" href={s.link} target="_blank" rel="noreferrer">{s.link}</a> {s.note && <span className="text-muted">· {s.note}</span>}</p>)}
@@ -205,8 +221,8 @@ export default function DealWorkspace() {
             <div className="mt-4 flex flex-wrap gap-2">
               {!isBrand && d.status === "not_started" && <Button size="sm" variant="secondary" disabled={!okTo("SUBMIT_DELIVERABLE")} onClick={() => act("DELIVERABLE_START", { dealId: deal.id, deliverableId: d.id })}>Start</Button>}
               {!isBrand && ["not_started", "in_progress", "changes_requested"].includes(d.status) && <Button size="sm" disabled={!okTo("SUBMIT_DELIVERABLE")} title={okTo("SUBMIT_DELIVERABLE") ? "" : A("SUBMIT_DELIVERABLE").reason} onClick={() => setModal({ kind: "submit", d })}>{d.status === "changes_requested" ? "Resubmit" : "Submit file or link"}</Button>}
-              {isBrand && d.status === "submitted" && okTo("REVIEW_DELIVERABLE") && <Button size="sm" variant="secondary" onClick={() => act("REVIEW_DELIVERABLE", { dealId: deal.id, deliverableId: d.id, decision: "open" })}>Open review</Button>}
-              {isBrand && ["submitted", "under_review"].includes(d.status) && okTo("REVIEW_DELIVERABLE") && <><Button size="sm" onClick={() => act("REVIEW_DELIVERABLE", { dealId: deal.id, deliverableId: d.id, decision: "approve" })}>Approve</Button><Button size="sm" variant="secondary" onClick={() => setModal({ kind: "changes", d })}>Request changes</Button></>}
+              {isBrand && d.status === "submitted" && okTo("REVIEW_DELIVERABLE") && apiMayReview && <Button size="sm" variant="secondary" onClick={() => act("REVIEW_DELIVERABLE", { dealId: deal.id, deliverableId: d.id, decision: "open" })}>Open review</Button>}
+              {isBrand && ["submitted", "under_review"].includes(d.status) && okTo("REVIEW_DELIVERABLE") && apiMayReview && <><Button size="sm" onClick={() => act("REVIEW_DELIVERABLE", { dealId: deal.id, deliverableId: d.id, decision: "approve" })}>Approve</Button><Button size="sm" variant="secondary" onClick={() => setModal({ kind: "changes", d })}>Request changes</Button></>}
               {isBrand && d.status === "approved" && <span className="text-xs text-muted">Approved by {d.approvedBy}. Release is a separate step in Payments.</span>}
             </div>
           )}
@@ -216,10 +232,10 @@ export default function DealWorkspace() {
     </div>
   );
 
-  const payments = (!seePay && !isBrand) ? <LockedTab name="Payments" onRequest={() => request("Payments")} /> : (
+  const payments = deal.restricted ? <Restricted what="Payment amounts" /> : (!seePay && !isBrand) ? <LockedTab name="Payments" onRequest={() => request("Payments")} /> : (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-4">
-        {[["Total", money(dealTotal(deal))], ["Held", money(heldAmount(deal))], ["Released", money(releasedAmount(deal))], ["Status", <Chip key="s" tone={FUND_TONE[fs]}>{fs.replace("_", " ")}</Chip>]].map(([l, x]) => <Card key={l} className="p-4"><p className="text-xs text-muted">{l}</p><p className="mt-1 text-lg font-semibold">{x}</p></Card>)}
+        {[["Total", money(dealTotal(deal))], ["Held", money(heldAmount(deal))], ["Released", money(releasedAmount(deal))], ...(deal.money?.refunded ? [["Refunded", money(deal.money.refunded)]] : []), ["Status", <Chip key="s" tone={FUND_TONE[fs]}>{fs.replace("_", " ")}</Chip>]].map(([l, x]) => <Card key={l} className="p-4"><p className="text-xs text-muted">{l}</p><p className="mt-1 text-lg font-semibold">{x}</p></Card>)}
       </div>
       <Card>
         <CardHead title="Milestones" sub="Each approval releases its linked milestone. Funds go only to the payee named in the signed contract." />
@@ -351,12 +367,13 @@ export default function DealWorkspace() {
     </div>
   );
 
-  const body = { overview, chat, contract, deliverables, payments, activity, dispute: disputeTab, reviews, people }[tab];
+  const room = <DealRoom dealId={deal.id} />;
+  const body = { overview, chat, contract, deliverables, payments, activity, dispute: disputeTab && <>{isBrand && <Link to={`${base}/deals/${deal.id}/dispute`} className="mb-3 inline-block text-sm font-medium text-accent">Evidence files and dispute pack</Link>}{disputeTab}</>, reviews, people, room }[tab];
   return (
     <>
       <PageHeader
         back={<Link to={`${base}/deals`} className="mb-2 inline-flex items-center gap-1 text-xs text-muted hover:text-ink"><ArrowLeft size={12} />Deals</Link>}
-        title={deal.title} sub={`${deal.number || deal.id} · ${isBrand ? cr.name : deal.orgName} · ${deal.branch}`} actions={<DealChip status={deal.status} />} />
+        title={deal.title} sub={`${deal.number || deal.id} · ${isBrand ? cr.name : deal.orgName} · ${deal.branch}`} actions={<>{deal.confidential && <Chip tone="warn" className="mr-2">Confidential</Chip>}<DealChip status={deal.status} /></>} />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       {body}
 
