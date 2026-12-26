@@ -47,6 +47,7 @@ export function AppProvider({ children }) {
   const ref = useRef({ data, extra });
   ref.current = { data, extra };
   const loading = useRef(0);
+  const errRef = useRef("");
 
   const workspaces = useMemo(() => account?.workspaces || [], [account]);
   const workspace = useMemo(() => {
@@ -104,10 +105,10 @@ export function AppProvider({ children }) {
     const cur = { ...ref.current.data.state, ...ref.current.extra };
     const actor = buildActor(cur, session);
     const check = authorize(cur, session, { type, ...payload, actor });
-    if (!check.ok) { showToast(check.reason, "bad"); return false; }
+    if (!check.ok) { errRef.current = check.reason; showToast(check.reason, "bad"); return false; }
     // Ask me first is decided by the server: a binding manager action comes back queued (202).
     const handler = HANDLERS[type];
-    if (!handler) { showToast(unavailableText(type), "warn"); return false; }
+    if (!handler) { errRef.current = unavailableText(type); showToast(errRef.current, "warn"); return false; }
     const ctx = {
       state: cur, session, side: session.persona,
       org: session.orgId ? `/organizations/${session.orgId}` : "", creator: session.creatorId ? `/creators/${session.creatorId}` : "",

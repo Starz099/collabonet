@@ -196,6 +196,10 @@ def join_waitlist(creator_id: UUID, event_id: UUID, ctx: Context):
     verified = conn.execute("SELECT verification_status='verified' AS ok FROM creators WHERE id=%s", (creator_id,)).fetchone()["ok"]
     if event["verified_creators_only"] and not verified:
         raise conflict("This event is for verified creators. Finish verification first.")
+    if event["min_followers"] is not None and conn.execute(
+            "SELECT COALESCE(max(follower_count),0) AS n FROM creator_platforms WHERE creator_id=%s",
+            (creator_id,)).fetchone()["n"] < event["min_followers"]:
+        raise conflict(f"This event needs at least {event['min_followers']:,} followers on one platform")
     registration = conn.execute("""
         INSERT INTO event_registrations(org_id,event_id,creator_id,status,joined_by_user_id,joined_via_manager_id)
         VALUES (%s,%s,%s,'waitlisted',%s,%s) RETURNING id""",
@@ -223,10 +227,15 @@ def promote_waitlist(conn, uid, event_id):
     status = "pending_approval" if event["requires_approval"] else "confirmed"
     conn.execute("UPDATE event_registrations SET status=%s,updated_at=now() WHERE id=%s", (status, nxt["id"]))
     if status == "confirmed":
-        engage_relationship(conn, event["org_id"], nxt["creator_id"], event["owner_member_id"], event["branch_id"],
-                            event_id=event_id)
-        open_brand_thread(conn, event["org_id"], nxt["creator_id"], "event_registration", nxt["id"],
-                          event["owner_member_id"], event["branch_id"])
+        claim = engage_relationship(conn, event["org_id"], nxt["creator_id"], event["owner_member_id"],
+                                    event["branch_id"], event_id=event_id)
+        if not claim or claim.get("granted"):
+            open_brand_thread(conn, event["org_id"], nxt["creator_id"], "event_registration", nxt["id"],
+                              event["owner_member_id"], event["branch_id"])
+        else:
+            status = "pending_approval"
+            conn.execute("UPDATE event_registrations SET status='pending_approval',updated_at=now() WHERE id=%s",
+                         (nxt["id"],))
     notify(conn, [nxt["owner_user_id"]], "registration.promoted",
            "A spot opened up" if status == "confirmed" else "You moved off the waitlist",
            body=f"{event['title']}: " + ("your spot is confirmed." if status == "confirmed" else "the host will confirm your spot."),

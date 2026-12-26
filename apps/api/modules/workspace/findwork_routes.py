@@ -12,7 +12,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from modules.rbac import keys as k
 
@@ -155,14 +155,14 @@ FROM creator_saved_searches"""
 
 
 class SearchIn(Input):
-    name: Annotated[str, Field(min_length=1, max_length=80)]
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     filters: fw.Filters
     sort: Annotated[str, Field(max_length=40)] | None = None
     alerts_enabled: bool = False
 
 
 class SearchPatch(Input):
-    name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = None
     filters: fw.Filters | None = None
     sort: Annotated[str, Field(max_length=40)] | None = None
     alerts_enabled: bool | None = None
@@ -365,8 +365,8 @@ def pitch_templates(creator_id: UUID, ctx: Context):
 @router.post("/findwork/pitch-templates", status_code=201)
 def add_template(creator_id: UUID, data: TemplateIn, ctx: Context):
     conn, uid = ctx
+    # Saving a reusable pitch template is not a binding application, so don't queue it behind Ask me first.
     require_creator(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_SAVE)
-    require_creator(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_APPLY)
     cap = fw.limit_of(conn, "findwork_pitch_templates")
     if conn.execute("SELECT count(*) AS n FROM creator_pitch_templates WHERE creator_id=%s", (creator_id,)).fetchone()["n"] >= cap:
         raise conflict(f"You can keep up to {cap} pitch templates")

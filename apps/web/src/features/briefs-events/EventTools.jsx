@@ -39,7 +39,7 @@ function EventEditor({ data, base, onClose, onSaved }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError("");
-    const body = { description: f.description || undefined, venue_name: f.venue_name || undefined, city: f.city || undefined, capacity: Number(f.capacity), ...eventExtrasBody(extra, { locked }) };
+    const body = { description: f.description.trim() || null, venue_name: f.venue_name.trim() || null, city: f.city.trim() || null, capacity: Number(f.capacity), ...eventExtrasBody(extra, { locked }) };
     if (!locked) Object.assign(body, { title: f.title, starts_at: new Date(f.starts_at).toISOString(), ends_at: new Date(f.ends_at).toISOString(), requires_approval: data.mode === "walk_in" ? f.requires_approval : false });
     else if (f.title !== data.title) body.title = f.title;
     try { await api(`${base}/events/${data.id}`, "PATCH", body); await onSaved(); } catch (e) { setError(e.message); }

@@ -338,7 +338,7 @@ const ACTION_KEYS = {
   CLAIM: [ORG.claim], CLAIM_MANY: [ORG.claim], SEND_INVITES: [ORG.invite], INVITE_WITHDRAW: [ORG.inviteWithdraw],
   RELEASE_CLAIM: [ORG.releaseClaim], FORCE_REASSIGN: [ORG.reassign], REQUEST_HANDOFF: [ORG.handoff],
   BRIEF_SAVE: [ORG.briefDraft, ORG.briefEdit], EVENT_SAVE: [ORG.eventDraft, ORG.eventEdit],
-  BRIEF_PUBLISH: [ORG.briefPublish, ORG.briefRequest], EVENT_PUBLISH: [ORG.eventPublish],
+  BRIEF_PUBLISH: [ORG.briefPublish, ORG.briefRequest], EVENT_PUBLISH: [ORG.eventPublish, ORG.eventEdit],
   BRIEF_CLOSE: [ORG.briefClose], EVENT_CANCEL: [ORG.eventCancel],
   APPLICATION_DECIDE: [ORG.accept, ORG.reject], EVENT_DECIDE: [ORG.walkins],
   MESSAGE: [ORG.sendText], PIN_MESSAGE: [ORG.pin], NOTE: [ORG.notes],

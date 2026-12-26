@@ -92,9 +92,11 @@ export function EventDetail() {
   const [bulk, setBulk] = useState(false);
   const [propose, setPropose] = useState(null);
   if (!e) return <Empty title="Event not found" />;
-  const own = canAny(session, ["org.events.event.publish", "org.events.invitees.edit"]) || e.ownerId === p.id;
+  const own = canAny(session, ["org.events.event.publish", "org.events.invitees.edit", "org.events.draft.edit"]) || e.ownerId === p.id;
+  const isOwner = !!session.workspace?.owner;
+  const canPublishEvent = (e.status === "draft" || (e.status === "pending_approval" && isOwner)) && (canAny(session, ["org.events.event.publish"]) || (canAny(session, ["org.events.draft.edit"]) && e.ownerId === p.id));
   const invites = state.invites.filter((i) => i.refId === e.id);
-  const thread = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === e.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
+  const thread = (cid) => state.threads.find((t) => t.creatorId === cid && t.source?.refId === e.id);
   const candidates = CREATORS.filter((c) => !invites.some((i) => i.creatorId === c.id && ["invited", "accepted"].includes(i.status)));
 
   return (
@@ -105,7 +107,7 @@ export function EventDetail() {
         actions={<>
           <Chip tone={eventTone[shown(e)]}>{shown(e).replace("_", " ")}</Chip>
           <EventToolbar event={e} />
-          {e.status === "draft" && brandMay(p, "hostEvent") && own && <Button onClick={() => act("EVENT_PUBLISH", { eventId: e.id })}>{canAny(session, ["org.events.event.publish"]) ? "Publish" : "Request approval to publish"}</Button>}
+          {canPublishEvent && own && <Button onClick={() => act("EVENT_PUBLISH", { eventId: e.id })}>{canAny(session, ["org.events.event.publish"]) ? "Publish" : "Request approval to publish"}</Button>}
           {e.mode === "invite" && ["published", "full"].includes(e.status) && brandMay(p, "claimInvite") && own && <Button variant="secondary" onClick={() => setPick(true)}>Invite creators</Button>}
           {["published", "full"].includes(e.status) && canAny(session, ["org.events.event.cancel"]) && <Button variant="danger" onClick={() => setCancel(true)}>Cancel event</Button>}
         </>}

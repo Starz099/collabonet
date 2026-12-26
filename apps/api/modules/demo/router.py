@@ -113,8 +113,10 @@ def create_workspace(data: WorkspaceRequest):
                 INSERT INTO org_members(org_id, user_id, status, home_branch_id, joined_at)
                 VALUES (%s, %s, 'active', %s, now()) RETURNING id
                 """, (workspace, user["id"], branch)).fetchone()["id"]
-            conn.execute("INSERT INTO org_member_authority(org_id, member_id) VALUES (%s, %s)", (workspace, member))
-            # Zero roles: owner_user_id is the authority.
+            conn.execute("""INSERT INTO org_member_authority(org_id, member_id, is_authorized_signatory, is_funder,
+                                approval_limit, signing_limit, release_limit, spend_limit)
+                            VALUES (%s, %s, true, true, NULL, NULL, NULL, NULL)""", (workspace, member))
+            # Zero roles: owner_user_id is the authority (with unrestricted limits and flags).
         return {"workspace_id": str(workspace), "kind": data.kind,
                 "user": account(conn, {"id": user["id"], "full_name": user["full_name"]})}
 

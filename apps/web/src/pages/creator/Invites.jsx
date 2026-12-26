@@ -21,7 +21,6 @@ export default function Invites() {
   // Accept and decline are separate permissions: a manager may hold one without the other.
   const canAccept = hasKey(session, CREATOR.inviteAccept), canDecline = hasKey(session, CREATOR.inviteDecline);
   const src = (i) => (i.kind === "event" ? state.events.find((e) => e.id === i.refId) : state.briefs.find((b) => b.id === i.refId));
-  const thread = state.threads.find((t) => t.creatorId === me && !t.kind);
   return (
     <>
       <PageHeader title="Invites & Applications" sub="Invites from brands (briefs, events) and the applications you sent. Each brand speaks to you with one named contact." />
@@ -39,7 +38,7 @@ export default function Invites() {
                   {i.message && <p className="mt-1 text-sm text-muted">"{i.message}"</p>}
                 </div>
                 {i.status === "invited" && <><Button size="sm" disabled={!r.ok || !canAccept} title={r.ok && canAccept ? "" : (r.reason || "Your manager scope does not include accepting.")} onClick={() => act("INVITE_RESPOND", { inviteId: i.id, accept: true, label: `Accept invite to ${s?.title}` })}>Accept</Button><Button size="sm" variant="secondary" disabled={!r.ok || !canDecline} title={r.ok && canDecline ? "" : (r.reason || "Your manager scope does not include declining.")} onClick={() => setDecline(i)}>Decline</Button></>}
-                {i.status === "accepted" && (i.threadId || thread) && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${i.threadId || thread.id}`)}>Open chat</Button>}
+                {i.status === "accepted" && i.threadId && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${i.threadId}`)}>Open chat</Button>}
               </div>
             );
           })}
@@ -53,7 +52,7 @@ export default function Invites() {
               <div key={a.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
                 <div className="min-w-0 flex-1"><p className="flex items-center gap-2 text-sm font-medium">{b?.title || a.briefTitle}<StatusChip status={a.status} /></p><p className="mt-0.5 line-clamp-1 text-xs text-muted">{a.orgName} · {a.pitch}{a.rate ? ` · ${inr(a.rate)}` : ""}{a.by !== "creator" ? ` · sent by ${a.by}` : ""}</p></div>
                 {a.status === "applied" && <Button size="sm" variant="secondary" disabled={!r.ok} title={r.ok ? "" : r.reason} onClick={() => act("APPLICATION_WITHDRAW", { applicationId: a.id })}>Withdraw</Button>}
-                {a.status === "accepted" && (a.threadId || thread) && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${a.threadId || thread.id}`)}>Open chat</Button>}
+                {a.status === "accepted" && a.threadId && <Button size="sm" variant="secondary" onClick={() => nav(`/creator/inbox/${a.threadId}`)}>Open chat</Button>}
               </div>
             );
           })}
@@ -61,7 +60,7 @@ export default function Invites() {
         </Card>
       ))}
       <Modal open={!!decline} onClose={() => setDecline(null)} title="Decline this invite?"
-        footer={<><Button variant="secondary" onClick={() => setDecline(null)}>Cancel</Button><Button variant="danger" onClick={() => { act("INVITE_RESPOND", { inviteId: decline.id, accept: false, notInterested, label: "Decline an invite" }); setDecline(null); setNotInterested(false); }}>Decline</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setDecline(null)}>Cancel</Button><Button variant="danger" onClick={async () => { if (await act("INVITE_RESPOND", { inviteId: decline.id, accept: false, notInterested, label: "Decline an invite" })) { setDecline(null); setNotInterested(false); } }}>Decline</Button></>}>
         <p className="text-sm text-muted">The slot is released and the brand is told. The brand waits {decline?.cooldownDays ?? "a set number of"} days before inviting you to the same {decline?.kind === "event" ? "event" : "brief"} again. You can still apply on your own.</p>
         <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={notInterested} onChange={(e) => setNotInterested(e.target.checked)} className="mt-0.5 size-4 accent-[#0f6b5c]" /><span><b>Not interested in this brand.</b> <span className="text-muted">The cooldown then applies to every brief and event from this brand.</span></span></label>
       </Modal>
