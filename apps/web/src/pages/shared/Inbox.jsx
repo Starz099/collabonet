@@ -5,6 +5,7 @@ import {
   Play, Search, Send, Smile, Star, X,
 } from "lucide-react";
 import { useInbox, useThread, adaptMessage, pathFor, uploadFile, attachmentStatus, attachmentURL, mediaKind } from "../../features/messaging/useMessaging.js";
+import { PrivilegedOpen, ThreadBanner, ThreadDialogs, ThreadMenu, useThreadCaps } from "../../features/inbox-live/ThreadTools.jsx";
 import { api } from "../../features/messaging/api.js";
 import MessagingShell from "../../features/messaging/MessagingShell.jsx";
 import { EmojiPicker } from "../../components/inbox/EmojiPicker.jsx";
@@ -16,7 +17,7 @@ import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 import { cn } from "../../lib/cn.js";
 
 import {useAuth} from "../../features/account/AuthContext.jsx";
-import {inboxSides} from "../../features/account/access.js";
+import {inboxSides,agencyInboxAllowed,threadsFor} from "../../features/account/access.js";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s || "");
@@ -51,15 +52,16 @@ const DarkAvatar = ({ name, size = 40 }) => (
 const kindOf = mediaKind;
 
 // ---------- main ----------
-export default function Inbox({side}){
+export default function Inbox({side,workspaceId}){
   const auth=useAuth(),loc=useLocation();
   if(auth.status==="loading")return <p className="p-8 text-center">Checking account…</p>;
   if(auth.status!=="ready")return <Navigate replace to={"/start?next="+encodeURIComponent(loc.pathname)}/>;
   const sides=inboxSides(auth.account);
-  if(!sides.length||(side&&!sides.includes(side)))return <div className="p-8"><h1 className="text-xl font-semibold">Inbox access denied</h1><p className="mt-2">Your assigned roles do not allow this inbox.</p><Link to="/workspace" className="text-accent">Back to your workspaces</Link>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="ml-3 text-accent">Open {s} inbox</Link>)}</div>;
-  return <ConnectedInbox key={auth.account.id} side={side}/>;
+  const agencyOk=side==="agency"&&agencyInboxAllowed(auth.account,workspaceId);
+  if(!agencyOk&&(!sides.length||(side&&!sides.includes(side))))return <div className="p-8"><h1 className="text-xl font-semibold">Inbox access denied</h1><p className="mt-2">Your assigned roles do not allow this inbox.</p><Link to="/workspace" className="text-accent">Back to your workspaces</Link>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="ml-3 text-accent">Open {s} inbox</Link>)}</div>;
+  return <ConnectedInbox key={auth.account.id} side={side} workspaceId={workspaceId}/>;
 }
-function ConnectedInbox({side:requestedSide}) {
+function ConnectedInbox({side:requestedSide,workspaceId}) {
   const inbox=useInbox();
   const {threadId}=useParams(), nav=useNavigate();
   const {data,error,loading,online,refresh}=inbox;
@@ -68,16 +70,16 @@ function ConnectedInbox({side:requestedSide}) {
   const sides=data.user.inbox_sides||[];
   const selectedSide=threadId&&data.conversations.find(t=>t.id===threadId)?.side;
   const side=requestedSide||selectedSide||sides[0];
-  if (!side || !sides.includes(side)) return <div className="p-8"><p role="alert">This account does not have access to the requested inbox.</p>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="mr-4 text-accent underline">Open {s} inbox</Link>)}<Link to="/workspace" className="text-accent underline">Back to workspaces</Link></div>;
+  if (!side || (!sides.includes(side)&&requestedSide!=="agency")) return <div className="p-8"><p role="alert">This account does not have access to the requested inbox.</p>{sides.map(s=><Link key={s} to={"/"+s+"/inbox"} className="mr-4 text-accent underline">Open {s} inbox</Link>)}<Link to="/workspace" className="text-accent underline">Back to workspaces</Link></div>;
   if (!requestedSide) return <Navigate replace to={"/"+side+"/inbox"+(threadId?"/"+threadId:"")}/>;
-  return <MessagingShell account={data.user} side={side} online={online}><InboxView key={data.user.id+":"+side} inbox={inbox} side={side}/></MessagingShell>;
+  return <MessagingShell account={data.user} side={side} online={online}><InboxView key={data.user.id+":"+side} inbox={inbox} side={side} workspaceId={workspaceId}/></MessagingShell>;
 }
 
-function InboxView({inbox,side}) {
+function InboxView({inbox,side,workspaceId}) {
   const {data,refresh,revision}=inbox;
   const {threadId}=useParams(),nav=useNavigate();
   const base="/"+side;
-  const threads=data.conversations.filter(t=>t.side===side);
+  const threads=threadsFor(data.conversations,side,workspaceId);
   const [q,setQ]=useState(""),[filter,setFilter]=useState("all"),[error,setError]=useState(""),[openForm,setOpenForm]=useState(false),[originType,setOriginType]=useState("invitation"),[originId,setOriginId]=useState("");
   const [searchHits,setSearchHits]=useState({});
   const ql=q.trim().toLowerCase();
@@ -95,7 +97,7 @@ function InboxView({inbox,side}) {
     <div className="flex h-full min-h-0 w-full overflow-hidden bg-white text-[#171717]" data-testid="inbox">
       {/* chat list */}
       <aside className={cn("flex w-80 shrink-0 flex-col border-r border-[#e5e5e5] max-lg:w-64 max-md:w-full",threadId&&t&&"max-md:hidden")}>
-        <div className="flex items-center justify-between px-4 pb-4 pt-4"><h1 className="text-2xl font-semibold">Chats</h1><button onClick={()=>setOpenForm(v=>!v)} className="text-sm text-[#12685b]">Open chat</button></div>
+        <div className="flex items-center justify-between px-4 pb-4 pt-4"><h1 className="text-2xl font-semibold">Chats</h1><span className="flex items-center gap-3">{side==="brand"&&<PrivilegedOpen/>}{side!=="agency"&&<button onClick={()=>setOpenForm(v=>!v)} className="text-sm text-[#12685b]">Open chat</button>}</span></div>
         {openForm&&<form onSubmit={openThread} className="mx-3 mb-2 space-y-2 rounded-lg border border-line p-3 text-sm"><label className="block text-xs">Accepted collaboration<select className="block w-full border rounded p-1" value={originType} onChange={e=>setOriginType(e.target.value)}>{["invitation","application","event_registration","collab_request"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label><input aria-label="Accepted collaboration ID" placeholder="Collaboration UUID" required className="w-full rounded border p-1" value={originId} onChange={e=>setOriginId(e.target.value)}/><button className="text-accent">Open accepted chat</button></form>}
         {error&&<p role="alert" className="px-3 text-xs text-red-600">{error}<button className="ml-2 underline" onClick={()=>setError("")}>Dismiss</button></p>}
         <div className="px-4">
@@ -136,6 +138,8 @@ function InboxView({inbox,side}) {
 function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base, refreshList, account }) {
   const isBrand=t.side==="brand",canChat=t.can_write;
   const live=useThread(t.id,refreshList,mobileSelected);
+  const {caps,reload:reloadCaps}=useThreadCaps(t.id,live.participants.length);
+  const [tool,setTool]=useState(null);
   const [error,setError]=useState(""),[reply,setReply]=useState(null),[matches,setMatches]=useState([]);
   const [mode, setMode] = useState("chat"); // chat | notes
   const [panel, setPanel] = useState(null); // search | media | pinned
@@ -191,7 +195,7 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
           <IconBtn label={fav ? "Unpin conversation" : "Pin conversation"} onClick={onFav}><Star size={18} className={fav?"fill-[#12685b] text-[#12685b]":""}/></IconBtn>
           <span className="max-sm:hidden"><IconBtn label={t.muted?"Unmute conversation":"Mute conversation"} active={t.muted} onClick={()=>onPref({muted:!t.muted})}><BellOff size={18}/></IconBtn></span>
           <span className="max-sm:hidden"><IconBtn label={t.archived?"Unarchive conversation":"Archive conversation"} active={t.archived} onClick={()=>onPref({archived:!t.archived})}><Archive size={18}/></IconBtn></span>
-          {t.thread_type==="brand_creator"&&<span className="max-sm:hidden"><IconBtn label={mode==="notes"?"Back to messages":"Private notes"} active={mode==="notes"} onClick={()=>setMode(mode==="notes"?"chat":"notes")}><FileText size={18}/></IconBtn></span>}
+          {t.thread_type==="brand_creator"&&t.can_notes&&<span className="max-sm:hidden"><IconBtn label={mode==="notes"?"Back to messages":"Private notes"} active={mode==="notes"} onClick={()=>setMode(mode==="notes"?"chat":"notes")}><FileText size={18}/></IconBtn></span>}
           <button onClick={()=>setPanel(panel==="search"?null:"search")} className="hidden h-[30px] w-36 rounded-lg border border-[#e5e5e5] px-2 text-left text-sm text-[#737373] hover:bg-[#f5f5f5] lg:block">Search messages</button>
           <span className="lg:hidden"><IconBtn label="Search messages" active={panel==="search"} onClick={()=>setPanel(panel==="search"?null:"search")}><Search size={18}/></IconBtn></span>
           <div className="relative">
@@ -200,9 +204,10 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
               <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-lg border border-[#e5e5e5] bg-white py-1.5 text-sm shadow-2xl" onMouseLeave={() => setMenu(false)}>
                 <MenuItem onClick={()=>{setPanel("media");setMenu(false);}}>Media, docs and links</MenuItem>
                 <MenuItem onClick={()=>{setPanel("pinned");setMenu(false);}}>Pinned messages {pinned.length?("("+pinned.length+")"):""}</MenuItem>
-                {t.thread_type==="brand_creator"&&<MenuItem onClick={()=>{setMode(mode==="notes"?"chat":"notes");setMenu(false);}}>{mode==="notes"?"Back to messages":isBrand?"Internal notes":"Private notes"}</MenuItem>}
+                {t.thread_type==="brand_creator"&&t.can_notes&&<MenuItem onClick={()=>{setMode(mode==="notes"?"chat":"notes");setMenu(false);}}>{mode==="notes"?"Back to messages":isBrand?"Internal notes":"Private notes"}</MenuItem>}
                 <MenuItem onClick={()=>{onPref({muted:!t.muted});setMenu(false);}}>{t.muted?"Unmute":"Mute"} conversation</MenuItem>
                 <MenuItem onClick={()=>{onPref({archived:!t.archived});setMenu(false);}}>{t.archived?"Unarchive":"Archive"} conversation</MenuItem>
+                <ThreadMenu t={t} caps={caps} Item={MenuItem} close={()=>setMenu(false)} setTool={setTool}/>
 
               </div>
             )}
@@ -221,6 +226,8 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
         {/* messages */}
         <div className="relative min-h-0 flex-1 bg-[#bee1e3] bg-repeat" style={{ backgroundImage: `url(${chatWallpaper})`, backgroundSize: "720px auto" }}>
           <div className="relative h-full space-y-3 overflow-y-auto px-6 py-6 max-sm:px-3" data-testid="messages">
+            <ThreadBanner caps={caps}/>
+            <ThreadDialogs t={t} caps={caps} reload={reloadCaps} tool={tool} onClose={()=>setTool(null)}/>
             {mode==="notes"&&<p className="mb-3 text-center text-xs text-[#737373]">{isBrand?"Brand-internal notes. The creator never sees these.":"Private to the creator side. The brand never sees these."}</p>}
             {mode==="chat"&&live.cursor&&<button className="mx-auto block rounded-lg bg-white p-2 text-xs text-[#12685b]" onClick={live.older}>Load older messages</button>}
             {mode === "notes" ? (
@@ -242,7 +249,7 @@ function Conversation({ mobileSelected,t, nameOf, fav, onFav, onPref, nav, base,
           {drag && <div className="absolute inset-0 z-20 grid place-items-center bg-white/85 text-lg text-[#12685b]">Drop a file to send</div>}
         </div>
 
-        <Composer key={mode} t={t} canChat={canChat} mode={mode} send={send} toast={toast} onType={live.type} reply={reply} clearReply={()=>setReply(null)} />
+        <Composer key={mode} caps={caps} t={t} canChat={mode==="notes"?!!t.can_notes_write:canChat} mode={mode} send={send} toast={toast} onType={live.type} reply={reply} clearReply={()=>setReply(null)} />
       </div>
 
       {/* side panels */}
@@ -307,7 +314,7 @@ function Bubble({ m, mine, q, active, flash, canPin, onPin, onOpen, receipt, rep
 }
 
 // ---------- composer ----------
-function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply }) {
+function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply,caps }) {
   const [text, setText] = useState("");
   const [emoji, setEmoji] = useState(false);
   const [attach, setAttach] = useState(false);
@@ -339,7 +346,12 @@ function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply }) {
     draftId.current=null;setText(text.slice(0, s) + e + text.slice(en));if(mode==="chat")onType();
     requestAnimationFrame(() => { a?.focus(); a?.setSelectionRange(s + e.length, s + e.length); });
   };
-  const submit=async()=>{if(!text.trim()||guard.current)return;guard.current=true;setBusy(true);draftId.current||=crypto.randomUUID();const ok=await send({text,clientId:draftId.current});if(mounted.current){if(ok){setText("");setEmoji(false);draftId.current=null;}setBusy(false);}guard.current=false;};
+  // Each send button follows its own permission; a message with a link also needs the link permission.
+  const may=caps?.actions||null;
+  const linked=/(?:https?:\/\/|www\.)\S/i.test(text);
+  const blocked=!!may&&(mode==="notes"?!may.notes_write:(!may.send_text||(linked&&!may.send_link)));
+  const blockedWhy=blocked?(mode!=="notes"&&may.send_text&&linked?"You may not send links here.":"You may not send messages here."):"";
+  const submit=async()=>{if(!text.trim()||guard.current||blocked)return;guard.current=true;setBusy(true);draftId.current||=crypto.randomUUID();const ok=await send({text,clientId:draftId.current});if(mounted.current){if(ok){setText("");setEmoji(false);draftId.current=null;}setBusy(false);}guard.current=false;};
   const sendMedia=async()=>{
     if(!pending||guard.current)return;
     guard.current=true;setBusy(true);const controller=new AbortController();operation.current=controller;let fileId=pending.fileId;
@@ -363,8 +375,8 @@ function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply }) {
       {emoji && <div className="absolute bottom-[4.2rem] left-3 z-30"><EmojiPicker onPick={insert} /></div>}
       {attach && mode === "chat" && (
         <div className="absolute bottom-[4.2rem] left-12 z-30 w-52 overflow-hidden rounded-xl border border-[#e5e5e5] bg-white py-2 text-sm shadow-2xl">
-          <button onClick={() => photo.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-[#f5f5f5]"><ImageIcon size={18} className="text-[#027eb5]" />Photos and videos</button>
-          <button onClick={() => doc.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-[#f5f5f5]"><FileText size={18} className="text-[#a78bfa]" />Document</button>
+          <button disabled={!!may&&!may.send_media} title={may&&!may.send_media?"You may not send photos or videos here.":""} onClick={() => photo.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-[#f5f5f5] disabled:opacity-40"><ImageIcon size={18} className="text-[#027eb5]" />Photos and videos</button>
+          <button disabled={!!may&&!may.send_document} title={may&&!may.send_document?"You may not send documents here.":""} onClick={() => doc.current.click()} className="flex w-full items-center gap-3 px-4 py-2.5 hover:bg-[#f5f5f5] disabled:opacity-40"><FileText size={18} className="text-[#a78bfa]" />Document</button>
         </div>
       )}
       <input ref={photo} type="file" accept="image/*,video/*" hidden data-testid="file-photo" onChange={(e) => { take(e.target.files[0]); e.target.value = ""; }} />
@@ -373,11 +385,11 @@ function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply }) {
         <div className="flex items-center gap-1.5">
           <IconBtn label="Emoji" active={emoji} onClick={() => { setEmoji((v) => !v); setAttach(false); }}><Smile size={22} /></IconBtn>
           {mode === "chat" && <IconBtn label="Attach" active={attach} onClick={() => { setAttach((v) => !v); setEmoji(false); }}><Paperclip size={21} /></IconBtn>}
-          {mode==="chat"&&<button onClick={()=>setRec(true)} aria-label="Record voice message" data-testid="mic" disabled={busy} className="grid size-9 shrink-0 place-items-center rounded-full text-[#737373] hover:bg-black/5"><Mic size={20}/></button>}
+          {mode==="chat"&&<button onClick={()=>setRec(true)} aria-label="Record voice message" data-testid="mic" disabled={busy||(!!may&&!may.send_voice)} title={may&&!may.send_voice?"You may not send voice notes here.":""} className="grid size-9 shrink-0 place-items-center rounded-full text-[#737373] hover:bg-black/5"><Mic size={20}/></button>}
           <textarea ref={area} rows={1} value={text} onChange={(e) => {draftId.current=null;setText(e.target.value);if(mode==="chat")onType();}} disabled={busy} maxLength={8000} placeholder={mode === "notes" ? "Add a private note" : "Type a message"} data-testid="composer"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
             className="max-h-32 min-h-10 flex-1 resize-none overflow-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full bg-[#f3f2f1] px-4 py-2 text-sm text-[#171717] outline-none placeholder:text-[#737373]" />
-          <button onClick={submit} disabled={busy||!text.trim()} aria-label="Send" data-testid="send" className="grid size-[42px] shrink-0 place-items-center rounded-full bg-[#12685b] text-white transition-opacity hover:opacity-90 disabled:opacity-40"><Send size={19}/></button>
+          <button onClick={submit} disabled={busy||!text.trim()||blocked} aria-label="Send" data-testid="send" title={blockedWhy} className="grid size-[42px] shrink-0 place-items-center rounded-full bg-[#12685b] text-white transition-opacity hover:opacity-90 disabled:opacity-40"><Send size={19}/></button>
         </div>
       )}
       {pending && (

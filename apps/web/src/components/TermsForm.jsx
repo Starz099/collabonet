@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useApp } from "../store.jsx";
 import { creatorById, day, inr } from "../lib/data.js";
 import { Button, Field, Input, Modal, Textarea } from "./ui.jsx";
+import TermsExtras from "../features/deal-room/TermsExtras.jsx";
 
 // Milestones follow deliverables: the total is split evenly, the last one absorbs the remainder.
 export function buildMilestones(total, deliverables, prev = []) {
@@ -43,6 +44,7 @@ export function TermsForm({ initial, onSubmit, onCancel, submitLabel, withTitle,
         </ul>
         <Button size="sm" variant="ghost" className="mt-2" onClick={() => set({ deliverables: [...t.deliverables, { id: `DL-${t.deliverables.length + 1}`, title: "", due: day(21) }] })}><Plus size={13} />Add deliverable</Button>
       </div>
+      <TermsExtras t={t} set={set} />
       <Field label="Note to the other side"><Textarea value={t.note || ""} onChange={(e) => set({ note: e.target.value })} placeholder="What changed, and why" /></Field>
       <p className="text-xs text-muted">Payee: the creator's own verified payout account. A manager can never redirect funds.</p>
       <div className="flex justify-end gap-2">

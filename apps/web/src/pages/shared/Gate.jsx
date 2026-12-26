@@ -10,7 +10,7 @@ export function Gate({ persona, keys, ownerOnly, name, children }) {
   const { session, state } = useApp();
   if (!session) return null;
   const allowed = !keys?.length || canAny(session, keys);
-  if (persona === "brand" && !allowed) {
+  if ((persona === "brand" || persona === "agency") && !allowed) {
     return (
       <>
         <PageHeader title={name} />

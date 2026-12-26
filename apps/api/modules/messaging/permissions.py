@@ -60,7 +60,7 @@ def allowed(conn, thread_id, user_id, action=False):
     action = action if isinstance(action, str) else ("send_text" if action else "read")
     org_key, creator_key = ACTIONS[action]
     row = conn.execute("""
-      SELECT p.*, t.org_id, t.creator_id, t.other_creator_id, t.thread_type,
+      SELECT p.*, t.org_id, t.agency_org_id, t.creator_id, t.other_creator_id, t.thread_type,
              t.archived_at, u.full_name, cm.creator_id AS managed_creator_id
       FROM chat_participants p JOIN chat_threads t ON t.id=p.thread_id
       JOIN users u ON u.id=p.user_id
@@ -71,8 +71,9 @@ def allowed(conn, thread_id, user_id, action=False):
     """, (thread_id, user_id)).fetchone()
     if not row or (action not in READS and row["archived_at"]):
         return None
-    if row["side"] == "brand":
-        grant = org_grant(conn, user_id, row["org_id"], org_key, branch=row["branch_id"],
+    if row["side"] in ("brand", "agency"):  # agency staff sit in brand-agency threads (agency_org_id)
+        org_id = row["agency_org_id"] if row["side"] == "agency" else row["org_id"]
+        grant = org_grant(conn, user_id, org_id, org_key, branch=row["branch_id"],
                           owners=(row["org_member_id"],), conditions=("own_engagements", "view_only"),
                           allow_overrides=False)
         return row if grant and grant["member_id"] == row["org_member_id"] else None
@@ -93,3 +94,4 @@ def require(conn, thread_id, user_id, action=False):
     if row is None:
         raise HTTPException(404, "Conversation unavailable")
     return row
+

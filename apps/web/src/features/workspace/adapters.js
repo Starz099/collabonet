@@ -1,4 +1,5 @@
 // Pure mapping from API responses to the shapes the workspace pages render. No fetching here.
+import { termsExtrasBody, termsExtrasFromApi } from "../deal-room/terms.js";
 
 export const PLATFORM_LABEL = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", x: "X", linkedin: "LinkedIn", facebook: "Facebook", twitch: "Twitch", snapchat: "Snapchat", pinterest: "Pinterest", podcast: "Podcast", blog: "Blog", other: "Other" };
 export const platformKey = (label) => Object.keys(PLATFORM_LABEL).find((k) => PLATFORM_LABEL[k] === label) || String(label).toLowerCase();
@@ -42,7 +43,7 @@ export function brief(row) {
   return {
     id: row.id, title: row.title, description: row.description || "", orgName: row.organization_name,
     branch: row.branch || "Org-wide", branchId: row.branch_id, ownerId: row.owner_member_id, ownerName: row.owner_name,
-    status: row.status, budget: num(row.budget_amount), cap: num(row.budget_cap), currency: row.currency,
+    status: row.status, audience: row.audience || "open", budget: num(row.budget_amount), cap: num(row.budget_cap), currency: row.currency,
     deadline: dateOf(row.deadline), genre: (row.genres || [])[0] || "", genres: row.genres || [],
     platforms: (row.platforms || []).map((p) => PLATFORM_LABEL[p] || title(p)),
     deliverables: (row.deliverables || []).map((d) => d.title).join(", "), deliverableItems: row.deliverables || [],
@@ -58,7 +59,7 @@ export function event(row) {
     ownerId: row.owner_member_id, ownerName: row.owner_name, status: row.status, date: dateOf(row.starts_at),
     startsAt: row.starts_at, endsAt: row.ends_at, venue: [row.venue_name, row.city].filter(Boolean).join(", "),
     capacity: row.capacity, approval: !!row.requires_approval, paid: !!row.is_paid,
-    confirmedCount: num(row.confirmed_count), approvalId: row.approval_request_id,
+    confirmedCount: num(row.confirmed_count), approvalId: row.approval_request_id, canDecideWalkins: !!row.can_decide_walkins,
     attendees: (row.registrations || []).map((r) => ({ creatorId: r.creator_id, registrationId: r.id, status: REG_STATUS[r.status] || r.status, via: r.via === "walk_in" ? "walkin" : "invite" })),
   };
 }
@@ -68,6 +69,7 @@ export function invite(row, branchOf = () => "") {
     id: row.id, creatorId: row.creator_id, kind: row.target, refId: row.brief_id || row.event_id, title: row.campaign_title,
     orgName: row.organization_name, fromName: row.contact_name, branch: branchOf(row.brief_id || row.event_id),
     status: row.status, sentAt: row.sent_at, expires: dateOf(row.expires_at), message: row.message || "", threadId: row.thread_id,
+    cooldownDays: row.cooldown_days,
   };
 }
 
@@ -101,6 +103,12 @@ export function claims(rel, creatorIds) {
       until: c.claim_expires_at ? Date.parse(c.claim_expires_at) : undefined,
       delegations: (c.delegations || []).map((d) => ({ briefId: d.brief_id || d.event_id, personId: d.delegate_member_id, name: d.name })),
       watchers: c.watchers || [], needsReassign: !!c.needs_reassignment,
+    };
+  }
+  for (const m of rel?.manager_contacts || []) {
+    out[m.creator_id] = {
+      ...(out[m.creator_id] || base()),
+      managerContact: { ownerId: m.owner_member_id, ownerName: m.owner_name, branch: m.branch || "Org", strict: m.mode === "strict", delegatedRefs: m.delegated_refs || [] },
     };
   }
   return out;
@@ -155,7 +163,7 @@ function versionOf(v, payee) {
   return {
     v: v.version_no, id: v.id, status: v.status, by: v.authored_by_party, at: v.sent_at || v.accepted_at || v.signed_at,
     total: num(v.total_amount), rounds: v.revision_rounds_included, contentHash: v.content_hash, payee,
-    deliverables, note: "",
+    deliverables, note: "", ...termsExtrasFromApi(v),
     milestones: ms.map((m) => ({ id: m.id, label: m.title, amount: num(m.amount), deliverableId: deliverables.find((d) => d.milestoneRef === m.id)?.id, funded: false })),
   };
 }
@@ -225,6 +233,7 @@ export function deal(w) {
     status, apiStatus: w.status, fundingStatus: w.funding_status,
     fundMode: held.some((h) => h.milestone_id) ? "milestone" : "full", managerOnDeal: [],
     canViewTerms: w.can_view_terms, canViewPayments: w.can_view_payments,
+    confidential: !!w.contract_confidential, restricted: !!w.contract_restricted,
     contract: {
       versions: versions.filter((v) => v.status !== "withdrawn" || v === current), turn,
       pendingApproval: current.status === "pending_internal_approval", accepted: ["accepted", "signed"].includes(current.status), locked: signed,
@@ -237,6 +246,7 @@ export function deal(w) {
     },
     deliverables, releases, dispute: disputeRow, reviews: reviews(w.reviews), settled: disputeRow?.outcome ? { ...disputeRow.outcome } : null,
     completedAt: w.completed_at,
+    money: w.money ? { paidIn: num(w.money.held_in), released: num(w.money.released_out), refunded: num(w.money.refunded_out), held: num(w.money.balance) } : null,
   };
 }
 
@@ -404,11 +414,12 @@ export const managerFromContext = (c) => ({
 // Rates object keyed by a readable label ("Reel", "YouTube video"), with the API rows kept for saving.
 export function rates(rows) {
   const byType = {};
-  for (const r of rows || []) (byType[r.deliverable_type] ||= []).push(r);
+  for (const r of rows || []) (byType[r.deliverable_type.toLowerCase()] ||= []).push(r);
   const out = {}, source = {};
   for (const r of rows || []) {
-    const many = byType[r.deliverable_type].length > 1;
-    const label = many && r.platform ? `${PLATFORM_LABEL[r.platform] || r.platform} ${r.deliverable_type}` : title(r.deliverable_type);
+    const many = byType[r.deliverable_type.toLowerCase()].length > 1;
+    // Rows that share a deliverable differ by platform (case aside); the platform-less one is "any platform".
+    const label = !many ? title(r.deliverable_type) : r.platform ? `${PLATFORM_LABEL[r.platform] || r.platform} ${r.deliverable_type}` : `${title(r.deliverable_type)} (any platform)`;
     out[label] = num(r.amount);
     source[label] = r;
   }
@@ -428,7 +439,7 @@ export function collab(network, me) {
 export function termsBody(party, terms) {
   const at = (d) => (d ? `${d}T12:00:00Z` : null);
   return {
-    party, total_amount: String(terms.total), revision_rounds_included: Number(terms.rounds) || 0,
+    party, total_amount: String(terms.total), revision_rounds_included: Number(terms.rounds) || 0, ...termsExtrasBody(terms),
     milestones: terms.milestones.map((m, i) => ({ title: m.label || `${terms.deliverables[i]?.title || "Milestone"} approved`, amount: String(m.amount), due_at: at(terms.deliverables[i]?.due) })),
     deliverables: terms.deliverables.map((d, i) => ({ title: d.title, acceptance_criteria: d.criteria || "Matches the brief, brand tag and link present, no competing brand shown.", milestone: i + 1, due_at: at(d.due) })),
   };

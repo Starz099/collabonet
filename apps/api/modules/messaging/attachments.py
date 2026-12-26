@@ -1,5 +1,6 @@
 """Private R2 storage. Pending uploads remain quarantined until a trusted scanner marks clean."""
 import os
+from urllib.parse import quote
 from uuid import uuid4
 import boto3
 from botocore.config import Config
@@ -12,7 +13,7 @@ LIMITS={"image/jpeg":10,"image/png":10,"image/webp":10,"image/gif":10,"applicati
         "audio/webm":15,"audio/ogg":15,"audio/mpeg":15,"audio/mp4":15,"video/mp4":100,"video/webm":100}
 def storage():
     vals=[os.getenv(k) for k in ("R2_ENDPOINT_URL","R2_ACCESS_KEY_ID","R2_SECRET_ACCESS_KEY","R2_BUCKET")]
-    if not all(vals) or not vals[0].startswith("https://"): raise HTTPException(503,"Attachment storage not configured")
+    if not all(vals) or not vals[0].startswith(("https://","http://") if os.getenv("R2_ALLOW_INSECURE_ENDPOINT")=="1" else "https://"): raise HTTPException(503,"Attachment storage not configured")
     return boto3.client("s3",endpoint_url=vals[0],aws_access_key_id=vals[1],aws_secret_access_key=vals[2],
                         region_name="auto",config=Config(signature_version="s3v4")),vals[3]
 
@@ -47,8 +48,15 @@ def complete(conn,fid,uid):
     conn.execute("UPDATE chat_uploads SET completed_at=now() WHERE file_id=%s",(fid,))
     return {"status":"pending"}
 
+def disposition(kind,name):
+    """Content-Disposition that saves a download under the original file name, not the storage key."""
+    clean="".join(ch for ch in (name or "") if ch.isprintable() and ch not in '"\\/:*?<>|').strip()
+    if not clean: return kind
+    ascii_name=clean.encode("ascii","replace").decode().replace("?","_")
+    return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(clean,safe='')}"
+
 def download(conn,fid,uid,inline=False):
-    f=conn.execute("""SELECT f.storage_key,f.mime_type,a.message_id,m.thread_id FROM files f JOIN chat_message_attachments a ON a.file_id=f.id
+    f=conn.execute("""SELECT f.storage_key,f.mime_type,f.original_name,a.message_id,m.thread_id FROM files f JOIN chat_message_attachments a ON a.file_id=f.id
         JOIN chat_messages m ON m.id=a.message_id WHERE f.id=%s AND f.scan_status='clean' AND m.deleted_at IS NULL""",(fid,)).fetchone()
     if not f: raise HTTPException(404,"File unavailable")
     require(conn,f["thread_id"],uid,"download")
@@ -56,4 +64,4 @@ def download(conn,fid,uid,inline=False):
     # Only allow inline rendering of the explicitly accepted passive media types.
     render_inline=inline and f["mime_type"] in LIMITS and f["mime_type"].startswith(("image/","audio/","video/"))
     return {"url":s3.generate_presigned_url("get_object",Params={"Bucket":bucket,"Key":f["storage_key"],
-       "ResponseContentType":f["mime_type"],"ResponseContentDisposition":"inline" if render_inline else "attachment"},ExpiresIn=60)}
+       "ResponseContentType":f["mime_type"],"ResponseContentDisposition":disposition("inline" if render_inline else "attachment",f["original_name"])},ExpiresIn=60)}

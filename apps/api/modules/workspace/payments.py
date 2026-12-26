@@ -3,12 +3,14 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from modules.rbac import keys as k
 
 from .access import Context, conflict, creator_grant, missing
+from .approval_policy import effective_policy, may_decide
 from .common import audit, consume_step_up, membership
+from .contract_access import can_view_confidential_contract, is_confidential
 from .contracts import render_version
 from .deals import deal_access, deal_summary, load_deal, org_deal_grant
 from .schemas import Input
@@ -39,6 +41,35 @@ def deal_names(conn, deal):
         """, (deal["id"],)).fetchone()
 
 
+def ledger_totals(conn, deal_id):
+    """The one money summary: the Payments tab and the ledger both show these."""
+    totals = conn.execute("""
+        SELECT COALESCE(sum(amount) FILTER (WHERE direction='in'),0) AS held_in,
+               COALESCE(sum(amount) FILTER (WHERE direction='out' AND entry_type='release'),0) AS released_out,
+               COALESCE(sum(amount) FILTER (WHERE direction='out' AND entry_type='refund'),0) AS refunded_out
+        FROM payment_ledger WHERE deal_id=%s
+        """, (deal_id,)).fetchone()
+    totals["balance"] = totals["held_in"] - totals["released_out"] - totals["refunded_out"]
+    return totals
+
+
+def mark_second_approvers(conn, uid, deal, releases):
+    """can_second_approve on each waiting release, by the same rules the second-approval endpoint applies."""
+    from .room_access import org_action  # room_access is loaded after this module
+
+    waiting = [r for r in releases if r["status"] == "pending_second_approval"]
+    if not waiting:
+        return
+    grant = org_action(conn, uid, deal, "release_second_approve", gap=True)
+    policy = effective_policy(conn, deal["org_id"], "release_second_approval")
+    for release in waiting:
+        release["can_second_approve"] = (
+            deal["status"] == "active" and may_decide(policy, grant, release["amount"])
+            and not conn.execute("""SELECT 1 FROM payment_releases WHERE id=%s
+                    AND %s IN (requested_by_member_id,approved_deliverable_by_member_id)""",
+                                 (release["id"], grant["member_id"])).fetchone())
+
+
 @router.get("/workspace")
 def workspace(deal_id: UUID, ctx: Context):
     """Everything the deal room shows, scoped to what the caller may see."""
@@ -51,10 +82,16 @@ def workspace(deal_id: UUID, ctx: Context):
                                               deal_id=deal_id) is not None
     payments = party == "brand" or creator_grant(conn, uid, deal["creator_id"], k.CREATOR_MONEY_STATUS_VIEW,
                                                  deal_id=deal_id) is not None
-    out = {**deal_summary(deal), **deal_names(conn, deal), "party": party,
+    # Confidential contract: the brand-side caller without access gets the deal, but no terms, amounts or money lines.
+    restricted = party == "brand" and not can_view_confidential_contract(conn, uid, deal)
+    terms, payments = terms and not restricted, payments and not restricted
+    out = {**deal_summary(deal, party), **deal_names(conn, deal), "party": party,
            "manager_id": grant.get("manager_id") if party == "creator" else None,
            "member_id": grant.get("member_id") if party == "brand" else None,
-           "can_view_terms": terms, "can_view_payments": payments}
+           "can_view_terms": terms, "can_view_payments": payments,
+           "contract_confidential": is_confidential(conn, deal_id), "contract_restricted": restricted}
+    if restricted:
+        out.pop("total_amount")
     versions = []
     if terms:
         ids = conn.execute("""
@@ -99,6 +136,9 @@ def workspace(deal_id: UUID, ctx: Context):
             LEFT JOIN org_members sm ON sm.id=r.second_approver_member_id LEFT JOIN users su ON su.id=sm.user_id
             WHERE r.deal_id=%s ORDER BY r.created_at,r.id
             """, (deal_id,)).fetchall()
+        out["money"] = ledger_totals(conn, deal_id)
+        if party == "brand":
+            mark_second_approvers(conn, uid, deal, out["releases"])
     else:
         out["holds"], out["releases"] = [], []
     out["signatures"] = conn.execute("""
@@ -112,11 +152,31 @@ def workspace(deal_id: UUID, ctx: Context):
         """, (deal_id,)).fetchall()
     out["dispute"] = deal_dispute(conn, uid, deal, party, grant)
     out["reviews"] = deal_reviews(conn, deal, party)
+    if restricted:
+        for key in ("versions", "milestones", "holds", "releases", "money"):
+            out.pop(key, None)
+    if party == "creator":
+        scrub_for_creator(out)
     return out
+
+
+def scrub_for_creator(out):
+    """The creator sees who the brand contact is and what each release is worth, not the brand's internal approval trail."""
+    for key in ("owner_member_id", "backup_owner_member_id", "approval_request_id", "backup_owner_name"):
+        out.pop(key, None)
+    for release in out.get("releases", []):
+        for key in ("requested_by_member_id", "requested_by_name", "second_approver_name", "second_approval_request_id"):
+            release.pop(key, None)
+    for item in out.get("deliverables", []):
+        item.pop("approved_by_member_id", None)
+    for person in out.get("participants", []):
+        person.pop("org_member_id", None)
 
 
 def funder_grant(conn, uid, deal):
     grant = org_deal_grant(conn, uid, deal, k.ORG_PAYMENTS_HOLD_PLACE, flag="funder", step_up=True)
+    if grant is not None and not can_view_confidential_contract(conn, uid, deal):
+        grant = None
     if grant is None:
         raise missing()
     if grant["requires_flag"] == "funder" and not membership(conn, uid, deal["org_id"])["is_funder"]:
@@ -177,10 +237,11 @@ def settle_release(conn, deal, release_id):
                  (release["milestone_id"], deal["id"]))
     hold = conn.execute("""
         SELECT h.amount,h.status::text AS status,(SELECT COALESCE(sum(amount),0) FROM payment_releases
-            WHERE hold_id=h.id AND status IN ('approved','processing','paid')) AS released
+            WHERE hold_id=h.id AND status IN ('approved','processing','paid')) AS released,
+            (SELECT COALESCE(sum(amount),0) FROM payment_refunds WHERE hold_id=h.id AND status::text='refunded') AS refunded
         FROM payment_holds h WHERE h.id=%s
         """, (release["hold_id"],)).fetchone()
-    hold_status = "released" if hold["released"] >= hold["amount"] else "partially_released"
+    hold_status = "released" if hold["released"] + hold["refunded"] >= hold["amount"] else "partially_released"
     if hold["status"] != hold_status:
         conn.execute("UPDATE payment_holds SET status=%s WHERE id=%s", (hold_status, release["hold_id"]))
     totals = conn.execute("""
@@ -200,6 +261,8 @@ def release(deal_id: UUID, milestone_id: UUID, data: Release, ctx: Context):
     deal = load_deal(conn, deal_id, lock=True)
     grant = org_deal_grant(conn, uid, deal, k.ORG_PAYMENTS_RELEASE_EXECUTE, limit="release", step_up=True,
                              conditions=("above_limit_needs_second_approver",))
+    if grant is not None and not can_view_confidential_contract(conn, uid, deal):
+        grant = None
     if grant is None:
         raise missing()
     if deal["status"] != "active":
@@ -220,7 +283,9 @@ def release(deal_id: UUID, milestone_id: UUID, data: Release, ctx: Context):
     hold = conn.execute("""
         SELECT h.id FROM payment_holds h WHERE h.deal_id=%s AND h.status IN ('held','partially_released')
           AND h.amount - (SELECT COALESCE(sum(amount),0) FROM payment_releases r
-                          WHERE r.hold_id=h.id AND r.status NOT IN ('cancelled','failed')) >= %s
+                          WHERE r.hold_id=h.id AND r.status NOT IN ('cancelled','failed'))
+                       - (SELECT COALESCE(sum(amount),0) FROM payment_refunds f
+                          WHERE f.hold_id=h.id AND f.status::text IN ('requested','approved','processing','refunded')) >= %s
         ORDER BY h.created_at,h.id LIMIT 1 FOR UPDATE OF h
         """, (deal_id, milestone["amount"])).fetchone()
     if hold is None:
@@ -252,16 +317,19 @@ def release(deal_id: UUID, milestone_id: UUID, data: Release, ctx: Context):
     return {"release_id": row["id"], "status": "paid"}
 
 
-def second_approval(conn, uid, request, approve):
+def second_approval(conn, uid, request, approve, step_up_event_id=None):
     """Decide a pending second approval for a release. Called from the approvals queue."""
-    release_row = conn.execute("SELECT * FROM payment_releases WHERE id=%s FOR UPDATE", (request["subject_id"],)).fetchone()
-    if release_row is None:
+    found = conn.execute("SELECT deal_id FROM payment_releases WHERE id=%s", (request["subject_id"],)).fetchone()
+    if found is None:
         raise missing()
-    deal = load_deal(conn, release_row["deal_id"], lock=True)
+    deal = load_deal(conn, found["deal_id"], lock=True)
+    release_row = conn.execute("SELECT * FROM payment_releases WHERE id=%s FOR UPDATE", (request["subject_id"],)).fetchone()
     member = membership(conn, uid, deal["org_id"])
-    # R3 in the catalog, but the approvals queue sends no step-up proof yet (step_up_gap).
+    # step_up_gap only skips the engine's check; the proof is consumed below.
     grant = org_deal_grant(conn, uid, deal, k.ORG_APPROVALS_RELEASE_DECIDE, conditions=("payment_related_only",),
                            step_up_gap=True)
+    if grant is not None and not can_view_confidential_contract(conn, uid, deal):
+        grant = None
     if grant is None:
         raise missing()
     if member["id"] in (release_row["requested_by_member_id"], release_row["approved_deliverable_by_member_id"]):
@@ -271,6 +339,9 @@ def second_approval(conn, uid, request, approve):
     if approve:
         if deal["status"] != "active":
             raise conflict("Funds are frozen or the deal is not active")
+        if step_up_event_id is None:
+            raise HTTPException(403, "A fresh verification for this action is required")
+        consume_step_up(conn, uid, step_up_event_id, "release_funds", "deal", deal["id"])
         conn.execute("""UPDATE payment_releases SET second_approver_member_id=%s,status='approved' WHERE id=%s""",
                      (member["id"], release_row["id"]))
         settle_release(conn, deal, release_row["id"])

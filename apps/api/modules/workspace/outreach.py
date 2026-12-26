@@ -2,12 +2,12 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from psycopg.types.json import Jsonb
 
 from modules.messaging.repository import event
 from modules.rbac import keys as k
 
 from .access import Context, conflict, creator_grant, missing, org_grant, require_creator, require_org
+from .collisions import check_manager_lock, manager_contacts
 from .schemas import Input, Note
 
 router = APIRouter(prefix="/api/v1", tags=["outreach and invitations"])
@@ -16,7 +16,7 @@ INVITE_COLUMNS = """
     SELECT i.id,i.org_id,i.creator_id,i.target,i.brief_id,i.event_id,i.message,
            CASE WHEN i.status='invited' AND i.expires_at<=now() THEN 'expired' ELSE i.status::text END AS status,
            i.sent_at,i.expires_at,i.responded_at,i.decline_reason,i.withdrawn_at,
-           o.name AS organization_name,coalesce(b.title,e.title) AS campaign_title,
+           o.name AS organization_name,(SELECT decline_cooldown_days FROM org_settings WHERE org_id=i.org_id) AS cooldown_days,coalesce(b.title,e.title) AS campaign_title,
            u.full_name AS contact_name, t.thread_id"""
 INVITE_FROM = """
     FROM invitations i JOIN organizations o ON o.id=i.org_id
@@ -29,6 +29,8 @@ INVITE = INVITE_COLUMNS + INVITE_FROM
 
 class Claim(Input):
     branch_id: UUID | None = None
+    target: Literal["brief", "event"] | None = None
+    campaign_id: UUID | None = None
 
 
 class Invitation(Input):
@@ -82,10 +84,19 @@ def outreach_status(org_id: UUID, creator_id: UUID, ctx: Context):
     conn, uid = ctx
     require_org(conn, uid, org_id, k.ORG_OUTREACH_STATUS_VIEW, collection=True, conditions=("view_only",))
     active_target(conn, creator_id)
+    member = member_id(conn, uid, org_id)
     row = conn.execute("""
         SELECT chip,owner_member_id,branch_id,until_at FROM v_outreach_chip
         WHERE org_id=%s AND creator_id=%s
         """, (org_id, creator_id)).fetchone()
+    if row and row["chip"] != "worked_with_before":
+        return row
+    contacts = manager_contacts(conn, org_id, creator_id, member)
+    if contacts and conn.execute("""
+            SELECT 1 FROM org_settings WHERE org_id=%s AND manager_contact_lock<>'off'
+            """, (org_id,)).fetchone():
+        return {"chip": "manager_in_contact", "owner_member_id": contacts[0]["owner_member_id"],
+                "branch_id": contacts[0]["branch_id"], "until_at": None}
     return row or {"chip": "available"}
 
 
@@ -104,10 +115,13 @@ def claim(org_id: UUID, creator_id: UUID, data: Claim, ctx: Context):
         require_org(conn, uid, org_id, k.ORG_OUTREACH_CLAIM_TAKE, branch=branch, owners=(member,))
     active_target(conn, creator_id)
     lock_pair(conn, org_id, creator_id)
+    brief = data.campaign_id if data.target == "brief" else None
+    event_id = data.campaign_id if data.target == "event" else None
+    warning = check_manager_lock(conn, org_id, creator_id, member, brief, event_id)
     row = claim_for(conn, org_id, creator_id, member, branch)
     if not row["granted"]:
         raise conflict("Another teammate owns this relationship")
-    return row
+    return {**row, "manager_contact": warning}
 
 
 @router.delete("/organizations/{org_id}/outreach/{creator_id}/claim")
@@ -148,6 +162,11 @@ def invite(org_id: UUID, data: Invitation, ctx: Context):
     lock_pair(conn, org_id, data.creator_id)
     brief = data.campaign_id if data.target == "brief" else None
     event_id = data.campaign_id if data.target == "event" else None
+    if brief and conn.execute("""
+            SELECT 1 FROM applications WHERE brief_id=%s AND creator_id=%s AND status IN ('applied','accepted')
+            """, (brief, data.creator_id)).fetchone():
+        raise conflict("This creator already applied to this brief. Answer their application instead.")
+    check_manager_lock(conn, org_id, data.creator_id, member, brief, event_id)
     claim_row = claim_for(conn, org_id, data.creator_id, member, campaign["branch_id"], brief, event_id)
     delegation = None
     if not claim_row["granted"]:

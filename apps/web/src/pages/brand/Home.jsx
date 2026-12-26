@@ -8,6 +8,7 @@ import { Card, CardHead, PageHeader, Stat } from "../../components/ui.jsx";
 import { DealChip, TaskList } from "../../components/bits.jsx";
 import { NumberTicker } from "../../components/magicui/number-ticker.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
+import DashboardWidgets from "../../features/company/DashboardWidgets.jsx";
 
 export default function BrandHome() {
   const { state, session } = useApp();
@@ -25,6 +26,7 @@ export default function BrandHome() {
   return (
     <>
       <PageHeader title={`Good day, ${p.name.split(" ")[0]}`} sub={`${p.roleLabel || p.role}${p.scope === "branch" ? `, ${p.branch} branch` : `, ${session.branch === "All branches" ? "all branches" : session.branch}`}. This view shows only what your permissions allow.`} />
+      {session.orgId && canAny(p, ["org.dashboard.home.view"]) && <DashboardWidgets orgId={session.orgId} />}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[["Active deals", active, "in execution"], ["Waiting for funding", funding, "signed, no hold yet"], ["Applicants to review", applicants, "across open briefs"], ["Approvals waiting", pending, "need a decision"]].map(([l, n, sub], i) => (
           <BlurFade key={l} delay={i * 0.05}><Stat label={l} sub={sub}><NumberTicker value={n} /></Stat></BlurFade>

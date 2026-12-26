@@ -24,6 +24,14 @@ from db.connection import test_database_url
 ADMIN_URL = test_database_url()  # also exits if it points at the production Neon endpoint
 
 
+@pytest.fixture(autouse=True)
+def _no_local_services(monkeypatch):
+    """main.py loads .env.local, which may point at local MinIO or an AI service. Tests set these themselves."""
+    for name in ("R2_ENDPOINT_URL", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET",
+                 "R2_ALLOW_INSECURE_ENDPOINT", "AI_API_BASE_URL", "AI_API_KEY", "AI_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+
+
 def _url(dbname: str) -> str:
     return make_conninfo(ADMIN_URL, dbname=dbname)
 

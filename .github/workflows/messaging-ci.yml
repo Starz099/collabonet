@@ -22,12 +22,14 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: node --test apps/web/tests/account.test.mjs
+      - run: node --test apps/web/tests/*.test.mjs
       - run: npm run build:web
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r apps/api/requirements-dev.txt
+      - run: ruff check .
+        working-directory: apps/api
       - run: python -m pytest
         working-directory: apps/api
         env:

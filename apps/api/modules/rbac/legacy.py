@@ -51,11 +51,24 @@ _map("brand.chat.participate", k.ORG_INBOX_MESSAGES_SEND_TEXT, k.ORG_INBOX_MESSA
      k.ORG_INBOX_MESSAGES_REACT, k.ORG_INBOX_MESSAGES_PIN, k.ORG_INBOX_MESSAGES_EDIT_OWN,
      k.ORG_INBOX_MESSAGES_DELETE_OWN, k.ORG_INBOX_NOTES_WRITE)
 _map("brand.chat.export", k.ORG_INBOX_CHAT_EXPORT)
+# Company-side additions: whoever could do the parent action before can do its sub-actions, never wider.
+_map("brand.creators.discover", k.ORG_DISCOVER_COMPARE_USE, k.ORG_DISCOVER_SEARCHES_SAVE, k.ORG_DISCOVER_SEARCHES_ALERTS,
+     k.ORG_DISCOVER_SEARCH_ADVANCED)
+_map("brand.briefs.draft", k.ORG_BRIEFS_DRAFT_DUPLICATE, k.ORG_BRIEFS_DRAFT_DELETE, k.ORG_BRIEFS_DRAFT_ATTACH_FILES,
+     k.ORG_BRIEFS_DRAFT_EDIT_BUDGET, k.ORG_BRIEFS_BUDGET_VIEW, k.ORG_BRIEFS_APPLICANTS_SHORTLIST,
+     k.ORG_BRIEFS_APPLICANTS_VIEW_QUOTES, cap=OWN)
+_map("brand.briefs.publish", k.ORG_BRIEFS_BUDGET_VIEW, k.ORG_BRIEFS_APPLICANTS_VIEW_QUOTES)
+_map("brand.events.draft", k.ORG_EVENTS_INVITEES_EDIT, k.ORG_EVENTS_ATTENDANCE_MARK, k.ORG_EVENTS_DEAL_ATTACH, cap=OWN)
+_map("brand.events.publish", k.ORG_EVENTS_INVITEES_EDIT, k.ORG_EVENTS_ATTENDANCE_MARK, k.ORG_EVENTS_DEAL_ATTACH)
+_map("brand.contracts.draft_send", k.ORG_INBOX_CONTRACT_PROPOSE)
+_map("brand.chat.participate", k.ORG_INBOX_PARTICIPANTS_ADD, k.ORG_INBOX_PARTICIPANTS_REMOVE, k.ORG_INBOX_AI_SUMMARIZE,
+     cap=OWN)
+_map("brand.outreach.reassign", k.ORG_INBOX_PARTICIPANTS_SET_PRIMARY)
 
 _map("brand.deals.view", k.ORG_DEALS_LIST_VIEW, k.ORG_DEALS_OVERVIEW_VIEW, k.ORG_DISPUTES_STATUS_VIEW,
      k.ORG_CONTRACTS_TERMS_VIEW, k.ORG_DELIVERABLES_LIST_VIEW, k.ORG_DELIVERABLES_FILES_VIEW,
      # Evidence and statements: members who work the deal (the call site does not accept view_only).
-     k.ORG_DISPUTES_EVIDENCE_UPLOAD)
+     k.ORG_DISPUTES_EVIDENCE_UPLOAD, k.ORG_DISPUTES_STATEMENT_WRITE, k.ORG_DISPUTES_DETAILS_VIEW)
 _map("brand.contracts.draft_send", k.ORG_DEALS_DEAL_CREATE, k.ORG_CONTRACTS_DRAFT_CREATE,
      k.ORG_CONTRACTS_VERSION_SEND, k.ORG_CONTRACTS_VERSION_WITHDRAW, k.ORG_CONTRACTS_CHANGES_REQUEST)
 _map("brand.contracts.sign", k.ORG_CONTRACTS_SIGNATURE_SIGN)
@@ -74,7 +87,7 @@ _map("brand.approvals.decide", k.ORG_APPROVALS_BRIEF_PUBLISH_DECIDE, k.ORG_APPRO
 _map("brand.disputes.request", k.ORG_DISPUTES_DISPUTE_REQUEST)
 _map("brand.disputes.raise", k.ORG_DISPUTES_DISPUTE_RAISE)
 _map("brand.disputes.decide_outcome", k.ORG_DISPUTES_OUTCOME_DECIDE)
-_map("brand.reviews.write", k.ORG_REVIEWS_REVIEW_SUBMIT)
+_map("brand.reviews.write", k.ORG_REVIEWS_REVIEW_SUBMIT, k.ORG_REVIEWS_REVIEW_DRAFT)
 
 _map("brand.team.view", k.ORG_TEAM_MEMBERS_VIEW)
 _map("brand.members.manage", k.ORG_TEAM_STAFF_CREATE, k.ORG_TEAM_MEMBERS_ASSIGN_ROLE, k.ORG_TEAM_MEMBERS_OFFBOARD,

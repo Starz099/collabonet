@@ -46,7 +46,7 @@ def health_db():
                 "where table_schema = 'public' and table_type = 'BASE TABLE'"
             ).fetchone()[0]
     except Exception as exc:  # report the class only, never the connection string
-        raise HTTPException(503, f"database unreachable: {type(exc).__name__}")
+        raise HTTPException(503, f"database unreachable: {type(exc).__name__}") from None
     return {
         "status": "ok",
         "postgres": version.split(",")[0],
@@ -79,6 +79,17 @@ def cron_expire_access(x_cron_secret: str = Header(default="")):
     return {"status": "ok", "ran_at": time.time(), "ended": {row["kind"]: row["ended"] for row in rows}}
 
 
+@app.post("/internal/jobs/outreach")
+def cron_outreach(x_cron_secret: str = Header(default="")):
+    """Expires claims, warns and releases idle owners, escalates unanswered handoffs. Safe to run repeatedly."""
+    check_cron_secret(x_cron_secret)
+    from modules.messaging.repository import connection
+    from modules.workspace import outreach_jobs
+    with connection() as conn:
+        done = outreach_jobs.run(conn)
+    return {"status": "ok", "ran_at": time.time(), **done}
+
+
 from modules.messaging.router import router as messaging_router
 app.include_router(messaging_router)
 
@@ -87,6 +98,9 @@ app.include_router(account_router)
 
 from modules.demo.router import router as demo_router
 app.include_router(demo_router)
+
+from modules.workspace import collisions
+app.include_router(collisions.router)
 
 from modules.rbac.router import router as rbac_router
 app.include_router(rbac_router)
@@ -114,3 +128,59 @@ from modules.workspace import creator_team, manager_actions
 for workspace_router in (creator_team.router, creator_team.me_router, manager_actions.router):
     app.include_router(workspace_router)
 app.add_exception_handler(AskMeFirst, manager_actions.queue_ask_me_first)
+
+# Creator profile, rate suggestions, saved briefs, leaving events and connection drafts.
+from modules.workspace import creator_drafts, creator_findwork, creator_profile, creator_rates
+
+for workspace_router in (creator_profile.router, creator_rates.router, creator_findwork.router, creator_drafts.router):
+    app.include_router(workspace_router)
+
+
+# Company centre: notifications, audit filters and export, settings, dashboard, setup checklist, ownership.
+from modules.company.register import routers as company_routers
+
+for company_router in company_routers:
+    app.include_router(company_router)
+
+
+# Deal room: owner and backup, participants, cancel, contract extras, deliverable files, refunds, ledger, invoices.
+from modules.workspace.deal_room import routers as deal_room_routers
+
+for deal_room_router in deal_room_routers:
+    app.include_router(deal_room_router)
+
+
+# Company operations: dispute evidence and pack, received reviews, approval policy, calendar, portfolio.
+from modules.workspace.company_ops import routers as company_ops_routers
+
+for company_ops_router in company_ops_routers:
+    app.include_router(company_ops_router)
+
+
+from modules.workspace.company_side import routers as company_side_routers
+
+for company_side_router in company_side_routers:
+    app.include_router(company_side_router)
+
+
+# Agency basics: dashboard, talent search and requests, the creator's answers, swaps and endings.
+from modules.workspace import (agency, agency_campaigns, agency_creator, agency_links, agency_pitches, agency_talent,
+                               agency_visibility)
+
+for agency_router in (agency.router, agency_talent.router, agency_creator.router, agency_visibility.router,
+                      agency_links.router, agency_pitches.router, agency_campaigns.router):
+    app.include_router(agency_router)
+
+
+# Last, so the specific /internal/jobs/... routes above and in the routers match first.
+@app.post("/internal/jobs/{schedule}")
+def cron_schedule(schedule: str, x_cron_secret: str = Header(default="")):
+    """The three Cloudflare cron triggers: frequent (5 minutes), hourly and daily. See modules/jobs.py."""
+    check_cron_secret(x_cron_secret)
+    from modules import jobs
+    if schedule not in jobs.SCHEDULES:
+        raise HTTPException(404, "Unknown schedule")
+    return {"status": "ok", "ran_at": time.time(), "jobs": jobs.run(schedule)}
+
+
+

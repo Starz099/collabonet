@@ -5,6 +5,7 @@ import { demoMode } from "../../auth.js";
 import { ORG, PEOPLE } from "../../lib/data.js";
 import { apiPermissions, payoutInput, platformKey, termsBody } from "./adapters.js";
 import { endOfDayIso, queuedMessage } from "../creator-team/model.js";
+import { creatorProfileHandlers } from "../creator-profile/handlers.js";
 
 const NOT_YET = "is not available in the API yet";
 const fail = (message) => { throw Object.assign(new Error(message), { status: 409 }); };
@@ -50,7 +51,12 @@ function portfolioItems(lines, existing) {
 
 export const HANDLERS = {
   // ---------- outreach ----------
-  CLAIM: async (ctx, a) => { await api(`${ctx.org}/outreach/${a.creatorId}/claim`, "POST", {}); return { toast: false }; },
+  CLAIM: async (ctx, a) => {
+    const campaign = a.refId && a.kind ? { target: a.kind, campaign_id: a.refId } : {};
+    const claim = await api(`${ctx.org}/outreach/${a.creatorId}/claim`, "POST", campaign);
+    const contact = claim?.manager_contact;
+    return contact ? { text: `${contact.owner_name} is already in contact with this creator's manager.`, tone: "warn" } : { toast: false };
+  },
   RELEASE_CLAIM: async (ctx, a) => {
     try { await api(`${ctx.org}/outreach/${a.creatorId}/claim`, "DELETE"); } catch { /* an invite or engagement keeps the claim */ }
     return { toast: false };
@@ -58,7 +64,8 @@ export const HANDLERS = {
   CLAIM_MANY: async (ctx, a) => {
     const check = { claimed: [], conflicts: [] };
     for (const id of a.creatorIds) {
-      try { await api(`${ctx.org}/outreach/${id}/claim`, "POST", {}); check.claimed.push(id); }
+      const campaign = a.refId && a.kind ? { target: a.kind, campaign_id: a.refId } : {};
+      try { await api(`${ctx.org}/outreach/${id}/claim`, "POST", campaign); check.claimed.push(id); }
       catch (e) { check.conflicts.push({ creatorId: id, reason: e.message }); }
     }
     ctx.setExtra({ lastCheck: check });
@@ -84,14 +91,15 @@ export const HANDLERS = {
   REQUEST_HANDOFF: async (ctx, a) => {
     const kind = { ask: "ask_owner", handoff: "handoff", delegation: "delegation", notify: "notify_when_free" }[a.mode];
     await api(`${ctx.org}/outreach/${a.creatorId}/handoff-requests`, "POST", {
-      kind, ...(a.reason?.trim() ? { reason: a.reason.trim() } : {}), ...(a.mode === "delegation" ? { target: "brief", campaign_id: a.briefId } : {}),
+      kind, ...(a.reason?.trim() ? { reason: a.reason.trim() } : {}), ...(a.mode === "delegation" ? { target: a.target || "brief", campaign_id: a.campaignId || a.briefId } : {}),
     });
     return { text: a.mode === "notify" ? "You will be notified when this creator is free." : "Sent to the relationship owner." };
   },
   APPROVAL_DECIDE: async (ctx, a) => {
     // Confirming a dispute freezes funds, so it carries a fresh verification for the deal.
     const ap = ctx.state.approvals.find((x) => x.id === a.approvalId);
-    const proof = a.approve && ap?.subjectType === "dispute" ? await stepUp("dispute_action", "deal", ap.dealId || fail("This request has no deal. Reload and try again.")) : null;
+    const purpose = ap?.subjectType === "dispute" ? "dispute_action" : ap?.subjectType === "payment_release" ? "release_funds" : null;
+    const proof = a.approve && purpose ? await stepUp(purpose, "deal", ap.dealId || fail("This request has no deal. Reload and try again.")) : null;
     await api(`${ctx.org}/approvals/${a.approvalId}/decision`, "POST", { decision: a.approve ? "approved" : "rejected", ...(proof ? { step_up_event_id: proof } : {}) });
     return a.approve ? { text: "Approved." } : { text: "Rejected. The requester is told.", tone: "warn" };
   },
@@ -383,6 +391,9 @@ export const HANDLERS = {
   AUDIT_NOTE: async () => ({ toast: false, reload: false }),
   TOAST: async (ctx, a) => ({ text: a.text, tone: a.tone || "bad", reload: false }),
 };
+
+// Creator profile, rate suggestions, saved briefs, leaving events and connection drafts (features/creator-profile).
+Object.assign(HANDLERS, creatorProfileHandlers(api, fail));
 
 // Shown when a page offers an action that has no endpoint yet.
 export const UNAVAILABLE = {

@@ -98,9 +98,10 @@ ROLE_MODULES = {
     "Viewer": ("organization", ("dashboard", "calendar", "roster", "portfolio", "team", "branches", "audit"), True),
     "Social Lead": ("branch", ("dashboard", "calendar", "roster"), False),
     "Agency Administrator": ("organization", ("dashboard", "team", "branches", "settings", "audit", "talent",
-                                             "opportunities"), False),
-    "Talent Manager": ("organization", ("dashboard", "talent", "campaigns", "inbox", "opportunities"), False),
-    "Coordinator": ("organization", ("dashboard", "talent", "opportunities"), True),
+                                             "opportunities", "brands", "pitches", "campaigns", "inbox"), False),
+    "Talent Manager": ("organization", ("dashboard", "talent", "campaigns", "inbox", "opportunities", "brands",
+                                        "pitches"), False),
+    "Coordinator": ("organization", ("dashboard", "talent", "opportunities", "pitches", "campaigns"), True),
 }
 
 # Old creator manager presets, also converted to new keys.
@@ -246,3 +247,4 @@ def assign(conn, org_id, member_id, role_id, branch_id=None, *, valid_from=None,
         VALUES (%s, %s, %s, %s, COALESCE(%s, now()), %s, %s)
         ON CONFLICT DO NOTHING
         """, (org_id, member_id, role_id, branch_id, valid_from, valid_until, granted_by))
+

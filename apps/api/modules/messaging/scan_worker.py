@@ -2,6 +2,7 @@
 python -m modules.messaging.scan_worker
 No browser or API operation can mark a file clean.
 """
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,7 +11,9 @@ from .repository import connection
 
 def scan_one():
     with connection() as c:
-        f=c.execute("""SELECT f.* FROM files f JOIN chat_uploads u ON u.file_id=f.id
+        f=c.execute("""SELECT f.* FROM files f JOIN (SELECT file_id,completed_at,expires_at FROM chat_uploads
+           UNION ALL SELECT file_id,completed_at,expires_at FROM deliverable_uploads WHERE discarded_at IS NULL
+           UNION ALL SELECT file_id,completed_at,expires_at FROM file_uploads) u ON u.file_id=f.id
            WHERE f.scan_status='pending' AND u.completed_at IS NOT NULL AND u.expires_at>now()
            ORDER BY u.completed_at LIMIT 1 FOR UPDATE OF f SKIP LOCKED""").fetchone()
         if not f: return False
@@ -38,5 +41,18 @@ def scan_one():
         c.execute("UPDATE files SET scan_status=%s WHERE id=%s",(status,f["id"]))
         return True
 
+def scan_batch(limit):
+    """Scan at most `limit` pending files. Returns how many were scanned."""
+    done=0
+    while done<limit and scan_one(): done+=1
+    return done
+
 if __name__=="__main__":
-    while scan_one(): pass
+    limit=int(os.getenv("SCAN_MAX_FILES","50"))
+    print(f"scan worker: scanned {scan_batch(limit)} file(s), limit {limit}",flush=True)
+    # SCAN_LOOP_SECONDS keeps the process running (local docker only). GitHub Actions runs once and exits.
+    if os.getenv("SCAN_LOOP_SECONDS"):
+        import time
+        while True:
+            time.sleep(int(os.environ["SCAN_LOOP_SECONDS"]))
+            scan_batch(limit)

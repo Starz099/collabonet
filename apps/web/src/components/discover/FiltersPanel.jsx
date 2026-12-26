@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Lock, Plus, X } from "lucide-react";
-import { EXCLUDES, FILTER_BY_ID, GROUPS, LIVE_PHASE, SHOW_COVERAGE_BELOW, advCount } from "../../lib/discover.js";
+import { FILTER_BY_ID, GROUPS, advCount, optionsFor } from "../../lib/discover.js";
 import { Button } from "../ui.jsx";
 import { FilterEditor } from "./FilterControls.jsx";
 import { cn } from "../../lib/cn.js";
@@ -14,25 +14,23 @@ const Mode = ({ mode, onToggle }) => (
   </button>
 );
 
-function FilterRow({ entry, filters, setFilter, toggleMode, creators, x }) {
-  const { def, cov, locked } = entry;
+function FilterRow({ entry, filters, setFilter, toggleMode, search }) {
+  const { def, locked } = entry;
   const cur = filters.find((f) => f.id === def.id);
   return (
     <div className={cn("py-3", locked && "opacity-70")}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="text-[13px] font-medium">{def.label}</span>
-        <span className="rounded bg-soft px-1 text-[10px] text-faint" title="Build phase">P{def.phase}</span>
-        {cov < SHOW_COVERAGE_BELOW && <span className="text-[11px] text-faint" title="Share of creators who have shared this data">{Math.round(cov * 100)}% have shared this</span>}
         {cur && <span className="ml-auto"><Mode mode={cur.mode} onToggle={() => toggleMode(def.id)} /></span>}
       </div>
       {locked
         ? <p className="flex items-center gap-1.5 text-xs text-muted"><Lock size={12} />{locked}</p>
-        : <FilterEditor def={def} value={cur?.value} onChange={(v) => setFilter(def.id, v)} creators={creators} x={x} />}
+        : <FilterEditor def={def} value={cur?.value} onChange={(v) => setFilter(def.id, v)} options={optionsFor(def, search.options)} limits={search.limits} currency={search.currency} advancedLocked={!search.can.advanced} />}
     </div>
   );
 }
 
-function AdvGroup({ node, onChange, onRemove, depth, entries, creators, x }) {
+function AdvGroup({ node, onChange, onRemove, depth, entries, search }) {
   const addable = entries.filter((e) => !e.locked);
   const setItems = (items) => onChange({ ...node, items });
   return (
@@ -51,11 +49,11 @@ function AdvGroup({ node, onChange, onRemove, depth, entries, creators, x }) {
       {node.items.length === 0 && <p className="text-xs text-faint">Empty. Add a condition or a nested group.</p>}
       <div className="space-y-2">
         {node.items.map((it, i) => it.items ? (
-          <AdvGroup key={i} node={it} depth={depth + 1} entries={entries} creators={creators} x={x} onChange={(n) => setItems(node.items.map((o, j) => (j === i ? n : o)))} onRemove={() => setItems(node.items.filter((_, j) => j !== i))} />
+          <AdvGroup key={i} node={it} depth={depth + 1} entries={entries} search={search} onChange={(n) => setItems(node.items.map((o, j) => (j === i ? n : o)))} onRemove={() => setItems(node.items.filter((_, j) => j !== i))} />
         ) : (
           <div key={i} className="rounded-lg border border-line bg-white p-2.5">
             <div className="mb-1.5 flex items-center justify-between"><span className="text-xs font-medium">{FILTER_BY_ID[it.id].label}</span><button type="button" onClick={() => setItems(node.items.filter((_, j) => j !== i))} className="text-faint hover:text-bad" aria-label="Remove condition"><X size={13} /></button></div>
-            <FilterEditor def={FILTER_BY_ID[it.id]} value={it.value} creators={creators} x={x} onChange={(v) => setItems(node.items.map((o, j) => (j === i ? { ...o, value: v } : o)))} />
+            <FilterEditor def={FILTER_BY_ID[it.id]} value={it.value} options={optionsFor(FILTER_BY_ID[it.id], search.options)} limits={search.limits} currency={search.currency} onChange={(v) => setItems(node.items.map((o, j) => (j === i ? { ...o, value: v } : o)))} />
           </div>
         ))}
       </div>
@@ -63,13 +61,13 @@ function AdvGroup({ node, onChange, onRemove, depth, entries, creators, x }) {
   );
 }
 
-export default function FiltersPanel({ open, onClose, entries, filters, setFilter, toggleMode, creators, x, count, excludes, setExcludes, adv, setAdv, onClear }) {
+export default function FiltersPanel({ open, onClose, entries, filters, setFilter, toggleMode, search, count, excludes, setExcludes, adv, setAdv, onClear, platforms }) {
   const [tab, setTab] = useState("filters");
   const [openKeys, setOpenKeys] = useState(["quick"]);
   const groups = [{ key: "quick", label: "Quick filters" }, ...GROUPS];
   const active = (g) => filters.filter((f) => entries.some((e) => e.def.id === f.id && e.def.group === g)).length;
   const toggleKey = (k) => setOpenKeys((o) => (o.includes(k) ? o.filter((x2) => x2 !== k) : [...o, k]));
-  const hasPlatform = x.platforms.length > 0;
+  const hasPlatform = platforms.length > 0;
 
   return createPortal(
     <AnimatePresence>
@@ -78,7 +76,7 @@ export default function FiltersPanel({ open, onClose, entries, filters, setFilte
           <motion.aside role="dialog" aria-label="All filters" initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 40, opacity: 0 }} transition={{ duration: 0.2 }}
             className="flex h-full w-full flex-col bg-white shadow-xl sm:max-w-lg" onMouseDown={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <div><h2 className="text-[15px] font-semibold">All filters</h2><p className="text-xs text-muted">OR inside a filter, AND across filters. Filters only use data your role may see.</p></div>
+              <div><h2 className="text-[15px] font-semibold">All filters</h2><p className="text-xs text-muted">OR inside a filter, AND across filters. Filters only use data your role may see, and run on every creator, not only the ones on screen.</p></div>
               <button onClick={onClose} className="rounded-md p-1 text-muted hover:bg-soft" aria-label="Close"><X size={16} /></button>
             </div>
             <div className="flex gap-1 border-b border-line px-4">
@@ -102,27 +100,31 @@ export default function FiltersPanel({ open, onClose, entries, filters, setFilte
                         </button>
                         {isOpen && (
                           <div className="divide-y divide-line pb-2">
-                            {list.map((e) => <FilterRow key={e.def.id} entry={e} filters={filters} setFilter={setFilter} toggleMode={toggleMode} creators={creators} x={x} />)}
-                            {g.key === "channels" && !hasPlatform && <p className="py-3 text-xs text-faint">Pick a platform to see platform-specific filters, such as YouTube watch-time retention.</p>}
+                            {list.map((e) => <FilterRow key={e.def.id} entry={e} filters={filters} setFilter={setFilter} toggleMode={toggleMode} search={search} />)}
+                            {g.key === "channels" && !hasPlatform && <p className="py-3 text-xs text-faint">Pick a platform to judge engagement, views and audience size on that platform alone.</p>}
                           </div>
                         )}
                       </section>
                     );
                   })}
-                  <section className="py-3">
-                    <p className="mb-2 text-sm font-medium">Exclude</p>
-                    <div className="space-y-1.5">
-                      {EXCLUDES.filter((e) => e.phase <= LIVE_PHASE).map((e) => (
-                        <label key={e.id} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="size-4 accent-[#0f6b5c]" checked={excludes.includes(e.id)} onChange={() => setExcludes((cur) => (cur.includes(e.id) ? cur.filter((i) => i !== e.id) : [...cur, e.id]))} />{e.label}</label>
-                      ))}
-                    </div>
-                  </section>
+                  {search.can.advanced && (search.options.exclude || []).length > 0 && (
+                    <section className="py-3">
+                      <p className="mb-2 text-sm font-medium">Exclude</p>
+                      <div className="space-y-1.5">
+                        {search.options.exclude.map((e) => (
+                          <label key={e.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="size-4 accent-[#0f6b5c]" checked={excludes.includes(e.value)} onChange={() => setExcludes((cur) => (cur.includes(e.value) ? cur.filter((i) => i !== e.value) : [...cur, e.value]))} />{e.label}</label>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                   <p className="pb-3 text-[11px] text-faint">Not filterable by design: a creator's age, gender, religion, caste, ethnicity, disability, health or marital status, private rate floors, and dispute history. Audience breakdowns are allowed and labeled as audience data.</p>
                 </>
               ) : (
                 <div className="space-y-3 py-1">
                   <p className="text-xs text-muted">Build a nested rule, for example "Hindi AND (Instagram OR YouTube) AND (Mumbai OR Delhi)". Conditions here work on top of your chips.</p>
-                  <AdvGroup node={adv} depth={0} entries={entries} creators={creators} x={x} onChange={setAdv} />
+                  {search.can.advanced
+                    ? <AdvGroup node={adv} depth={0} entries={entries} search={search} onChange={setAdv} />
+                    : <p className="flex items-center gap-1.5 text-xs text-muted"><Lock size={12} />Advanced rules need advanced search permission.</p>}
                   {advCount(adv) > 0 && <Button size="sm" variant="ghost" onClick={() => setAdv({ op: "AND", items: [] })}>Clear advanced rule</Button>}
                 </div>
               )}

@@ -2,12 +2,13 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from pydantic import AnyHttpUrl, Field
 
 from modules.rbac import keys as k
 
 from .access import Context, missing, org_grant, require_creator, require_org
+from .creator_profile import language_codes
 from .schemas import Currency, Input, Name, Note, Patch, Platform, ShortText, patch_row
 
 router = APIRouter(prefix="/api/v1", tags=["creators"])
@@ -106,10 +107,17 @@ def profile(creator_id: UUID, ctx: Context):
 @router.patch("/creators/{creator_id}/profile")
 def update_profile(creator_id: UUID, data: MediaKitPatch, ctx: Context):
     conn, uid = ctx
-    actor = require_creator(conn, uid, creator_id, k.CREATOR_PROFILE_MEDIAKIT_EDIT_BIO)
     changes = data.changes()
-    if "is_discoverable" in changes and actor["manager_id"]:
-        raise HTTPException(403, "Only the creator can change profile visibility")
+    # Each part of the Media Kit has its own key: bio and languages, portfolio items, discoverability (creator-only).
+    parts = {k.CREATOR_PROFILE_MEDIAKIT_EDIT_BIO: bool(set(changes) - {"portfolio", "is_discoverable"}) or not changes,
+             k.CREATOR_PROFILE_MEDIAKIT_EDIT_PORTFOLIO: "portfolio" in changes,
+             k.CREATOR_PROFILE_DISCOVERABLE_TOGGLE: "is_discoverable" in changes}
+    actor = None
+    for key, needed in parts.items():
+        if needed:
+            actor = require_creator(conn, uid, creator_id, key)
+    if "languages" in changes:
+        changes["languages"] = language_codes(conn, changes["languages"])
     genre_ids = changes.pop("genre_ids", None)
     portfolio = changes.pop("portfolio", None)
     conn.execute("SELECT id FROM creators WHERE id=%s FOR UPDATE", (creator_id,))
@@ -182,35 +190,23 @@ def update_rates(creator_id: UUID, data: RatePatch, ctx: Context):
     return public_profile(conn, creator_id, private=True)
 
 
-@router.get("/organizations/{org_id}/creators")
-def discover(org_id: UUID, ctx: Context, q: str = Query("", max_length=120),
-             genre: str = Query("", max_length=120), platform: Platform | None = None,
-             city: str = Query("", max_length=120), min_followers: int = Query(0, ge=0, le=2147483647),
-             limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
-    conn, uid = ctx
-    require_org(conn, uid, org_id, k.ORG_DISCOVER_SEARCH_RUN, collection=True, conditions=("view_only",))
-    rows = conn.execute("SELECT result.*,COALESCE(chip.chip,'available') AS outreach_status FROM (" + PROFILE + """
-        WHERE c.status='active' AND c.is_discoverable
-          AND (%s='' OR position(lower(%s) in lower(concat_ws(' ',c.display_name,c.handle,c.headline,c.city,c.bio)))>0)
-          AND (%s='' OR lower(c.city)=lower(%s))
-          AND (%s='' OR EXISTS (
-              SELECT 1 FROM creator_genres cg JOIN genres g ON g.id=cg.genre_id
-              WHERE cg.creator_id=c.id AND (g.slug=%s OR lower(g.name)=lower(%s))))
-          AND ((%s::social_platform IS NULL AND %s=0) OR EXISTS (
-              SELECT 1 FROM creator_platforms p WHERE p.creator_id=c.id
-              AND (%s::social_platform IS NULL OR p.platform=%s)
-              AND (%s=0 OR p.follower_count >= %s)))
-        ORDER BY c.display_name,c.id LIMIT %s OFFSET %s
-        ) result LEFT JOIN v_outreach_chip chip ON chip.org_id=%s AND chip.creator_id=result.id
-        ORDER BY result.display_name,result.id
-        """, (q.strip(), q.strip(), city.strip(), city.strip(), genre, genre, genre, platform,
-              min_followers, platform, platform, min_followers, min_followers, limit + 1, offset, org_id)).fetchall()
-    return {"creators": rows[:limit], "next_offset": offset + limit if len(rows) > limit else None}
+# GET /organizations/{org_id}/creators (Discover search) lives in discover_search.py.
 
 
 @router.get("/organizations/{org_id}/creators/{creator_id}")
 def media_kit(org_id: UUID, creator_id: UUID, ctx: Context):
     conn, uid = ctx
+    row = read_kit(conn, uid, org_id, creator_id)
+    # Every open is logged (design 5.5): who opened which kit and when.
+    conn.execute("""
+        INSERT INTO creator_kit_views(org_id,creator_id,member_id)
+        SELECT %s,%s,m.id FROM org_members m WHERE m.org_id=%s AND m.user_id=%s AND m.status='active'
+        """, (org_id, creator_id, org_id, uid))
+    return row
+
+
+def read_kit(conn, uid, org_id, creator_id):
+    """The media kit as this member may see it. Opening it is logged by `media_kit`, comparing is not."""
     require_org(conn, uid, org_id, k.ORG_DISCOVER_MEDIAKIT_VIEW, collection=True, conditions=("view_only",))
     row = public_profile(conn, creator_id, discoverable=True)
     rate_grant = org_grant(conn, uid, org_id, k.ORG_DISCOVER_MEDIAKIT_VIEW_RATES, collection=True)

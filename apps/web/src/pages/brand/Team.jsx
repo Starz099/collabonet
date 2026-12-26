@@ -9,15 +9,16 @@ import AddEmployee from "../../features/team/AddEmployee.jsx";
 import Branches from "../../features/team/Branches.jsx";
 import Budgets from "../../features/team/Budgets.jsx";
 import Reassignments from "../../features/team/Reassignments.jsx";
+import OutreachRules from "../../features/collisions/OutreachRules.jsx";
 import { ErrorState, NoAccess, Skeleton, useResource } from "../../features/team/common.jsx";
 import { staffRow } from "../../features/team/model.js";
 import { Card, Empty, PageHeader, Tabs } from "../../components/ui.jsx";
 
 // Team & Access (flow v3, 21.1). Everything shown comes from the API; controls follow /me permissions.
-export default function Team() {
+export default function Team({ initialTab = "members" }) {
   const { state, session, reload } = useApp();
   const orgId = session.orgId;
-  const [tab, setTab] = useState("members");
+  const [tab, setTab] = useState(initialTab);
   const [adding, setAdding] = useState(false);
   const [archivedBranches, setArchivedBranches] = useState(false);
   const can = (keys) => canAny(session, keys);
@@ -34,11 +35,6 @@ export default function Team() {
   const activeBranches = allBranches.filter((b) => b.status === "active");
   const roles = roleRes.data?.roles || [];
   const refresh = useCallback(async () => { await Promise.all([team.retry(), branchRes.retry(), reload()]); }, [team.retry, branchRes.retry, reload]); // eslint-disable-line react-hooks/exhaustive-deps
-  const rules = [
-    org.data?.claim_lock_minutes != null && ["Soft claim lock", `${org.data.claim_lock_minutes} minutes`],
-    org.data?.decline_cooldown_days != null && ["Cooldown after a decline", `${org.data.decline_cooldown_days} days`],
-  ].filter(Boolean);
-
   const tabs = [
     { key: "members", label: "Members", count: team.data ? members.filter((m) => m.status !== "removed").length : undefined, disabled: !canMembers },
     { key: "roles", label: "Roles", disabled: !canRoles },
@@ -46,7 +42,7 @@ export default function Team() {
     { key: "budgets", label: "Budgets", disabled: !can(["org.branches.budgets.view", "org.branches.budgets.set"]) },
     { key: "reassignments", label: "Reassignments", count: team.data?.reassignments?.length || undefined, disabled: !can(["org.team.reassignment.decide"]) },
     { key: "audit", label: "Activity", disabled: !can(["org.audit.activity.view"]) },
-    ...(rules.length ? [{ key: "rules", label: "Outreach rules" }] : []),
+    { key: "rules", label: "Outreach rules", disabled: !can(["org.outreach.status.view", "org.outreach.rules.edit"]) },
   ];
 
   return (
@@ -77,11 +73,7 @@ export default function Team() {
         </Card>
       ))}
 
-      {tab === "rules" && (
-        <Card className="divide-y divide-line px-5">
-          {rules.map(([l, v]) => <div key={l} className="flex items-center justify-between py-3 text-sm"><span className="text-muted">{l}</span><span className="font-medium">{v}</span></div>)}
-        </Card>
-      )}
+      {tab === "rules" && <OutreachRules />}
 
       {adding && <AddEmployee session={session} branches={activeBranches} roles={roles} canListRoles={canRoles}
         onClose={() => setAdding(false)} onCreated={refresh}

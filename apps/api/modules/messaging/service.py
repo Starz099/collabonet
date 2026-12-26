@@ -4,7 +4,7 @@ from .repository import event, throttle
 
 def conversations(conn, uid):
     rows = conn.execute("""SELECT t.id,t.thread_type,t.last_message_at,
-        COALESCE(o.name,c.display_name) AS brand_name,c.display_name AS creator_name,
+        COALESCE(o.name,c.display_name) AS brand_name,c.display_name AS creator_name,ao.name AS agency_name,t.org_id,t.agency_org_id,t.creator_id,
         oc.display_name AS other_name,c.owner_user_id AS creator_owner,
         COALESCE(r.pinned,false) pinned,COALESCE(r.muted,false) muted,COALESCE(r.archived,false) archived,
         (SELECT count(*) FROM chat_messages m LEFT JOIN chat_messages lr ON lr.id=r.last_read_message_id
@@ -15,19 +15,26 @@ def conversations(conn, uid):
         ,(SELECT m.sender_user_id FROM chat_messages m WHERE m.thread_id=t.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1) last_sender,
         (SELECT origin_type FROM chat_thread_origins WHERE thread_id=t.id ORDER BY id LIMIT 1) origin_type
         FROM chat_threads t JOIN chat_participants p ON p.thread_id=t.id AND p.user_id=%s AND p.removed_at IS NULL
-        JOIN creators c ON c.id=t.creator_id LEFT JOIN creators oc ON oc.id=t.other_creator_id
-        LEFT JOIN organizations o ON o.id=t.org_id LEFT JOIN chat_read_state r ON r.thread_id=t.id AND r.user_id=%s
+        LEFT JOIN creators c ON c.id=t.creator_id LEFT JOIN creators oc ON oc.id=t.other_creator_id
+        LEFT JOIN organizations o ON o.id=t.org_id LEFT JOIN organizations ao ON ao.id=t.agency_org_id LEFT JOIN chat_read_state r ON r.thread_id=t.id AND r.user_id=%s
         ORDER BY pinned DESC,t.last_message_at DESC NULLS LAST,t.id""",(uid,uid,uid)).fetchall()
     result=[]
     for row in rows:
         p=allowed(conn,row["id"],uid)
         if not p: continue
-        row["name"] = (row["creator_name"] if p["side"]=="brand" else row["brand_name"]) if row["thread_type"]=="brand_creator" else (
-            row["other_name"] if row["creator_owner"]==uid else row["creator_name"])
+        if row["thread_type"]=="brand_agency":
+            row["name"] = row["brand_name"] if p["side"]=="agency" else row["agency_name"]
+        else:
+            row["name"] = (row["creator_name"] if p["side"]=="brand" else row["brand_name"]) if row["thread_type"]=="brand_creator" else (
+                row["other_name"] if row["creator_owner"]==uid else row["creator_name"])
+        row["workspace_id"] = row["agency_org_id"] if p["side"]=="agency" else row["org_id"] if p["side"]=="brand" else row["creator_id"]
         row["preview_mine"]=row.pop("last_sender")==uid
         row["can_write"]=bool(allowed(conn,row["id"],uid,True))
+        # The private side channel (creator.inbox.side_channel.*) and brand notes have their own keys.
+        row["can_notes"]=row["thread_type"]=="brand_creator" and bool(allowed(conn,row["id"],uid,"notes_read"))
+        row["can_notes_write"]=row["thread_type"]=="brand_creator" and bool(allowed(conn,row["id"],uid,"notes_write"))
         row["side"]=p["side"]
-        for k in ("creator_owner","brand_name","creator_name","other_name"): row.pop(k,None)
+        for k in ("creator_owner","brand_name","creator_name","other_name","agency_name","creator_id","org_id","agency_org_id"): row.pop(k,None)
         result.append(row)
     return result
 
@@ -79,7 +86,7 @@ def send(conn, thread_id, uid, data):
     for action in sorted(message_actions(data.body,[f["mime_type"] for f in files])):
         require(conn,thread_id,uid,action)
     kind="voice_note" if len(files)==1 and files[0]["mime_type"].startswith("audio/") else "attachment" if files else "text"
-    capacity="brand_member" if p["side"]=="brand" else "manager_on_behalf" if p["creator_manager_id"] else "self"
+    capacity="brand_member" if p["side"] in ("brand","agency") else "manager_on_behalf" if p["creator_manager_id"] else "self"
     row=conn.execute("""INSERT INTO chat_messages(thread_id,sender_participant_id,sender_user_id,capacity,kind,body,reply_to_message_id,client_id,created_at)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()) RETURNING id""",
         (thread_id,p["id"],uid,capacity,kind,data.body.strip() or None,data.reply_to,data.client_id)).fetchone()
@@ -149,3 +156,5 @@ def open_conversation(conn, uid, data):
     require(conn,tid,uid,True)
     event(conn,tid,"conversation.updated")
     return row
+
+

@@ -1,0 +1,50 @@
+name: Scan uploaded files
+
+# Render's free runtime cannot run ClamAV, so uploaded files are scanned here.
+# Reads pending files from the production database, downloads them from R2, scans them and writes
+# files.scan_status. Repository secrets: DATABASE_URL, R2_ENDPOINT_URL, R2_ACCESS_KEY_ID,
+# R2_SECRET_ACCESS_KEY, R2_BUCKET. GitHub masks secret values in logs and this job never echoes them.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+# A new run waits for the previous one instead of scanning the same files twice.
+concurrency:
+  group: scan-files
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install ClamAV and file
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam file
+      - name: Refresh signatures
+        run: |
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet
+      - name: Install Python dependencies
+        run: pip install -r apps/api/requirements.txt
+      - name: Scan pending files
+        working-directory: apps/api
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          SCAN_MAX_FILES: "50"
+        run: python -m modules.messaging.scan_worker

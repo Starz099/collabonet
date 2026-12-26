@@ -6,7 +6,6 @@ and every grant or role change is subject to the subset rule.
 from datetime import datetime, timedelta, timezone
 
 from db.seed import sid
-from db.seed_team import SOCIAL_LEAD
 from tests.test_demo_workspace import ORG, demo, sql, step_up  # noqa: F401 - demo fixture and helpers
 
 MUMBAI, DELHI = str(sid("branch:mum")), str(sid("branch:del"))

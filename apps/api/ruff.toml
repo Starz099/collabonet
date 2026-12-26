@@ -1,0 +1,13 @@
+target-version = "py312"
+line-length = 130
+extend-exclude = [".venv"]
+
+[lint]
+# Pyflakes (undefined names, unused imports and variables), syntax errors and bugbear (likely bugs).
+select = ["F", "E9", "B"]
+# FastAPI declares dependencies as parameter defaults: Depends(...), Query(...), Header(...).
+ignore = ["B008"]
+
+[lint.per-file-ignores]
+# pytest fixtures are imported from another test module and then requested by name as a parameter.
+"tests/*" = ["F811"]

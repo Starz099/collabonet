@@ -18,7 +18,7 @@ function useOutside(open, setOpen) {
   return ref;
 }
 
-export function SavedSearchMenu({ searches, history, person, canSave, canSaveNow, onSave, onOpen, onOpenHistory, onDelete, onDuplicate, onRename, onAlerts }) {
+export function SavedSearchMenu({ searches, history, person, canSave, canSaveNow, onSave, onOpen, onOpenHistory, onDelete, onDuplicate, onRename, onAlerts, visibilities = VIS }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [vis, setVis] = useState("Private");
@@ -48,7 +48,7 @@ export function SavedSearchMenu({ searches, history, person, canSave, canSaveNow
               <p className="mb-1.5 text-xs font-medium">Save this search</p>
               <div className="flex gap-2">
                 <Input className="h-8 text-[13px]" placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
-                <Select className="h-8 w-32 text-[13px]" value={vis} onChange={(e) => setVis(e.target.value)} aria-label="Visibility">{VIS.map((v) => <option key={v}>{v}</option>)}</Select>
+                <Select className="h-8 w-32 text-[13px]" value={vis} onChange={(e) => setVis(e.target.value)} aria-label="Visibility">{visibilities.map((v) => <option key={v}>{v}</option>)}</Select>
               </div>
               <Button size="sm" className="mt-2" disabled={!name.trim() || !canSaveNow} onClick={() => { onSave(name.trim(), vis); setName(""); }}>Save</Button>
               {!canSaveNow ? <p className="mt-1 text-[11px] text-faint">Nothing to save yet. Close this menu, add a filter, search text or a campaign, then save.</p> : !name.trim() && <p className="mt-1 text-[11px] text-faint">Type a name to enable Save.</p>}
@@ -108,10 +108,10 @@ export function SaveToList({ lists, onAdd, onCreate }) {
   );
 }
 
-export function ListsModal({ open, onClose, lists, person, canManage, canExport, onVisibility, onRemove, onDelete, onExport }) {
+export function ListsModal({ open, onClose, lists, person, canManage, canExport, onVisibility, onRemove, onDelete, onExport, visibilities = VIS, exportQuota }) {
   return (
     <Modal open={open} onClose={onClose} wide title="Creator lists">
-      <p className="mb-3 text-xs text-muted">Lists are planning tools. They never claim a creator or block a colleague. Export happens from a list, only for permitted roles, and is logged.</p>
+      <p className="mb-3 text-xs text-muted">Lists are planning tools. They never claim a creator or block a colleague. Export happens from a list, only for permitted roles, and is logged.{exportQuota ? ` ${exportQuota.remaining} of ${exportQuota.daily_limit} exports left today.` : ""}</p>
       {lists.length === 0 && <p className="py-6 text-center text-sm text-muted">No lists yet. Select creators and choose Save to list.</p>}
       <div className="space-y-3">
         {lists.map((l) => {
@@ -121,8 +121,8 @@ export function ListsModal({ open, onClose, lists, person, canManage, canExport,
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-medium">{l.name}</p><span className="text-xs text-faint">{l.ids.length} creator{l.ids.length === 1 ? "" : "s"} · {mine ? "yours" : `by ${l.ownerName}`}</span>
                 <div className="ml-auto flex items-center gap-2">
-                  {mine && canManage ? <Select className="h-8 w-32 text-[13px]" value={l.visibility} onChange={(e) => onVisibility(l, e.target.value)} aria-label="Visibility">{VIS.map((v) => <option key={v}>{v}</option>)}</Select> : <Chip>{l.visibility}</Chip>}
-                  {canExport && <Button size="sm" variant="secondary" onClick={() => onExport(l)}><Download size={13} />Export</Button>}
+                  {mine && canManage ? <Select className="h-8 w-32 text-[13px]" value={l.visibility} onChange={(e) => onVisibility(l, e.target.value)} aria-label="Visibility">{visibilities.map((v) => <option key={v}>{v}</option>)}</Select> : <Chip>{l.visibility}</Chip>}
+                  {canExport && <Button size="sm" variant="secondary" disabled={exportQuota?.remaining === 0} title={exportQuota?.remaining === 0 ? "Daily export limit reached" : ""} onClick={() => onExport(l)}><Download size={13} />Export</Button>}
                   {mine && canManage && <button className="rounded p-1 text-faint hover:bg-red-50 hover:text-bad" title="Delete list" onClick={() => onDelete(l)}><Trash2 size={14} /></button>}
                 </div>
               </div>
