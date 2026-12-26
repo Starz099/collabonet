@@ -1,0 +1,99 @@
+@import "@fontsource-variable/red-hat-text";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/red-hat-mono";
+
+/*
+ * Collabonet design tokens.
+ *
+ * This file is intentionally not imported by the running app yet. It is the
+ * source of truth for the future Tailwind theme and component variants.
+ */
+:root {
+  color-scheme: light;
+
+  /* Brand accents */
+  --ds-color-accent-lime: #c9f236;
+  --ds-color-on-accent-lime: #111315;
+  --ds-color-periwinkle-container: #e4e5fd;
+  --ds-color-on-periwinkle-container: #181a2b;
+  --ds-color-info-container: #e0f2fe;
+  --ds-color-on-info-container: #0369a1;
+  --ds-color-unread-container: #fde8e8;
+  --ds-color-on-unread-container: #b91c1c;
+  --ds-color-shell-canvas: #f4f3ef;
+  --ds-color-card-border: #e6e4dd;
+
+  /* Semantic color roles */
+  --ds-color-primary: #111315;
+  --ds-color-on-primary: #ffffff;
+  --ds-color-primary-container: #1a1c1e;
+  --ds-color-on-primary-container: #838486;
+  --ds-color-secondary: #526600;
+  --ds-color-on-secondary: #ffffff;
+  --ds-color-secondary-container: #c9f236;
+  --ds-color-on-secondary-container: #171e00;
+  --ds-color-tertiary: #2d2f41;
+  --ds-color-on-tertiary: #ffffff;
+  --ds-color-tertiary-container: #e4e5fd;
+  --ds-color-on-tertiary-container: #181a2b;
+  --ds-color-error: #ba1a1a;
+  --ds-color-on-error: #ffffff;
+  --ds-color-error-container: #ffdad6;
+  --ds-color-on-error-container: #93000a;
+  --ds-color-background: #f4f3ef;
+  --ds-color-on-background: #1b1c1a;
+  --ds-color-surface: #faf9f6;
+  --ds-color-surface-dim: #dbdad6;
+  --ds-color-surface-bright: #ffffff;
+  --ds-color-surface-container-lowest: #ffffff;
+  --ds-color-surface-container-low: #f5f4f0;
+  --ds-color-surface-container: #efeeea;
+  --ds-color-surface-container-high: #e9e8e4;
+  --ds-color-surface-container-highest: #e3e2df;
+  --ds-color-on-surface: #1b1c1a;
+  --ds-color-surface-variant: #e1e2e6;
+  --ds-color-on-surface-variant: #5c5e62;
+  --ds-color-outline: #75777a;
+  --ds-color-outline-variant: #e6e4dd;
+  --ds-color-inverse-surface: #30312e;
+  --ds-color-inverse-on-surface: #f2f1ed;
+  --ds-color-inverse-primary: #c6c6c9;
+  --ds-color-shadow: #000000;
+  --ds-color-scrim: #000000;
+
+  /* Typography */
+  --ds-font-display: "Red Hat Text Variable", "Red Hat Text", ui-sans-serif, system-ui, sans-serif;
+  --ds-font-body: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --ds-font-mono: "Red Hat Mono Variable", "Red Hat Mono", ui-monospace, monospace;
+
+  /* Spacing */
+  --ds-spacing-gutter-xs: 4px;
+  --ds-spacing-gutter-sm: 8px;
+  --ds-spacing-gutter-md: 12px;
+  --ds-spacing-gutter-lg: 16px;
+  --ds-spacing-gutter-xl: 20px;
+  --ds-spacing-gutter-2xl: 24px;
+  --ds-spacing-shell-inset: 16px;
+  --ds-spacing-panel-pad: 24px;
+
+  /* Shape */
+  --ds-radius-sm: 8px;
+  --ds-radius-default: 12px;
+  --ds-radius-md: 14px;
+  --ds-radius-lg: 16px;
+  --ds-radius-xl: 22px;
+  --ds-radius-2xl: 28px;
+  --ds-radius-full: 9999px;
+
+  /* Motion */
+  --ds-duration-state-change: 120ms;
+  --ds-duration-surface-enter: 220ms;
+  --ds-ease-state-change: ease-out;
+  --ds-ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Elevation */
+  --ds-shadow-card: 0 1px 2px color-mix(in srgb, var(--ds-color-shadow) 5%, transparent),
+    0 8px 24px color-mix(in srgb, var(--ds-color-shadow) 4%, transparent);
+  --ds-shadow-card-hover: 0 2px 4px color-mix(in srgb, var(--ds-color-shadow) 6%, transparent),
+    0 12px 32px color-mix(in srgb, var(--ds-color-shadow) 8%, transparent);
+}

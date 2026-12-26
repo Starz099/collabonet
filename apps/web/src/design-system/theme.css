@@ -1,0 +1,239 @@
+@import "./tokens.css";
+
+/*
+ * Tailwind v4 theme. Import this file after `@import "tailwindcss";` when the
+ * app is ready to adopt the design system. It is not imported yet.
+ */
+@theme inline {
+  --color-accent-lime: var(--ds-color-accent-lime);
+  --color-on-accent-lime: var(--ds-color-on-accent-lime);
+  --color-periwinkle-container: var(--ds-color-periwinkle-container);
+  --color-on-periwinkle-container: var(--ds-color-on-periwinkle-container);
+  --color-info-container: var(--ds-color-info-container);
+  --color-on-info-container: var(--ds-color-on-info-container);
+  --color-unread-container: var(--ds-color-unread-container);
+  --color-on-unread-container: var(--ds-color-on-unread-container);
+  --color-shell-canvas: var(--ds-color-shell-canvas);
+  --color-card-border: var(--ds-color-card-border);
+
+  --color-primary: var(--ds-color-primary);
+  --color-on-primary: var(--ds-color-on-primary);
+  --color-primary-container: var(--ds-color-primary-container);
+  --color-on-primary-container: var(--ds-color-on-primary-container);
+  --color-secondary: var(--ds-color-secondary);
+  --color-on-secondary: var(--ds-color-on-secondary);
+  --color-secondary-container: var(--ds-color-secondary-container);
+  --color-on-secondary-container: var(--ds-color-on-secondary-container);
+  --color-tertiary: var(--ds-color-tertiary);
+  --color-on-tertiary: var(--ds-color-on-tertiary);
+  --color-tertiary-container: var(--ds-color-tertiary-container);
+  --color-on-tertiary-container: var(--ds-color-on-tertiary-container);
+  --color-error: var(--ds-color-error);
+  --color-on-error: var(--ds-color-on-error);
+  --color-error-container: var(--ds-color-error-container);
+  --color-on-error-container: var(--ds-color-on-error-container);
+  --color-background: var(--ds-color-background);
+  --color-on-background: var(--ds-color-on-background);
+  --color-surface: var(--ds-color-surface);
+  --color-surface-dim: var(--ds-color-surface-dim);
+  --color-surface-bright: var(--ds-color-surface-bright);
+  --color-surface-container-lowest: var(--ds-color-surface-container-lowest);
+  --color-surface-container-low: var(--ds-color-surface-container-low);
+  --color-surface-container: var(--ds-color-surface-container);
+  --color-surface-container-high: var(--ds-color-surface-container-high);
+  --color-surface-container-highest: var(--ds-color-surface-container-highest);
+  --color-on-surface: var(--ds-color-on-surface);
+  --color-surface-variant: var(--ds-color-surface-variant);
+  --color-on-surface-variant: var(--ds-color-on-surface-variant);
+  --color-outline: var(--ds-color-outline);
+  --color-outline-variant: var(--ds-color-outline-variant);
+  --color-inverse-surface: var(--ds-color-inverse-surface);
+  --color-inverse-on-surface: var(--ds-color-inverse-on-surface);
+  --color-inverse-primary: var(--ds-color-inverse-primary);
+  --color-shadow: var(--ds-color-shadow);
+  --color-scrim: var(--ds-color-scrim);
+
+  /* Familiar shadcn-style aliases, mapped to the design's semantic roles. */
+  --color-foreground: var(--ds-color-on-background);
+  --color-card: var(--ds-color-surface-container-lowest);
+  --color-card-foreground: var(--ds-color-on-surface);
+  --color-muted-foreground: var(--ds-color-on-surface-variant);
+  --color-border: var(--ds-color-card-border);
+  --color-input: var(--ds-color-card-border);
+  --color-ring: var(--ds-color-primary);
+  --color-destructive: var(--ds-color-error);
+  --color-destructive-foreground: var(--ds-color-on-error);
+}
+
+@theme {
+  --font-display: var(--ds-font-display);
+  --font-sans: var(--ds-font-body);
+  --font-body: var(--ds-font-body);
+  --font-mono: var(--ds-font-mono);
+
+  /* Type scale: size / line-height / weight / tracking. */
+  --text-display-lg: 36px;
+  --text-display-lg--line-height: 42px;
+  --text-display-lg--font-weight: 600;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg-mobile: 28px;
+  --text-display-lg-mobile--line-height: 34px;
+  --text-display-lg-mobile--font-weight: 600;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-headline-lg: 24px;
+  --text-headline-lg--line-height: 30px;
+  --text-headline-lg--font-weight: 600;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-md: 20px;
+  --text-headline-md--line-height: 26px;
+  --text-headline-md--font-weight: 600;
+  --text-headline-md--letter-spacing: -0.15px;
+  --text-title-lg: 16px;
+  --text-title-lg--line-height: 22px;
+  --text-title-lg--font-weight: 600;
+  --text-title-lg--letter-spacing: 0px;
+  --text-title-md: 14px;
+  --text-title-md--line-height: 20px;
+  --text-title-md--font-weight: 600;
+  --text-title-md--letter-spacing: 0px;
+  --text-body-md: 13px;
+  --text-body-md--line-height: 18px;
+  --text-body-md--font-weight: 400;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-sm: 12px;
+  --text-body-sm--line-height: 16px;
+  --text-body-sm--font-weight: 400;
+  --text-body-sm--letter-spacing: 0px;
+  --text-label-lg: 13px;
+  --text-label-lg--line-height: 18px;
+  --text-label-lg--font-weight: 500;
+  --text-label-lg--letter-spacing: 0px;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--font-weight: 500;
+  --text-label-md--letter-spacing: 0px;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--font-weight: 600;
+  --text-label-sm--letter-spacing: 0.4px;
+  --text-mono-sm: 12px;
+  --text-mono-sm--line-height: 16px;
+  --text-mono-sm--font-weight: 500;
+  --text-mono-sm--letter-spacing: 0px;
+
+  /* Named spacing */
+  --spacing-gutter-xs: var(--ds-spacing-gutter-xs);
+  --spacing-gutter-sm: var(--ds-spacing-gutter-sm);
+  --spacing-gutter-md: var(--ds-spacing-gutter-md);
+  --spacing-gutter-lg: var(--ds-spacing-gutter-lg);
+  --spacing-gutter-xl: var(--ds-spacing-gutter-xl);
+  --spacing-gutter-2xl: var(--ds-spacing-gutter-2xl);
+  --spacing-shell-inset: var(--ds-spacing-shell-inset);
+  --spacing-panel-pad: var(--ds-spacing-panel-pad);
+
+  /* Shape, motion and elevation */
+  --radius-sm: var(--ds-radius-sm);
+  --radius-card: var(--ds-radius-default);
+  --radius-md: var(--ds-radius-md);
+  --radius-lg: var(--ds-radius-lg);
+  --radius-xl: var(--ds-radius-xl);
+  --radius-2xl: var(--ds-radius-2xl);
+  --radius-full: var(--ds-radius-full);
+  --ease-state-change: var(--ds-ease-state-change);
+  --ease-surface-enter: var(--ds-ease-surface-enter);
+  --shadow-card: var(--ds-shadow-card);
+  --shadow-card-hover: var(--ds-shadow-card-hover);
+}
+
+/* Complete type styles pair the right family with each named size. */
+@utility type-display-lg {
+  font-family: var(--ds-font-display);
+  font-size: var(--text-display-lg);
+  line-height: var(--text-display-lg--line-height);
+  font-weight: var(--text-display-lg--font-weight);
+  letter-spacing: var(--text-display-lg--letter-spacing);
+}
+@utility type-display-lg-mobile {
+  font-family: var(--ds-font-display);
+  font-size: var(--text-display-lg-mobile);
+  line-height: var(--text-display-lg-mobile--line-height);
+  font-weight: var(--text-display-lg-mobile--font-weight);
+  letter-spacing: var(--text-display-lg-mobile--letter-spacing);
+}
+@utility type-headline-lg {
+  font-family: var(--ds-font-display);
+  font-size: var(--text-headline-lg);
+  line-height: var(--text-headline-lg--line-height);
+  font-weight: var(--text-headline-lg--font-weight);
+  letter-spacing: var(--text-headline-lg--letter-spacing);
+}
+@utility type-headline-md {
+  font-family: var(--ds-font-display);
+  font-size: var(--text-headline-md);
+  line-height: var(--text-headline-md--line-height);
+  font-weight: var(--text-headline-md--font-weight);
+  letter-spacing: var(--text-headline-md--letter-spacing);
+}
+@utility type-title-lg {
+  font-family: var(--ds-font-display);
+  font-size: var(--text-title-lg);
+  line-height: var(--text-title-lg--line-height);
+  font-weight: var(--text-title-lg--font-weight);
+  letter-spacing: var(--text-title-lg--letter-spacing);
+}
+@utility type-title-md {
+  font-family: var(--ds-font-body);
+  font-size: var(--text-title-md);
+  line-height: var(--text-title-md--line-height);
+  font-weight: var(--text-title-md--font-weight);
+  letter-spacing: var(--text-title-md--letter-spacing);
+}
+@utility type-body-md {
+  font-family: var(--ds-font-body);
+  font-size: var(--text-body-md);
+  line-height: var(--text-body-md--line-height);
+  font-weight: var(--text-body-md--font-weight);
+  letter-spacing: var(--text-body-md--letter-spacing);
+}
+@utility type-body-sm {
+  font-family: var(--ds-font-body);
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+  font-weight: var(--text-body-sm--font-weight);
+  letter-spacing: var(--text-body-sm--letter-spacing);
+}
+@utility type-label-lg {
+  font-family: var(--ds-font-body);
+  font-size: var(--text-label-lg);
+  line-height: var(--text-label-lg--line-height);
+  font-weight: var(--text-label-lg--font-weight);
+  letter-spacing: var(--text-label-lg--letter-spacing);
+}
+@utility type-label-md {
+  font-family: var(--ds-font-body);
+  font-size: var(--text-label-md);
+  line-height: var(--text-label-md--line-height);
+  font-weight: var(--text-label-md--font-weight);
+  letter-spacing: var(--text-label-md--letter-spacing);
+}
+@utility type-label-sm {
+  font-family: var(--ds-font-body);
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
+  letter-spacing: var(--text-label-sm--letter-spacing);
+}
+@utility type-mono-sm {
+  font-family: var(--ds-font-mono);
+  font-size: var(--text-mono-sm);
+  line-height: var(--text-mono-sm--line-height);
+  font-weight: var(--text-mono-sm--font-weight);
+  letter-spacing: var(--text-mono-sm--letter-spacing);
+}
+
+@utility duration-state-change {
+  transition-duration: var(--ds-duration-state-change);
+}
+@utility duration-surface-enter {
+  transition-duration: var(--ds-duration-surface-enter);
+}

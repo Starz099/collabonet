@@ -13,6 +13,7 @@
 | 2026-12-26 | f34d020 | Phases 5 and 6: branches, employees, creator roles and managers |
 | 2026-12-26 | bcf7ee3 | Phases 10 to 13: agency representation, visibility, campaigns, demo walkthrough (`docs/agency.md`) |
 | 2026-12-26 | ef5e54c | Find Work redesign, brief publishing fix (`docs/findwork-redesign-pr.md`) |
+| 2026-12-26 | uncommitted | Isolated Tailwind v4 / shadcn-style design-system seed in `apps/web/src/design-system/`; not yet imported by the app |
 
 Phases 7 to 9 of the flow-v3 build checklist are not named in any commit message. Before assuming they are done or missing, read section 26 of `docs/md/markdown-new/collabonet-flow-v3.md` and grep tests/migrations for the topic.
 

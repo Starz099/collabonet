@@ -28,6 +28,13 @@ The old teal accent is retired. Do not reintroduce it. `highlight` measures
 about 1.1:1 against white, so it must never be a text, border or focus-ring
 colour.
 
+An isolated Tailwind v4 design-system seed now lives in
+`apps/web/src/design-system/` (`tokens.css`, `theme.css`, `tokens.js`,
+`variants.js`). It captures the supplied Collabonet reference palette,
+Red Hat Text / Instrument Sans / Red Hat Mono type scale, spacing, radii,
+motion and component variants. It is intentionally not imported by `index.css`
+or used by the running app yet.
+
 ## Shell
 
 `components/Shell.jsx` renders the 240px sidebar (wordmark, workspace context
