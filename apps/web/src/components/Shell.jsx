@@ -14,7 +14,7 @@ import { ActingAsBanner } from "../features/creator-team/ManagerView.jsx";
 import InviteNotice from "../features/creator-team/InviteNotice.jsx";
 import NotificationBell from "../features/company/NotificationBell.jsx";
 import { Brandmark } from "./Brandmark.jsx";
-import { ShellUtilitiesCtx } from "./PageLayout.jsx";
+import { ShellUtilitiesCtx } from "./ShellSlots.jsx";
 import TabStrip from "./tabs/TabStrip.jsx";
 import TabHost from "./tabs/TabHost.jsx";
 import { TabsProvider, useTabs } from "./tabs/TabsContext.jsx";

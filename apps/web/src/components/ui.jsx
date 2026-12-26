@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Fingerprint, Lock, X, Check } from "lucide-react";
 import { cn } from "../lib/cn.js";
 import { BlurFade } from "./magicui/blur-fade.jsx";
+import { useShellUtilities } from "./ShellSlots.jsx";
 
 export function Button({ variant = "primary", size = "md", className, disabled, title, ...p }) {
   const v = {
@@ -54,15 +55,21 @@ export const CardHead = ({ title, action, sub }) => (
 );
 
 export function PageHeader({ title, sub, actions, back }) {
+  // Workspace controls published by the shell render alongside the page's own
+  // actions, so every module gets the same header row as the dashboard.
+  const utilities = useShellUtilities();
   return (
     <BlurFade>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           {back}
-          <h1 className="text-[22px] font-semibold tracking-tight">{title}</h1>
+          <h1 className="text-[26px] font-semibold tracking-tight">{title}</h1>
           {sub && <p className="mt-1 max-w-2xl text-sm text-muted">{sub}</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          {utilities}
+          {actions}
+        </div>
       </div>
     </BlurFade>
   );
