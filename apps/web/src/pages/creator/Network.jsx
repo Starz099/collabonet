@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { BadgeCheck } from "lucide-react";
 import { useApp } from "../../store.jsx";
-import { CREATORS, creatorById } from "../../lib/data.js";
+import { creatorById } from "../../lib/data.js";
 import { authorize } from "../../lib/perms.js";
+import { FILTER_BY_ID, emptyAdv, filterObject, isEmptyValue } from "../../lib/discover.js";
 import { useCreatorExtras } from "../../features/creator-profile/api.js";
+import CreatorFilters from "../../features/creator-search/CreatorFilters.jsx";
+import { useCreatorOptions, useCreatorResults } from "../../features/creator-search/useCreatorSearch.js";
+import { NoMatch, SkeletonCards } from "../../components/discover/States.jsx";
 import { Avatar, Button, Card, Chip, Empty, Field, Modal, PageHeader, Tabs, Textarea } from "../../components/ui.jsx";
 import { StatusChip } from "../../components/bits.jsx";
 
@@ -27,18 +31,60 @@ export default function Network() {
   const incoming = c.requests.filter((r) => r.toId === me);
   const outgoing = c.requests.filter((r) => r.fromId === me);
   const rel = (id) => (c.connections.includes(id) ? "Connected" : outgoing.find((r) => r.toId === id && r.status === "pending") ? "Requested" : incoming.find((r) => r.fromId === id && r.status === "pending") ? "Wants to connect" : null);
+
+  // Discover tab: the same filters as brand Discover, over the creator directory endpoint.
+  const [filters, setFilters] = useState([]);
+  const [query, setQuery] = useState("");
+  const [strict, setStrict] = useState(true);
+  const [adv, setAdv] = useState(emptyAdv());
+  const [sort, setSort] = useState("");
+  const options = useCreatorOptions(me ? `/creators/${me}/network/directory/filters` : "", tab === "discover");
+  const object = useMemo(() => filterObject({
+    live: filters.filter((f) => FILTER_BY_ID[f.id] && !isEmptyValue(FILTER_BY_ID[f.id], f.value)),
+    text: query, strict, adv,
+  }), [filters, query, strict, adv]);
+  const results = useCreatorResults(me ? `/creators/${me}/network/directory` : "", { object, sort, enabled: tab === "discover" && !!me });
+  const clear = () => { setFilters([]); setQuery(""); setStrict(true); setAdv(emptyAdv()); setSort(""); };
   return (
     <>
       <PageHeader title="Network" sub="Meet other creators and collaborate. Chat opens only after the other creator accepts your request." />
       <Tabs value={tab} onChange={setTab} tabs={[{ key: "discover", label: "Discover" }, { key: "connections", label: "Connections", count: c.connections.length }, { key: "requests", label: "Requests", count: incoming.filter((r) => r.status === "pending").length }, { key: "collabs", label: "Collaborations", count: c.collabs.length }, ...(draft.ok || drafts.length ? [{ key: "drafts", label: "Drafts", count: drafts.length }] : [])]} />
       {tab === "discover" && (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {CREATORS.filter((x) => x.id !== me).map((x) => (
-            <Card key={x.id} className="lift p-5">
-              <div className="flex items-center gap-3"><Avatar name={x.name} /><div className="min-w-0"><p className="flex items-center gap-1 text-sm font-medium">{x.name}{x.verified && <BadgeCheck size={13} className="text-accent" />}</p><p className="text-xs text-muted">{x.city} · {x.genres.join(", ")}</p></div></div>
-              <div className="mt-4">{rel(x.id) ? <Chip tone={rel(x.id) === "Connected" ? "ok" : "info"}>{rel(x.id)}</Chip> : <Button size="sm" disabled={!canStart} title={canStart ? "" : send.reason} onClick={() => { setTo(x); setText(""); }}>{send.ok ? "Send collaboration request" : "Draft collaboration request"}</Button>}</div>
-            </Card>
-          ))}
+        <div className="space-y-4">
+          <CreatorFilters catalog={options} filters={filters} setFilters={setFilters} text={query} setText={setQuery}
+            strict={strict} setStrict={setStrict} adv={adv} setAdv={setAdv} sort={sort} setSort={setSort}
+            total={results.total} pending={results.loading} onClear={clear} />
+          {results.error ? (
+            <Empty title="Creators could not load" text={results.error.message || "Try again."} action={<Button size="sm" onClick={results.retry}>Try again</Button>} />
+          ) : results.loading && !results.items.length ? <SkeletonCards n={6} /> : !results.items.length ? (
+            results.blocker
+              ? <NoMatch blocker={results.blocker} label={FILTER_BY_ID[results.blocker.id]?.label || results.blocker.id} strict={strict}
+                  onRelax={() => setFilters((f) => f.filter((x) => x.id !== results.blocker.id))} onFlexible={() => setStrict(false)} onClear={clear} />
+              : <Empty title="No creators found" text="Try fewer filters, a different genre or a wider follower range." action={<Button size="sm" variant="secondary" onClick={clear}>Clear filters</Button>} />
+          ) : (
+            <>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {results.items.map((x) => {
+                  const status = rel(x.id);
+                  return (
+                    <Card key={x.id} className="lift p-5">
+                      <div className="flex items-center gap-3">
+                        <Avatar name={x.display_name} />
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1 text-sm font-medium"><span className="truncate">{x.display_name}</span>{x.verification_status === "verified" && <BadgeCheck size={13} className="text-accent" />}</p>
+                          <p className="truncate text-xs text-muted">{[x.city, x.genres?.join(", ")].filter(Boolean).join(" · ")}</p>
+                        </div>
+                      </div>
+                      {x.headline && <p className="mt-2 line-clamp-2 text-sm text-muted">{x.headline}</p>}
+                      {x.platforms?.length > 0 && <p className="mt-2 text-xs text-muted">{x.platforms.map((p) => p.platform).join(" · ")}</p>}
+                      <div className="mt-4">{status ? <Chip tone={status === "Connected" ? "ok" : "info"}>{status}</Chip> : <Button size="sm" disabled={!canStart} title={canStart ? "" : send.reason} onClick={() => { setTo({ id: x.id, name: x.display_name }); setText(""); }}>{send.ok ? "Send collaboration request" : "Draft collaboration request"}</Button>}</div>
+                    </Card>
+                  );
+                })}
+              </div>
+              {results.next != null && <div className="text-center"><Button variant="secondary" onClick={results.more}>Show more</Button></div>}
+            </>
+          )}
         </div>
       )}
       {tab === "connections" && (c.connections.length === 0 ? <Empty title="No connections yet" /> : <Card className="divide-y divide-line">{c.connections.map((id) => <div key={id} className="flex items-center gap-3 px-5 py-3.5 text-sm"><Avatar name={creatorById(id).name} size={28} /><span className="flex-1 font-medium">{creatorById(id).name}</span><Chip tone="ok">Connected</Chip></div>)}</Card>)}

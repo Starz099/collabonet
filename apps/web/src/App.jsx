@@ -31,7 +31,8 @@ import AgencyInbox from "./pages/agency/Inbox.jsx";
 import CreatorAgency from "./pages/creator/Agency.jsx";
 import DisputeRoom from "./pages/brand/DisputeRoom.jsx";
 import CreatorHome from "./pages/creator/Home.jsx";
-import FindWork from "./pages/creator/FindWork.jsx";
+// Find Work is its own route chunk; its detail panel, apply sheet and compare load lazily inside it.
+const FindWork = lazy(() => import("./pages/creator/FindWork.jsx"));
 import Invites from "./pages/creator/Invites.jsx";
 import Network from "./pages/creator/Network.jsx";
 import Profile from "./pages/creator/Profile.jsx";
@@ -70,6 +71,7 @@ function RequirePersona({ persona }) {
 const B = ({ keys, name, children }) => <Gate persona="brand" keys={keys} name={name}>{children}</Gate>;
 const A = ({ keys, name, children }) => <Gate persona="agency" keys={keys} name={name}>{children}</Gate>;
 const C = ({ keys, name, ownerOnly, children }) => <Gate persona="creator" keys={keys} ownerOnly={ownerOnly} name={name}>{children}</Gate>;
+const FindWorkFallback = () => <div className="mx-auto max-w-[680px] space-y-4 pt-3" aria-busy="true"><div className="fw-shimmer h-11 rounded-xl" /><div className="fw-shimmer h-10 rounded-xl" />{[0, 1].map((i) => <div key={i} className="fw-shimmer h-96 rounded-2xl" />)}</div>;
 
 export default function App() {
   return (
@@ -122,7 +124,7 @@ export default function App() {
       <Route path="/creator" element={<RequirePersona persona="creator" />}>
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<CreatorHome />} />
-        <Route path="find-work" element={<C keys={[CREATOR.briefs]} name="Find Work"><FindWork /></C>} />
+        <Route path="find-work/*" element={<C keys={[CREATOR.briefs]} name="Find Work"><Suspense fallback={<FindWorkFallback />}><FindWork /></Suspense></C>} />
         <Route path="invites" element={<C keys={[CREATOR.invites]} name="Invites & Applications"><Invites /></C>} />
         <Route path="network" element={<C keys={[CREATOR.network]} name="Network"><Network /></C>} />
         <Route path="deals" element={<Deals />} />

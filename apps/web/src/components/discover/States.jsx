@@ -14,17 +14,39 @@ export const SkeletonCards = ({ n = 6 }) => (
   </div>
 );
 
-export function NoMatch({ blocker, label, onRelax, onFlexible, strict, onClear }) {
+// `noun` and `text` let other searches (Find Work) reuse it; Discover keeps the defaults.
+export function NoMatch({ blocker, label, onRelax, onFlexible, strict, onClear, noun = "creators", text, relaxLabel = "Relax this filter", flexibleLabel = "Switch to Flexible", extra }) {
   return (
-    <Empty title="No creators match every mandatory filter"
-      text={blocker && blocker.gain > 0 ? `"${label}" removes the most creators. Relaxing it would show ${blocker.gain}.` : "Try removing a filter, or switch to Flexible to see close matches."}
+    <Empty title={`No ${noun} match every mandatory filter`}
+      text={text || (blocker && blocker.gain > 0 ? `"${label}" removes the most ${noun}. Relaxing it would show ${blocker.gain}.` : "Try removing a filter, or switch to Flexible to see close matches.")}
       action={<div className="flex flex-wrap justify-center gap-2">
-        {blocker && blocker.gain > 0 && <Button size="sm" onClick={onRelax}>Relax this filter</Button>}
-        {strict && <Button size="sm" variant="secondary" onClick={onFlexible}>Switch to Flexible</Button>}
+        {blocker && blocker.gain > 0 && <Button size="sm" onClick={onRelax}>{relaxLabel}</Button>}
+        {strict && <Button size="sm" variant="secondary" onClick={onFlexible}>{flexibleLabel}</Button>}
         <Button size="sm" variant="ghost" onClick={onClear}>Clear filters</Button>
+        {extra}
       </div>} />
   );
 }
+
+// Find Work skeletons: the same shape as the real cards (avatar, cover, two lines, pills, action bar), so nothing jumps
+// when the data arrives. The shimmer sweeps with background-position and stops under reduced motion.
+const S = ({ className }) => <div className={`fw-shimmer rounded ${className}`} />;
+export const FeedCardSkeleton = () => (
+  <div className="overflow-hidden rounded-2xl border border-line bg-white" aria-hidden="true">
+    <div className="flex items-center gap-3 p-4"><S className="size-10 rounded-full" /><div className="flex-1 space-y-2"><S className="h-3.5 w-2/5" /><S className="h-3 w-1/4" /></div></div>
+    <S className="aspect-[4/3] w-full rounded-none sm:aspect-video" />
+    <div className="space-y-3 p-4"><S className="h-4 w-4/5" /><S className="h-4 w-3/5" /><S className="h-5 w-1/3" />
+      <div className="flex gap-2"><S className="h-6 w-16 rounded-full" /><S className="h-6 w-20 rounded-full" /><S className="h-6 w-14 rounded-full" /></div></div>
+    <div className="flex gap-2 border-t border-line p-3"><S className="h-9 flex-1 rounded-lg" /><S className="size-9 rounded-lg" /><S className="size-9 rounded-lg" /><S className="size-9 rounded-lg" /></div>
+  </div>
+);
+export const EventCardSkeleton = () => (
+  <div className="flex gap-4 rounded-2xl border border-line bg-white p-4" aria-hidden="true">
+    <S className="h-24 w-20 shrink-0 rounded-xl" />
+    <div className="flex-1 space-y-2.5"><S className="h-4 w-3/4" /><S className="h-3 w-1/2" /><S className="h-1.5 w-full rounded-full" />
+      <div className="flex gap-2"><S className="h-6 w-16 rounded-full" /><S className="h-6 w-24 rounded-full" /></div><S className="h-9 w-32 rounded-lg" /></div>
+  </div>
+);
 
 export const InsufficientData = ({ count, labels, onInclude }) => (
   <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-soft px-4 py-3 text-sm">

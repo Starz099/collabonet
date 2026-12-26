@@ -117,8 +117,9 @@ export const HANDLERS = {
       title: b.title.trim(), description: b.description.trim() || b.title.trim(), budget_amount: String(b.budget),
       deadline: b.deadline ? localStart(b.deadline, "23:59") : null, branch_id: ORG.branchIds[b.branch] || null,
       platforms: (b.platforms || []).map(platformKey), genres: b.genre ? [b.genre] : [],
-      deliverables: b.deliverables.split(",").map((t) => t.trim()).filter(Boolean).map((title) => ({ title })),
+      deliverables: b.deliverables.split(",").map((t) => t.trim()).filter(Boolean).map((title) => ({ title, ...(b.formats?.[title] ? { format: b.formats[title] } : {}) })),
       required_creator_count: Number(b.needed) || 1,
+      ...(b.extra || {}),
     });
     return { text: "Brief saved as a draft." };
   },
@@ -135,6 +136,7 @@ export const HANDLERS = {
       ends_at: new Date(new Date(starts).getTime() + 3 * 3600000).toISOString(), venue_name: e.venue.trim(), capacity: Number(e.capacity),
       requires_approval: e.mode === "walkin" && !!e.approval, is_paid: !!e.paid, branch_id: ORG.branchIds[e.branch] || null,
       ...(e.description?.trim() ? { description: e.description.trim() } : {}),
+      ...(e.extra || {}),
     });
     return { text: "Event saved as a draft." };
   },

@@ -6,6 +6,7 @@ import { Button, Confirm, Field, Input, Modal, Select, Textarea } from "../../co
 import { platforms } from "../creators/workspaces.js";
 import { api, orgPath } from "../company-side/api.js";
 import { useResource } from "../team/common.jsx";
+import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf } from "./FindWorkFields.jsx";
 
 const day = (iso) => (iso ? new Date(new Date(iso) - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -44,6 +45,9 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
     min_followers: detail.min_followers ?? "", required_creator_count: detail.required_creator_count, platforms: detail.platforms,
     genres: detail.genres, deliverables: detail.deliverables.map((d) => d.title).join("\n"),
   });
+  const [extra, setExtra] = useState(briefExtrasOf(detail));
+  const [formats, setFormats] = useState(Object.fromEntries(detail.deliverables.filter((d) => d.format).map((d) => [d.title, d.format])));
+  const titles = f.deliverables.split("\n").map((t) => t.trim()).filter(Boolean);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -55,14 +59,14 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
     const old = new Map(detail.deliverables.map((d) => [d.title, d]));
     const deliverables = f.deliverables.split("\n").map((t) => t.trim()).filter(Boolean).map((title) => {
       const o = old.get(title);
-      return { title, platform: o?.platform || null, quantity: o?.quantity || 1, due_at: o?.due_at || null, acceptance_criteria: o?.acceptance_criteria || null };
+      return { title, platform: o?.platform || null, format: formats[title] || null, quantity: o?.quantity || 1, due_at: o?.due_at || null, acceptance_criteria: o?.acceptance_criteria || null };
     });
     try {
       await api(`${base}/briefs/${detail.id}`, "PUT", {
         title: f.title.trim(), description: f.description.trim(), budget_amount: String(f.budget_amount),
         deadline: f.deadline ? new Date(f.deadline + "T23:59:00").toISOString() : null,
         min_followers: f.min_followers === "" ? null : Number(f.min_followers), required_creator_count: Number(f.required_creator_count) || 1,
-        platforms: f.platforms, genres: f.genres, deliverables,
+        platforms: f.platforms, genres: f.genres, deliverables, ...briefExtrasBody(extra),
       });
       await onSaved();
     } catch (e) { setError(e.message); setBusy(false); }
@@ -80,6 +84,8 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
         <Field label="Minimum followers"><Input type="number" min={0} value={f.min_followers} onChange={(e) => set("min_followers", e.target.value)} /></Field>
         <Field label="Platforms" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{platforms.map((pl) => <label key={pl} className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.platforms.includes(pl)} onChange={() => toggle("platforms", pl)} />{pl}</label>)}</div></Field>
         <Field label="Genres" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{(genres.data?.genres || []).map((g) => <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.genres.includes(g.name)} onChange={() => toggle("genres", g.name)} />{g.name}</label>)}</div></Field>
+        <BriefExtraFields value={extra} onChange={setExtra} />
+        <DeliverableFormats titles={titles} formats={formats} onChange={setFormats} />
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-bad">{error}</p>}
     </Modal>

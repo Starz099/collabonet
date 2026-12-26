@@ -104,17 +104,17 @@ def duplicate_brief(org_id: UUID, brief_id: UUID, ctx: Context):
     cap = member["approval_limit"] if member["approval_limit"] is not None else source["budget_amount"]
     new_id = conn.execute("""
         INSERT INTO briefs(org_id,branch_id,owner_member_id,title,description,budget_amount,budget_cap,currency,
-            deadline,min_followers,required_creator_count)
+            deadline,min_followers,required_creator_count,compensation,location_mode,location_city,language)
         SELECT org_id,branch_id,%s,left(title,112) || ' (copy)',description,budget_amount,%s,currency,deadline,
-               min_followers,required_creator_count FROM briefs WHERE id=%s RETURNING id
+               min_followers,required_creator_count,compensation,location_mode,location_city,language FROM briefs WHERE id=%s RETURNING id
         """, (member["id"], cap, brief_id)).fetchone()["id"]
     conn.execute("INSERT INTO brief_platforms(brief_id,platform) SELECT %s,platform FROM brief_platforms WHERE brief_id=%s",
                  (new_id, brief_id))
     conn.execute("INSERT INTO brief_genres(brief_id,genre_id) SELECT %s,genre_id FROM brief_genres WHERE brief_id=%s",
                  (new_id, brief_id))
     conn.execute("""
-        INSERT INTO brief_deliverables(brief_id,position,title,platform,quantity,due_at,acceptance_criteria)
-        SELECT %s,position,title,platform,quantity,due_at,acceptance_criteria FROM brief_deliverables WHERE brief_id=%s
+        INSERT INTO brief_deliverables(brief_id,position,title,platform,format,quantity,due_at,acceptance_criteria)
+        SELECT %s,position,title,platform,format,quantity,due_at,acceptance_criteria FROM brief_deliverables WHERE brief_id=%s
         """, (new_id, brief_id))
     audit(conn, uid, "brief.duplicated", "brief", new_id, org_id=org_id, metadata={"from": str(brief_id)})
     return read_brief(conn, new_id)

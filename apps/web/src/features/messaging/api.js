@@ -35,7 +35,10 @@ export async function api(path, method="GET", body, signal) {
     tokens.assertCurrent(generation);
     if(!res.ok){
       const detail=result.detail;
-      throw authError(typeof detail==="string"?detail:detail?.message||"Request failed ("+res.status+")",res.status,detail?.code||"api_rejected");
+      // FastAPI validation errors are a list: show the first field and its message.
+      const first=Array.isArray(detail)?detail[0]:null;
+      const listed=first?.msg?`${(first.loc||[]).filter((x)=>x!=="body").join(".")||"Input"}: ${first.msg.replace(/^Value error, /,"")}`:null;
+      throw authError(typeof detail==="string"?detail:listed||detail?.message||"Request failed ("+res.status+")",res.status,detail?.code||"api_rejected");
     }
     return result;
   }catch(e){

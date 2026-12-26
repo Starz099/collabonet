@@ -4,7 +4,7 @@ Sub-permissions: org.events.draft.edit, org.events.invitees.edit, org.events.att
 org.events.deal.attach (modules/rbac/keys.py). Invitations reuse the outreach flow, so claims and the
 manager contact lock keep working.
 """
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter
@@ -14,7 +14,7 @@ from modules.rbac import keys as k
 
 from . import outreach
 from .access import Context, conflict, missing, org_grant, require_org
-from .campaigns import REGISTRATIONS, campaign_grant, load_event, read_event
+from .campaigns import REGISTRATIONS, EventDeliverable, campaign_grant, load_event, read_event, write_event_children
 from .common import audit, membership
 from .contract_access import can_view_confidential_contract
 from .schemas import Input, Name, Note, Platform, ShortText
@@ -34,6 +34,12 @@ class EventPatch(Input):
     requires_approval: bool | None = None
     is_paid: bool | None = None
     platforms: list[Platform] | None = Field(None, max_length=12)
+    venue_address: ShortText | None = None
+    online_url: Annotated[str, Field(pattern=r"^https://[^\s\x00]+$", max_length=500)] | None = None
+    verified_creators_only: bool | None = None
+    min_followers: int | None = Field(None, ge=0)
+    genres: list[Name] | None = Field(None, max_length=20)
+    deliverables: list[EventDeliverable] | None = Field(None, max_length=20)
 
     @model_validator(mode="after")
     def not_empty(self):
@@ -92,15 +98,17 @@ def edit_event(org_id: UUID, event_id: UUID, data: EventPatch, ctx: Context):
         raise conflict("This event can no longer be edited")
     changes = data.model_dump(exclude_unset=True)
     platforms = changes.pop("platforms", None)
+    genres = changes.pop("genres", None)
+    changes.pop("deliverables", None)
     pending = event["approval_request_id"] and conn.execute(
         "SELECT 1 FROM approval_requests WHERE id=%s AND status='pending'", (event["approval_request_id"],)).fetchone()
     if event["status"] == "draft" and pending:
         raise conflict("This draft is waiting for approval")
     if event["status"] != "draft":
         # Once guests can see it, the time, the mode and the paid flag are fixed. Capacity and details can change.
-        locked = {"starts_at", "ends_at", "is_paid", "requires_approval"} & changes.keys()
+        locked = {"starts_at", "ends_at", "is_paid", "requires_approval", "verified_creators_only", "min_followers"} & changes.keys()
         if locked:
-            raise conflict("A published event keeps its time, approval rule and paid flag")
+            raise conflict("A published event keeps its time, approval rule, paid flag and who may join")
     starts = changes.get("starts_at", event["starts_at"])
     ends = changes.get("ends_at", event["ends_at"])
     if ends <= starts:
@@ -113,10 +121,7 @@ def edit_event(org_id: UUID, event_id: UUID, data: EventPatch, ctx: Context):
     if changes:
         assignments = ",".join(f"{column}=%s" for column in changes)
         conn.execute(f"UPDATE events SET {assignments} WHERE id=%s", (*changes.values(), event_id))  # noqa: S608 - keys come from the model
-    if platforms is not None:
-        conn.execute("DELETE FROM event_platforms WHERE event_id=%s", (event_id,))
-        for platform in dict.fromkeys(platforms):
-            conn.execute("INSERT INTO event_platforms(event_id,platform) VALUES (%s,%s)", (event_id, platform))
+    write_event_children(conn, event_id, platforms, genres, data.deliverables)
     if event["status"] in ("published", "full"):
         full = confirmed(conn, event_id) >= capacity
         conn.execute("UPDATE events SET status=%s WHERE id=%s", ("full" if full else "published", event_id))

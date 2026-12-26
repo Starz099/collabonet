@@ -12,6 +12,7 @@ import { BulkInviteModal, OutreachChip } from "../../components/InviteFlow.jsx";
 import { ProposeContract } from "../../components/TermsForm.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 import { EventPanels, EventToolbar } from "../../features/briefs-events/EventTools.jsx";
+import { EventExtraFields, eventExtrasBody, eventExtrasOf } from "../../features/briefs-events/FindWorkFields.jsx";
 
 const eventTone = { draft: "muted", pending_approval: "warn", published: "ok", full: "info", live: "accent", ended: "muted", cancelled: "bad" };
 const shown = (e) => (["published", "full"].includes(e.status) ? (e.date < TODAY ? "ended" : e.date === TODAY ? "live" : e.status) : e.status);
@@ -19,12 +20,21 @@ const shown = (e) => (["published", "full"].includes(e.status) ? (e.date < TODAY
 export const confirmed = (e) => (typeof e.confirmedCount === "number" ? e.confirmedCount : e.attendees.filter((a) => a.status === "confirmed").length);
 
 function EventEditor({ open, onClose }) {
-  const { act, session } = useApp();
+  const { act, session, lastError } = useApp();
   const p = session.person;
   const [f, setF] = useState({ title: "", mode: "walkin", date: "", venue: "", capacity: 20, approval: false, paid: false, description: "", branch: p.branch || ORG.branches[0] || "" });
+  const [extra, setExtra] = useState(eventExtrasOf());
+  const [saving, setSaving] = useState({ busy: false, error: "" });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  // Close only once the draft is saved; on failure keep the form and say why.
+  const save = async () => {
+    setSaving({ busy: true, error: "" });
+    const saved = await act("EVENT_SAVE", { event: { ...f, capacity: Number(f.capacity), extra: eventExtrasBody(extra) } });
+    setSaving({ busy: false, error: saved ? "" : lastError() || "The event was not saved. Check the fields and try again." });
+    if (saved) onClose();
+  };
   return (
-    <Modal open={open} onClose={onClose} wide title="New event" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!f.title || !f.date || !f.venue} onClick={() => { if (act("EVENT_SAVE", { event: { ...f, capacity: Number(f.capacity) } })) onClose(); }}>Save draft</Button></>}>
+    <Modal open={open} onClose={onClose} wide title="New event" footer={<>{saving.error && <span role="alert" className="mr-auto text-xs text-bad">{saving.error}</span>}<Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!f.title || !f.date || !f.venue || saving.busy} onClick={save}>{saving.busy ? "Saving..." : "Save draft"}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Title" className="sm:col-span-2"><Input value={f.title} onChange={(e) => set("title", e.target.value)} /></Field>
         <Field label="Mode" hint={f.mode === "walkin" ? "Listed in Find Work. Creators tap Join." : "Not listed. Only invitees see it."}><Select value={f.mode} onChange={(e) => set("mode", e.target.value)}><option value="walkin">Walk-in (open)</option><option value="invite">Invite-only</option></Select></Field>
@@ -35,6 +45,7 @@ function EventEditor({ open, onClose }) {
         {f.mode === "walkin" && <label className="flex items-center gap-3 text-sm"><Toggle checked={f.approval} onChange={(v) => set("approval", v)} />Host approves each walk-in</label>}
         <label className="flex items-center gap-3 text-sm"><Toggle checked={f.paid} onChange={(v) => set("paid", v)} />Paid participation (attach a deal)</label>
         {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
+        <EventExtraFields value={extra} onChange={setExtra} />
       </div>
     </Modal>
   );

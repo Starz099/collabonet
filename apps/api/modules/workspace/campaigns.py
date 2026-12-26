@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import AwareDatetime, Field, model_validator
 
 from modules.rbac import keys as k
@@ -21,13 +21,13 @@ BUDGET_CAP = ("within_brief_budget_cap", "within_budget_cap")
 BRIEF = """
 SELECT b.id,b.org_id,o.name AS organization_name,b.branch_id,br.name AS branch,b.owner_member_id,
     u.full_name AS owner_name,b.title,b.description,b.budget_amount,b.budget_cap,b.currency,b.deadline,
-    b.min_followers,b.required_creator_count,
+    b.min_followers,b.required_creator_count,b.compensation,b.location_mode,b.location_city,b.language,
     CASE WHEN b.status='draft' AND ar.status='pending' THEN 'pending_approval' ELSE b.status::text END AS status,
     b.published_at,b.closed_at,b.created_at,b.approval_request_id,b.audience,
     ARRAY(SELECT p.platform::text FROM brief_platforms p WHERE p.brief_id=b.id ORDER BY 1) AS platforms,
     ARRAY(SELECT g.name FROM brief_genres bg JOIN genres g ON g.id=bg.genre_id WHERE bg.brief_id=b.id ORDER BY g.name) AS genres,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('position',d.position,'title',d.title,'platform',d.platform,
-        'quantity',d.quantity,'due_at',d.due_at,'acceptance_criteria',d.acceptance_criteria) ORDER BY d.position)
+        'quantity',d.quantity,'due_at',d.due_at,'acceptance_criteria',d.acceptance_criteria,'format',d.format) ORDER BY d.position)
         FROM brief_deliverables d WHERE d.brief_id=b.id),'[]') AS deliverables
 FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
 JOIN org_members m ON m.id=b.owner_member_id JOIN users u ON u.id=m.user_id
@@ -36,11 +36,15 @@ LEFT JOIN approval_requests ar ON ar.id=b.approval_request_id"""
 
 EVENT = """
 SELECT e.id,e.org_id,o.name AS organization_name,e.branch_id,br.name AS branch,e.owner_member_id,
-    u.full_name AS owner_name,e.mode::text AS mode,e.title,e.description,e.venue_name,e.city,e.starts_at,e.ends_at,
+    u.full_name AS owner_name,e.mode::text AS mode,e.title,e.description,e.venue_name,e.venue_address,e.city,e.country,
+    e.online_url,e.starts_at,e.ends_at,
     e.capacity,e.requires_approval,e.verified_creators_only,e.min_followers,e.is_paid,
     CASE WHEN e.status='draft' AND ar.status='pending' THEN 'pending_approval' ELSE e.status::text END AS status,
     e.published_at,e.cancelled_at,e.approval_request_id,
     ARRAY(SELECT p.platform::text FROM event_platforms p WHERE p.event_id=e.id ORDER BY 1) AS platforms,
+    ARRAY(SELECT g.name FROM event_genres eg JOIN genres g ON g.id=eg.genre_id WHERE eg.event_id=e.id ORDER BY g.name) AS genres,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('position',d.position,'title',d.title,'platform',d.platform,'due_at',d.due_at,
+        'format',d.format) ORDER BY d.position) FROM event_deliverables d WHERE d.event_id=e.id),'[]') AS deliverables,
     (SELECT count(*) FROM event_registrations r WHERE r.event_id=e.id AND r.status IN ('confirmed','attended')) AS confirmed_count
 FROM events e JOIN organizations o ON o.id=e.org_id AND o.status='active'
 JOIN org_members m ON m.id=e.owner_member_id JOIN users u ON u.id=m.user_id
@@ -57,15 +61,23 @@ LEFT JOIN chat_thread_origins o ON o.registration_id=r.id"""
 APPLICATION = """
 SELECT a.id,a.org_id,o.name AS organization_name,a.brief_id,b.title AS brief_title,b.branch_id,
     b.owner_member_id,a.creator_id,c.display_name AS creator_name,c.handle,a.pitch,a.proposed_rate,a.currency,
-    a.status::text AS status,a.submitted_via_manager_id,a.created_at,a.decided_at,a.withdrawn_at,t.thread_id
+    a.status::text AS status,a.submitted_via_manager_id,a.created_at,a.decided_at,a.withdrawn_at,a.shortlisted_at,t.thread_id,
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('id',pi.id,'title',pi.title,'platform',pi.platform,'url',pi.external_url)
+        ORDER BY w.position) FROM application_work w JOIN creator_portfolio_items pi ON pi.id=w.portfolio_item_id
+        WHERE w.application_id=a.id),'[]') AS work
 FROM applications a JOIN briefs b ON b.id=a.brief_id JOIN organizations o ON o.id=a.org_id AND o.status='active'
 JOIN creators c ON c.id=a.creator_id
 LEFT JOIN chat_thread_origins t ON t.application_id=a.id"""
 
 
+FormatCode = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=40)]
+LanguageCode = Annotated[str, Field(pattern=r"^[a-z]{2,3}$")]
+
+
 class Deliverable(Input):
     title: Name
     platform: Platform | None = None
+    format: FormatCode | None = None        # a deliverable_formats code (the creator rate card vocabulary)
     quantity: int = Field(1, ge=1, le=1000)
     due_at: AwareDatetime | None = None
     acceptance_criteria: Note | None = None
@@ -82,6 +94,23 @@ class BriefInput(Input):
     deliverables: list[Deliverable] = Field(default_factory=list, max_length=50)
     required_creator_count: int = Field(1, ge=1, le=100)
     min_followers: int | None = Field(None, ge=0)
+    compensation: Literal["paid", "barter", "paid_and_barter"] = "paid"
+    location_mode: Literal["remote", "onsite", "hybrid"] | None = None
+    location_city: Name | None = None
+    language: LanguageCode | None = None
+
+    @model_validator(mode="after")
+    def place(self):
+        if self.location_city and self.location_mode not in ("onsite", "hybrid"):
+            raise ValueError("A city applies to on-site or hybrid briefs only")
+        return self
+
+
+class EventDeliverable(Input):
+    title: Name
+    platform: Platform | None = None
+    format: FormatCode | None = None
+    due_at: AwareDatetime | None = None
 
 
 class EventInput(Input):
@@ -97,6 +126,12 @@ class EventInput(Input):
     is_paid: bool = False
     branch_id: UUID | None = None
     platforms: list[Platform] = Field(default_factory=list, max_length=12)
+    venue_address: ShortText | None = None
+    online_url: Annotated[str, Field(pattern=r"^https://[^\s\x00]+$", max_length=500)] | None = None
+    verified_creators_only: bool = True
+    min_followers: int | None = Field(None, ge=0)
+    genres: list[Name] = Field(default_factory=list, max_length=20)
+    deliverables: list[EventDeliverable] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def valid_event(self):
@@ -120,12 +155,15 @@ class ApplicationInput(Input):
     brief_id: UUID
     pitch: Note
     proposed_rate: Money | None = None
+    portfolio_item_ids: list[UUID] = Field(default_factory=list, max_length=6)   # work from the creator's profile
 
 
 # ---------------------------------------------------------------- visibility
 def for_creator(row):
-    """Who at the brand owns a brief or event, and its internal approval, are not part of what a creator is shown."""
-    for key in ("owner_member_id", "approval_request_id", "budget_cap", "audience"):
+    """Who at the brand owns a brief or event, and its internal approval, are not part of what a creator is shown.
+    Creators deal with the brand, not the staffer, so the owner's name goes too. An event's online link is shown only
+    to confirmed guests (findwork_search adds it back for them)."""
+    for key in ("owner_member_id", "owner_name", "approval_request_id", "budget_cap", "audience", "online_url"):
         row.pop(key, None)
     return row
 
@@ -227,19 +265,34 @@ def create_brief(org_id: UUID, data: BriefInput, ctx: Context):
     member, branch = branch_for(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_CREATE, data.branch_id)
     currency = conn.execute("SELECT base_currency FROM organizations WHERE id=%s", (org_id,)).fetchone()["base_currency"]
     # The drafter's approval limit is the brief's cap. Above it, publishing needs a manager's approval.
-    cap = member["approval_limit"] if member["approval_limit"] is not None else data.budget_amount
+    # The owner has no limits (and nobody above them to approve), so their budget is the cap.
+    owner = org_grant(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_CREATE, collection=True)["owner"]
+    cap = data.budget_amount if owner or member["approval_limit"] is None else member["approval_limit"]
     brief_id = conn.execute("""
         INSERT INTO briefs(org_id,branch_id,owner_member_id,title,description,budget_amount,budget_cap,currency,
-            deadline,min_followers,required_creator_count)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+            deadline,min_followers,required_creator_count,compensation,location_mode,location_city,language)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
         """, (org_id, branch, member["id"], data.title, data.description, data.budget_amount, cap, currency,
-              data.deadline, data.min_followers, data.required_creator_count)).fetchone()["id"]
+              data.deadline, data.min_followers, data.required_creator_count, data.compensation, data.location_mode,
+              data.location_city, data.language)).fetchone()["id"]
     write_brief_children(conn, brief_id, data)
     audit(conn, uid, "brief.drafted", "brief", brief_id, org_id=org_id)
     return read_brief(conn, brief_id)
 
 
+def check_codes(conn, formats=(), language=None):
+    """Deliverable formats and the language come from their option tables."""
+    known = {r["code"] for r in conn.execute("SELECT code FROM deliverable_formats")}
+    bad = [f for f in formats if f and f not in known]
+    if bad:
+        raise HTTPException(422, f"Unknown deliverable format: {bad[0]}")
+    if language and not conn.execute("SELECT 1 FROM creator_language_options WHERE code=%s AND is_active",
+                                     (language,)).fetchone():
+        raise HTTPException(422, f"Unknown language: {language}")
+
+
 def write_brief_children(conn, brief_id, data):
+    check_codes(conn, [d.format for d in data.deliverables], data.language)
     conn.execute("DELETE FROM brief_platforms WHERE brief_id=%s", (brief_id,))
     conn.execute("DELETE FROM brief_genres WHERE brief_id=%s", (brief_id,))
     conn.execute("DELETE FROM brief_deliverables WHERE brief_id=%s", (brief_id,))
@@ -249,9 +302,10 @@ def write_brief_children(conn, brief_id, data):
         conn.execute("INSERT INTO brief_genres(brief_id,genre_id) VALUES (%s,%s)", (brief_id, genre))
     for position, item in enumerate(data.deliverables, 1):
         conn.execute("""
-            INSERT INTO brief_deliverables(brief_id,position,title,platform,quantity,due_at,acceptance_criteria)
-            VALUES (%s,%s,%s,%s,%s,%s,%s)
-            """, (brief_id, position, item.title, item.platform, item.quantity, item.due_at, item.acceptance_criteria))
+            INSERT INTO brief_deliverables(brief_id,position,title,platform,format,quantity,due_at,acceptance_criteria)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (brief_id, position, item.title, item.platform, item.format, item.quantity, item.due_at,
+                  item.acceptance_criteria))
 
 
 def editable_brief(conn, uid, org_id, brief_id):
@@ -275,9 +329,11 @@ def update_brief(org_id: UUID, brief_id: UUID, data: BriefInput, ctx: Context):
                     owners=(brief["owner_member_id"],))
     conn.execute("""
         UPDATE briefs SET title=%s,description=%s,budget_amount=%s,deadline=%s,min_followers=%s,
-            required_creator_count=%s,approval_request_id=NULL WHERE id=%s
+            required_creator_count=%s,compensation=%s,location_mode=%s,location_city=%s,language=%s,
+            approval_request_id=NULL WHERE id=%s
         """, (data.title, data.description, data.budget_amount, data.deadline, data.min_followers,
-              data.required_creator_count, brief_id))
+              data.required_creator_count, data.compensation, data.location_mode, data.location_city, data.language,
+              brief_id))
     write_brief_children(conn, brief_id, data)
     return read_brief(conn, brief_id)
 
@@ -291,7 +347,14 @@ def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
                         owners=(brief["owner_member_id"],), conditions=BUDGET_CAP)
     if brief["status"] != "draft":
         raise conflict("Only a draft brief can be published")
-    if brief["budget_amount"] > brief["budget_cap"] and waived(conn, org_id, "brief_publish", brief["budget_amount"]):
+    if brief["budget_amount"] > brief["budget_cap"] and grant["owner"]:
+        # The owner has no limits: their own approval is the publish (a request to themselves could never be decided).
+        conn.execute("UPDATE briefs SET budget_cap=budget_amount WHERE id=%s", (brief_id,))
+        # A request the owner sent before this fix can never be decided (nobody approves their own request).
+        conn.execute("""UPDATE approval_requests SET status='cancelled' WHERE subject_type='brief' AND subject_id=%s
+                        AND status='pending' AND requested_by_member_id=%s""", (brief_id, member["id"]))
+        audit(conn, uid, "brief.cap_raised_by_owner", "brief", brief_id, org_id=org_id)
+    elif brief["budget_amount"] > brief["budget_cap"] and waived(conn, org_id, "brief_publish", brief["budget_amount"]):
         # The company policy asks nobody at this amount, so it becomes the brief's cap (the database requires
         # an approval record for anything above the cap).
         conn.execute("UPDATE briefs SET budget_cap=budget_amount WHERE id=%s", (brief_id,))
@@ -403,15 +466,34 @@ def create_event(org_id: UUID, data: EventInput, ctx: Context):
     conn, uid = ctx
     member, branch = branch_for(conn, uid, org_id, k.ORG_EVENTS_DRAFT_CREATE, data.branch_id)
     event_id = conn.execute("""
-        INSERT INTO events(org_id,branch_id,owner_member_id,mode,title,description,venue_name,city,starts_at,ends_at,
-            capacity,requires_approval,is_paid)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
-        """, (org_id, branch, member["id"], data.mode, data.title, data.description, data.venue_name, data.city,
-              data.starts_at, data.ends_at, data.capacity, data.requires_approval, data.is_paid)).fetchone()["id"]
-    for platform in dict.fromkeys(data.platforms):
-        conn.execute("INSERT INTO event_platforms(event_id,platform) VALUES (%s,%s)", (event_id, platform))
+        INSERT INTO events(org_id,branch_id,owner_member_id,mode,title,description,venue_name,venue_address,city,
+            online_url,starts_at,ends_at,capacity,requires_approval,is_paid,verified_creators_only,min_followers)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """, (org_id, branch, member["id"], data.mode, data.title, data.description, data.venue_name, data.venue_address,
+              data.city, data.online_url, data.starts_at, data.ends_at, data.capacity, data.requires_approval,
+              data.is_paid, data.verified_creators_only, data.min_followers)).fetchone()["id"]
+    write_event_children(conn, event_id, data.platforms, data.genres, data.deliverables)
     audit(conn, uid, "event.drafted", "event", event_id, org_id=org_id)
     return read_event(conn, event_id)
+
+
+def write_event_children(conn, event_id, platforms=None, genres=None, deliverables=None):
+    """Replace the lists that were sent (None leaves a list as it is)."""
+    if platforms is not None:
+        conn.execute("DELETE FROM event_platforms WHERE event_id=%s", (event_id,))
+        for platform in dict.fromkeys(platforms):
+            conn.execute("INSERT INTO event_platforms(event_id,platform) VALUES (%s,%s)", (event_id, platform))
+    if genres is not None:
+        conn.execute("DELETE FROM event_genres WHERE event_id=%s", (event_id,))
+        for genre in genre_ids(conn, genres):
+            conn.execute("INSERT INTO event_genres(event_id,genre_id) VALUES (%s,%s)", (event_id, genre))
+    if deliverables is not None:
+        check_codes(conn, [d.format for d in deliverables])
+        conn.execute("DELETE FROM event_deliverables WHERE event_id=%s", (event_id,))
+        for position, item in enumerate(deliverables, 1):
+            conn.execute("""INSERT INTO event_deliverables(event_id,position,title,platform,format,due_at)
+                            VALUES (%s,%s,%s,%s,%s,%s)""",
+                         (event_id, position, item.title, item.platform, item.format, item.due_at))
 
 
 @router.post("/organizations/{org_id}/events/{event_id}/publish")
@@ -476,6 +558,22 @@ def decide_registration(org_id: UUID, event_id: UUID, registration_id: UUID, dat
     return read_event(conn, event_id)
 
 
+# ---------------------------------------------------------------- reference lists for the brief and event forms
+@router.get("/brief-options")
+def brief_options(ctx: Context):
+    """Deliverable formats, languages, paid or barter and location choices for the brand's brief and event forms."""
+    conn, _ = ctx
+    choices = {}
+    for row in conn.execute("""SELECT filter_id,value,label FROM findwork_filter_options
+                               WHERE kind='briefs' AND filter_id IN ('compensation','location') ORDER BY filter_id,position"""):
+        choices.setdefault(row["filter_id"], []).append({"value": row["value"], "label": row["label"]})
+    return {
+        "formats": conn.execute("SELECT code AS value,label FROM deliverable_formats ORDER BY sort_order").fetchall(),
+        "languages": conn.execute("SELECT code AS value,label FROM creator_language_options WHERE is_active ORDER BY sort_order,label").fetchall(),
+        "compensation": choices.get("compensation", []), "location": choices.get("location", []),
+    }
+
+
 # ---------------------------------------------------------------- creator side
 def creator_actor(conn, uid, creator_id, key):
     """Binding keys refuse a manager with Ask me first on (the engine checks keys.BINDING)."""
@@ -483,8 +581,12 @@ def creator_actor(conn, uid, creator_id, key):
 
 
 @router.get("/creators/{creator_id}/opportunities")
-def opportunities(creator_id: UUID, ctx: Context):
+def opportunities(creator_id: UUID, request: Request, ctx: Context):
     conn, uid = ctx
+    if request.query_params:
+        # Find Work search: filters, sort and one page (findwork_search.py). Without parameters the old shape stays.
+        from . import findwork_search
+        return findwork_search.run(conn, uid, creator_id, findwork_search.parse_query(request))
     creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_VIEW)
     # A brief the brand made "invited only" (briefs.audience) shows only to creators it invited.
     open_briefs = conn.execute(BRIEF + """
@@ -510,11 +612,20 @@ def opportunities(creator_id: UUID, ctx: Context):
 
 
 @router.get("/creators/{creator_id}/applications")
-def creator_applications(creator_id: UUID, ctx: Context):
+def creator_applications(creator_id: UUID, ctx: Context, include: Literal["brief"] | None = None):
+    """The creator's applications. `include=brief` adds the Find Work card of each brief (pay, fit, deliverables)."""
     conn, uid = ctx
     creator_actor(conn, uid, creator_id, k.CREATOR_INVITES_APPLICATIONS_VIEW)
     rows = conn.execute(APPLICATION + " WHERE a.creator_id=%s ORDER BY a.created_at DESC,a.id", (creator_id,)).fetchall()
-    return {"applications": [for_creator(row) for row in rows]}
+    rows = [for_creator(row) for row in rows]
+    if include == "brief" and rows:
+        from . import findwork_search as fw
+        me = fw.me_of(conn, uid, creator_id)
+        ids = list(dict.fromkeys(r["brief_id"] for r in rows))
+        found = {c["id"]: c for c in fw.brief_cards(conn, me, fw.rows_for(conn, me, "briefs", ids))}
+        for row in rows:
+            row["brief"] = found.get(row["brief_id"])
+    return {"applications": rows}
 
 
 @router.post("/creators/{creator_id}/applications", status_code=201)
@@ -545,6 +656,15 @@ def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
         """, (brief["org_id"], data.brief_id, creator_id, uid, actor["manager_id"], data.pitch, data.proposed_rate,
               brief["currency"] if data.proposed_rate is not None else None)).fetchone()["id"]
+    work = list(dict.fromkeys(data.portfolio_item_ids))
+    if work:
+        owned = {r["id"] for r in conn.execute("SELECT id FROM creator_portfolio_items WHERE creator_id=%s AND id=ANY(%s)",
+                                               (creator_id, work)).fetchall()}
+        if len(owned) != len(work):
+            raise missing()
+        for position, item in enumerate(work):
+            conn.execute("INSERT INTO application_work(application_id,portfolio_item_id,position) VALUES (%s,%s,%s)",
+                         (application_id, item, position))
     audit(conn, uid, "application.submitted", "application", application_id, creator_id=creator_id,
           manager_id=actor["manager_id"])
     return for_creator(conn.execute(APPLICATION + " WHERE a.id=%s", (application_id,)).fetchone())
@@ -588,15 +708,21 @@ def join_event(creator_id: UUID, event_id: UUID, ctx: Context):
         """, (event_id,)).fetchone()
     if event is None or event["mode"] != "walk_in":
         raise missing()
+    if event["status"] == "full":
+        raise conflict("This event is full. Join the waitlist instead.")
     if event["status"] != "published":
         raise conflict("This event is not open to join")
     if conn.execute("""SELECT 1 FROM event_registrations WHERE event_id=%s AND creator_id=%s
-                       AND status IN ('pending_approval','confirmed','attended')""", (event_id, creator_id)).fetchone():
+                       AND status IN ('pending_approval','confirmed','attended','waitlisted')""", (event_id, creator_id)).fetchone():
         raise conflict("You already joined this event")
     verified = conn.execute("SELECT verification_status='verified' AS ok FROM creators WHERE id=%s",
                             (creator_id,)).fetchone()["ok"]
     if event["verified_creators_only"] and not verified:
         raise conflict("Walk-in events are for verified creators. Finish verification first.")
+    if event["min_followers"] is not None and conn.execute(
+            "SELECT COALESCE(max(follower_count),0) AS n FROM creator_platforms WHERE creator_id=%s",
+            (creator_id,)).fetchone()["n"] < event["min_followers"]:
+        raise conflict(f"This event needs at least {event['min_followers']:,} followers on one platform")
     status = "pending_approval" if event["requires_approval"] else "confirmed"
     registration = conn.execute("""
         INSERT INTO event_registrations(org_id,event_id,creator_id,status,joined_by_user_id,joined_via_manager_id)

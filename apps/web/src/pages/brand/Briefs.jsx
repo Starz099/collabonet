@@ -13,22 +13,35 @@ import { ProposeContract } from "../../components/TermsForm.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 import { BriefAttachments, BriefToolbar, ShortlistButton, useApplicants } from "../../features/briefs-events/BriefTools.jsx";
 import AudienceSelect from "../../features/brand-agencies/AudienceSelect.jsx";
+import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf } from "../../features/briefs-events/FindWorkFields.jsx";
 
 export const briefTone = { draft: "muted", pending_approval: "warn", open: "ok", filled: "info", closed: "muted" };
 
 function BriefEditor({ open, onClose }) {
-  const { act, session } = useApp();
+  const { act, session, lastError } = useApp();
   const p = session.person;
+  const owner = !!session.workspace?.owner;
   const [f, setF] = useState({ title: "", description: "", deliverables: "", budget: 20000, deadline: "", genre: "Food & Beverage", platforms: ["Instagram"], needed: 1, branch: p.branch || ORG.branches[0] || "" });
+  const [extra, setExtra] = useState(briefExtrasOf());
+  const [formats, setFormats] = useState({});
+  const [saving, setSaving] = useState({ busy: false, error: "" });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const titles = f.deliverables.split(",").map((t) => t.trim()).filter(Boolean);
   const ok = f.title.trim() && f.deliverables.trim() && f.deadline && f.budget > 0;
+  // Close only once the draft is saved; on failure keep the form and say why.
+  const save = async () => {
+    setSaving({ busy: true, error: "" });
+    const saved = await act("BRIEF_SAVE", { brief: { ...f, budget: Number(f.budget), needed: Number(f.needed), extra: briefExtrasBody(extra), formats } });
+    setSaving({ busy: false, error: saved ? "" : lastError() || "The brief was not saved. Check the fields and try again." });
+    if (saved) onClose();
+  };
   return (
-    <Modal open={open} onClose={onClose} wide title="New brief" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!ok} onClick={() => { if (act("BRIEF_SAVE", { brief: { ...f, budget: Number(f.budget), needed: Number(f.needed) } })) onClose(); }}>Save draft</Button></>}>
+    <Modal open={open} onClose={onClose} wide title="New brief" footer={<>{saving.error && <span role="alert" className="mr-auto text-xs text-bad">{saving.error}</span>}<Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!ok || saving.busy} onClick={save}>{saving.busy ? "Saving..." : "Save draft"}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Title" className="sm:col-span-2"><Input value={f.title} onChange={(e) => set("title", e.target.value)} /></Field>
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         <Field label="Deliverables" hint="Comma separated. They prefill the contract." className="sm:col-span-2"><Input value={f.deliverables} onChange={(e) => set("deliverables", e.target.value)} placeholder="2 reels, 1 story set" /></Field>
-        <Field label="Budget (₹)" hint={Number.isFinite(p.limits.approval) ? `Publishing above your approval limit of ${inr(p.limits.approval)} needs a Branch or Brand Manager.` : undefined}><Input type="number" value={f.budget} onChange={(e) => set("budget", e.target.value)} /></Field>
+        <Field label="Budget (₹)" hint={!owner && Number.isFinite(p.limits.approval) ? `Publishing above your approval limit of ${inr(p.limits.approval)} needs a Branch or Brand Manager.` : undefined}><Input type="number" value={f.budget} onChange={(e) => set("budget", e.target.value)} /></Field>
         <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
         <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}>{GENRES.map((g) => <option key={g}>{g}</option>)}</Select></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.needed} onChange={(e) => set("needed", e.target.value)} /></Field>
@@ -36,6 +49,8 @@ function BriefEditor({ open, onClose }) {
           <div className="flex gap-4 pt-1.5 text-sm">{["Instagram", "YouTube"].map((pl) => <label key={pl} className="flex items-center gap-2"><input type="checkbox" className="accent-[#0f6b5c]" checked={f.platforms.includes(pl)} onChange={(e) => set("platforms", e.target.checked ? [...f.platforms, pl] : f.platforms.filter((x) => x !== pl))} />{pl}</label>)}</div>
         </Field>
         {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
+        <BriefExtraFields value={extra} onChange={setExtra} />
+        <DeliverableFormats titles={titles} formats={formats} onChange={setFormats} />
       </div>
     </Modal>
   );
@@ -97,7 +112,9 @@ export function BriefDetail() {
   ];
   const mineOrManager = b.ownerId === p.id || (state.claims && Object.values(state.claims).some((c) => c.delegations.some((d) => d.briefId === b.id && d.personId === p.id)));
   const canHandle = brandMay(p, "handleApplications") && mineOrManager;
-  const canPublish = b.status === "draft" && brandMay(p, "publishBrief") && (canAny(session, ["org.briefs.brief.publish"]) || b.ownerId === p.id);
+  // The owner can also publish a brief that is stuck on their own approval request (nobody else can decide it).
+  const isOwner = !!session.workspace?.owner;
+  const canPublish = (b.status === "draft" || (b.status === "pending_approval" && isOwner && b.ownerId === p.id)) && brandMay(p, "publishBrief") && (canAny(session, ["org.briefs.brief.publish"]) || b.ownerId === p.id);
   const threadOf = (cid) => state.threads.find((t) => t.creatorId === cid && t.source.refId === b.id) || state.threads.find((t) => t.creatorId === cid && !t.kind);
 
   return (

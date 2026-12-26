@@ -18,9 +18,9 @@ def test_discover_orders_versions():
 
 
 def test_up_installs_the_full_design(empty_db_url):
-    assert migrate.up(empty_db_url) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0020", "0021", "0030", "0040", "0050", "0060", "0070", "0071", "0080", "0081", "0090", "0100", "0101", "0110", "0111", "0120", "0121", "0122"]
+    assert migrate.up(empty_db_url) == ["0001", "0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0020", "0021", "0030", "0040", "0050", "0060", "0070", "0071", "0080", "0081", "0090", "0100", "0101", "0110", "0111", "0120", "0121", "0122", "0130"]
     q = lambda s: scalar(empty_db_url, s)
-    assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 191  # 13 agency tables (0120 to 0122) + discover_filter_options + discover_sorts + discover_presets + job_settings + audit_log_archive + storage_delete_queue + ai_settings + 111 + schema_migrations + 6 messaging + 3 catalog + 3 creator team tables
+    assert q("select count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE'") == 201  # 10 Find Work tables (0130) + 13 agency tables (0120 to 0122) + discover_filter_options + discover_sorts + discover_presets + job_settings + audit_log_archive + storage_delete_queue + ai_settings + 111 + schema_migrations + 6 messaging + 3 catalog + 3 creator team tables
     assert q("select count(*) from information_schema.views where table_schema='public'") == 11
     assert q("select count(*) from pg_type where typtype='e' and typnamespace='public'::regnamespace") == 87  # + org_kind, - manager_preset
     assert q("select count(*) from pg_trigger where not tgisinternal") == 88  # + review outbox and audit archive guards + staff owner and staff company guards
@@ -70,7 +70,7 @@ def test_hand_installed_schema_needs_baseline(empty_db_url):
     with pytest.raises(migrate.MigrationError, match="baseline"):
         migrate.up(empty_db_url)
     migrate.baseline(empty_db_url)
-    assert migrate.up(empty_db_url) == ["0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0020", "0021", "0030", "0040", "0050", "0060", "0070", "0071", "0080", "0081", "0090", "0100", "0101", "0110", "0111", "0120", "0121", "0122"]
+    assert migrate.up(empty_db_url) == ["0002", "0003", "0004", "0005", "0006", "0007", "0008", "0009", "0010", "0020", "0021", "0030", "0040", "0050", "0060", "0070", "0071", "0080", "0081", "0090", "0100", "0101", "0110", "0111", "0120", "0121", "0122", "0130"]
     with pytest.raises(migrate.MigrationError):
         migrate.baseline(empty_db_url)  # already has rows
 
