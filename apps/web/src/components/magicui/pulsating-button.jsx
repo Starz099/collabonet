@@ -1,10 +1,10 @@
 // Magic UI: PulsatingButton (https://magicui.design/docs/components/pulsating-button)
 import { cn } from "../../lib/cn.js";
 
-export function PulsatingButton({ className, children, pulseColor = "#00a884", duration = "1.5s", ...props }) {
+export function PulsatingButton({ className, children, pulseColor = "#bfe82e", duration = "1.5s", ...props }) {
   return (
     <button
-      className={cn("relative flex cursor-pointer items-center justify-center rounded-full bg-[#00a884] text-center text-white", className)}
+      className={cn("relative flex cursor-pointer items-center justify-center rounded-full bg-[#bfe82e] text-center text-white", className)}
       style={{ "--pulse-color": pulseColor, "--duration": duration }}
       {...props}
     >

@@ -8,7 +8,7 @@ export const Ripple = memo(function Ripple({ mainCircleSize = 210, mainCircleOpa
       {Array.from({ length: numCircles }, (_, i) => (
         <div
           key={i}
-          className="absolute animate-ripple rounded-full border border-[#00a884]/60 bg-[#00a884]/20"
+          className="absolute animate-ripple rounded-full border border-[#bfe82e]/60 bg-[#bfe82e]/20"
           style={{
             width: mainCircleSize + i * step,
             height: mainCircleSize + i * step,

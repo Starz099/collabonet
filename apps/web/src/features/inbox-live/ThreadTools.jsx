@@ -83,7 +83,7 @@ function PeopleModal({ t, caps, reload, onClose }) {
       <ul className="divide-y divide-line text-sm">
         {caps.participants.map((p) => (
           <li key={p.user_id} className="flex items-center gap-2 py-2">
-            <Star size={13} className={p.is_primary_contact ? "fill-[#12685b] text-[#12685b]" : "text-faint"} aria-label={p.is_primary_contact ? "Primary contact" : undefined} />
+            <Star size={13} className={p.is_primary_contact ? "fill-accent text-accent" : "text-faint"} aria-label={p.is_primary_contact ? "Primary contact" : undefined} />
             <span className="flex-1">{p.full_name}<span className="ml-2 text-xs text-faint">{p.role_label || p.label}</span></span>
             {caps.can.set_primary && !p.is_primary_contact && <Button size="sm" variant="ghost" onClick={() => run(() => api(`${path}/participants/${p.user_id}/primary`, "POST"))}>Make primary</Button>}
             {caps.can.remove_participant && !p.is_primary_contact && caps.participants.length > 1 && <Button size="sm" variant="ghost" onClick={() => run(() => api(`${path}/participants/${p.user_id}`, "DELETE"))}>Remove</Button>}
@@ -143,7 +143,7 @@ export function PrivilegedOpen() {
   const targets = (list?.threads || []).filter((x) => x.can_open_privileged);
   return (
     <>
-      <button onClick={() => setOpen(true)} className="text-sm text-[#12685b]" title="Read a company conversation you are not part of. Logged.">Review a thread</button>
+      <button onClick={() => setOpen(true)} className="text-sm text-accent" title="Read a company conversation you are not part of. Logged.">Review a thread</button>
       {open && (
         <Modal open wide onClose={() => { setOpen(false); setView(null); setError(""); }} title={view ? `Reading ${view.thread.creator_name}` : "Open a conversation you are not in"}>
           {view ? (
