@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig, motion } from "motion/react";
 import { useTabSwitch } from "../../components/useTabSwitch.js";
-import { ArrowLeftRight, BookmarkPlus, ChevronDown, IdCard, Lock, Search, ShieldCheck, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, BookmarkPlus, ChevronDown, IdCard, Lock, Search, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, ORG } from "../../lib/data.js";
 import { canSendOutreach, outreachChip } from "../../lib/outreach.js";
@@ -9,8 +9,9 @@ import { brandMay, canAny } from "../../lib/perms.js";
 import { brandScope } from "../../lib/scope.js";
 import {
   FILTER_BY_ID, advCount, campaignFilters, campaignOf, emptyAdv, entriesFor, filterLabel, filterObject, fitChecklist,
-  fromFilterObject, isEmptyValue, optionsFor, parseQuery,
+  fromFilterObject, isEmptyValue, optionsFor,
 } from "../../lib/discover.js";
+import { useCreatorSubmit } from "../../features/ai-search/useCreatorSubmit.js";
 import { Button, Empty, Input, Modal, Select } from "../../components/ui.jsx";
 import { ShellTitle, ShellHeading } from "../../components/ShellTitle.jsx";
 import { BlockedActions, InviteModal } from "../../components/InviteFlow.jsx";
@@ -59,8 +60,6 @@ function DiscoverPage() {
   // ---- search state ----
   const [campaignKey, setCampaignKey] = useState("");
   const [text, setText] = useState("");
-  const [smart, setSmart] = useState(false);
-  const [nl, setNl] = useState(null);
   const [filters, setFilters] = useState([]);
   const [strict, setStrict] = useState(true);
   const [excludes, setExcludes] = useState([]);
@@ -108,8 +107,8 @@ function DiscoverPage() {
   const entries = useMemo(() => entriesFor(cat.options, cat.can), [cat.options, cat.can]);
   const usable = useMemo(() => new Set(entries.filter((e) => !e.locked).map((e) => e.def.id)), [entries]);
   const live = useMemo(() => filters.filter((f) => usable.has(f.id) && !isEmptyValue(FILTER_BY_ID[f.id], f.value)), [filters, usable]);
-  const object = useMemo(() => filterObject({ live, text: smart ? "" : text, strict, excludes: cat.can.advanced ? excludes : [], hideUnavailable: hideUnavail, adv: cat.can.advanced ? adv : null }),
-    [live, smart, text, strict, excludes, hideUnavail, adv, cat.can.advanced]);
+  const object = useMemo(() => filterObject({ live, text, strict, excludes: cat.can.advanced ? excludes : [], hideUnavailable: hideUnavail, adv: cat.can.advanced ? adv : null }),
+    [live, text, strict, excludes, hideUnavail, adv, cat.can.advanced]);
   const sorts = cat.sorts.filter((s) => s.allowed);
   const defaultSort = cat.sorts.find((s) => s.is_default)?.key || "relevant";
   const sortKey = sorts.some((s) => s.key === sort) ? sort : defaultSort;
@@ -137,7 +136,7 @@ function DiscoverPage() {
     return cur.some((f) => f.id === id) ? cur.map((f) => (f.id === id ? { ...f, value } : f)) : [...cur, { id, value, mode: "mandatory" }];
   });
   const toggleMode = (id) => setFilters((cur) => cur.map((f) => (f.id === id ? { ...f, mode: f.mode === "mandatory" ? "preferred" : "mandatory" } : f)));
-  const clearAll = () => { setFilters([]); setExcludes([]); setAdv(emptyAdv()); setText(""); setNl(null); setTab("recommended"); };
+  const clearAll = () => { setFilters([]); setExcludes([]); setAdv(emptyAdv()); setText(""); setTab("recommended"); };
   const pickCampaign = (key) => {
     setCampaignKey(key);
     setSort("");
@@ -149,16 +148,13 @@ function DiscoverPage() {
     setFilters((cur) => [...cur.filter((f) => !chips.some((c) => c.id === f.id)), ...chips]);
     setPresetsOff(true);
   };
-  const runSmart = () => { if (text.trim()) setNl(parseQuery(text, cat.options, cat.can)); };
-  const applyNl = () => {
-    setFilters((cur) => [...cur.filter((f) => !nl.chips.some((c) => c.id === f.id)), ...nl.chips.map(({ id, value, mode }) => ({ id, value, mode }))]);
-    setNl(null); setText(""); setSmart(false);
-  };
+  // Enter reads the typed text and writes the result into the same filter state the panel edits.
+  const submitText = useCreatorSubmit(session.orgId ? `/organizations/${session.orgId}/discover/interpret` : "", { text, setText, setFilters });
 
   // ---- saved searches and lists ----
   const visibleSearches = searches;
   const openSearch = (s) => {
-    setFilters(s.filters); setStrict(s.strict); setText(s.text || ""); setSmart(false); setCampaignKey(s.campaignKey || "");
+    setFilters(s.filters); setStrict(s.strict); setText(s.text || ""); setCampaignKey(s.campaignKey || "");
     setExcludes(s.excludes || []); setHideUnavail(!!s.hideUnavailable); setAdv(s.adv || emptyAdv()); setPanel(false);
   };
   const fail = (e) => setNotice(e.message || "That did not work.");
@@ -248,10 +244,8 @@ function DiscoverPage() {
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <div className="relative min-w-0 flex-1 basis-72">
             <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
-            <Input aria-label="Search creators" className={cn("type-body-md h-11 pl-10 pr-24", smart && "border-primary")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => smart && e.key === "Enter" && runSmart()}
-              placeholder={smart ? "Describe who you need, e.g. Hindi food creators in Delhi on Instagram" : "Search name, handle, city or genre"} />
-            <button type="button" onClick={() => { setSmart((s) => !s); setNl(null); }} aria-pressed={smart} title="Describe who you need in a sentence"
-              className={cn("type-label-sm absolute right-3 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors duration-state-change", smart ? "bg-primary text-on-primary" : "bg-periwinkle-container text-on-periwinkle-container hover:bg-periwinkle-container/80")}><Sparkles size={13} />Smart</button>
+            <Input aria-label="Search creators" className="type-body-md h-11 pl-10 pr-4" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitText()}
+              placeholder="Search name, handle, city or genre" />
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-gutter-xs">
             {p.scope === "org" ? (
@@ -277,19 +271,6 @@ function DiscoverPage() {
             <Button variant="secondary" className="h-11 px-3.5" onClick={() => setListsOpen(true)}>Lists{lists.length ? ` (${lists.length})` : ""}</Button>
           </div>
         </div>
-
-        {smart && !nl && <p className="type-body-sm text-on-surface-variant">Press Enter. Your sentence becomes filter chips for you to review. Nothing is applied until you confirm.</p>}
-        {nl && (
-          <div className="rounded-xl border border-card-border bg-periwinkle-container/40 p-gutter-md">
-            <p className="type-label-md mb-2 text-on-surface">We read your sentence as these filters. Review them before applying.</p>
-            <div className="flex flex-wrap gap-1.5">
-              {nl.chips.map((c, i) => <span key={i} className="type-label-sm inline-flex items-center gap-1 rounded-full border border-dashed border-primary bg-surface-container-lowest px-2.5 py-1">{filterLabel(c, labels)}<button aria-label="Remove" onClick={() => setNl({ ...nl, chips: nl.chips.filter((_, j) => j !== i) })}><X size={11} /></button></span>)}
-              {nl.chips.length === 0 && <span className="type-body-sm text-on-surface-variant">Nothing recognised. Try a city, genre, platform or language.</span>}
-            </div>
-            {nl.unmatched.length > 0 && <p className="type-body-sm mt-2 text-on-surface-variant">Not understood, so not applied: {nl.unmatched.join(", ")}.</p>}
-            <div className="mt-2 flex gap-2"><Button size="sm" disabled={!nl.chips.length} onClick={applyNl}>Apply {nl.chips.length} filter{nl.chips.length === 1 ? "" : "s"}</Button><Button size="sm" variant="ghost" onClick={() => setNl(null)}>Dismiss</Button></div>
-          </div>
-        )}
 
         {!presetsOff && !live.length && !text && !campaign && cat.presets.length > 0 && <PresetBanner presets={cat.presets} onPick={applyPreset} onDismiss={() => setPresetsOff(true)} />}
       </section>
@@ -326,10 +307,10 @@ function DiscoverPage() {
         </div>
 
         {/* Active chips */}
-        {(live.length > 0 || excludes.length > 0 || advCount(adv) > 0 || (text && !smart)) && (
+        {(live.length > 0 || excludes.length > 0 || advCount(adv) > 0 || text) && (
           <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
             <span className="type-label-sm text-on-surface-variant">Active:</span>
-            {text && !smart && <span className="type-label-sm inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-on-primary">"{text}"<button aria-label="Clear search text" onClick={() => setText("")}><X size={11} /></button></span>}
+            {text && <span className="type-label-sm inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-on-primary">"{text}"<button aria-label="Clear search text" onClick={() => setText("")}><X size={11} /></button></span>}
             {live.map((f) => (
               <span key={f.id} className={cn("type-label-sm inline-flex items-center gap-1 rounded-full border px-2.5 py-1", f.mode === "mandatory" ? "border-primary bg-primary text-on-primary" : "border-primary/50 bg-surface-container-lowest text-on-surface")}>
                 <button onClick={() => toggleMode(f.id)} title={f.mode === "mandatory" ? "Mandatory. Click to make it Preferred." : "Preferred, only ranks. Click to make it Mandatory."}>{f.mode === "preferred" && <span className="mr-1 opacity-60">Prefer</span>}{filterLabel(f, labels)}{f.from === "campaign" && <span className="ml-1 opacity-60">· brief</span>}</button>

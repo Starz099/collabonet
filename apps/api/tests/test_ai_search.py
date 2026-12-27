@@ -405,9 +405,9 @@ def test_a_user_without_the_rate_permission_never_gets_rate_filters(auth, llm):
     execute(auth, "UPDATE org_member_roles SET revoked_at=now() WHERE member_id=%s", (sid("member:aman"),))
     execute(auth, """INSERT INTO org_member_roles(org_id,member_id,role_id)
                      SELECT %s,%s,id FROM org_roles WHERE org_id=%s AND name='Viewer'""", (sid("org"), sid("member:aman"), sid("org")))
-    llm["reply"] = {"intent": "filters", "filters": {"genre": ["food"], "rate_max": 900, "format": ["reel"]}}
-    got = ask(auth, "food creators with a reel under 900", who="aman")
-    assert got["filters"]["genre"] == ["food"] and not {"rate_max", "format"} & set(got["filters"])
+    llm["reply"] = {"intent": "filters", "filters": {"genre": ["food"], "rate_max": 900}}
+    got = ask(auth, "food creators with a rate under 900", who="aman")
+    assert got["filters"]["genre"] == ["food"] and "rate_max" not in got["filters"]
 
 
 def test_find_work_picks_the_filters_of_the_pages_tab(auth, llm):

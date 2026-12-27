@@ -243,3 +243,18 @@ For any hybrid result set and any ranking filter, the number of results returned
 ## Requirement Coverage Notes
 
 Requirements 1.1, 1.2, 1.4, 2.1 to 2.4, 2.6, 3.6, 4.1, 4.4, 5.1, 5.4 to 5.7, 6.1 to 6.3, 7.1, 7.2, 8.1 to 8.4, 9.8, 9.9, 9.10 and 10.1 to 10.7 are covered by example, integration and structural tests above, not by properties. Requirement 8 is satisfied by the `CATALOGS` registry, the per-surface routes and the separate `openrouter.py` client.
+
+## As built
+
+Differences between this design and the code on branch `feat/ai-search-assistant`:
+
+- **Client.** The repository already had an OpenAI-compatible client, `apps/api/modules/ai.py`, used by chat summaries. It was extended with an optional `response_format` instead of adding `openrouter.py`. The provider is configured with `AI_API_BASE_URL`, `AI_API_KEY` and `AI_MODEL`; for OpenRouter use `https://openrouter.ai/api/v1`, your key and `google/gemini-2.5-flash`. `AI_SEARCH_ENABLED=1` turns the feature on. The code lives in `apps/api/modules/ai_search/`.
+- **Settings.** Prompt text, size caps, timeout and rate limit are `ai_settings` rows (migration `0132_ai_search_settings.sql`), following the chat summary convention that Python does not hard-code limits.
+- **Reply format.** The request uses `response_format: json_object` and lists the allowed values in the prompt. Strict JSON schema was not used because providers differ in what they accept. `sanitize.py` checks the reply either way.
+- **Failures.** A disabled switch, a missing provider, a provider error, an unreadable reply and an empty result all answer 200 with a keyword search of the typed text, so the web needs no error path. Only an invalid prompt (422) and the rate limit (429, `Retry-After`) are errors, and the web treats both as a keyword search.
+- **Leftover words.** For `filters` the search text is empty. Only `hybrid` returns a name in `q`, and only words the user typed. All words in `q` must match for a creator to appear, so leftover words would remove results.
+- **Find Work.** The page's current tab (`briefs` or `events`) is sent as `kind`; the model does not switch tabs.
+- **Response.** `{intent, q, filters, preferred, unmatched}`. The web uses `q`, `filters` and `preferred` only.
+- **Creator `format` filter.** Not offered: the web has no chip for it.
+- **Web.** One shared hook, `features/ai-search/useInterpret.js`, and `useCreatorSubmit.js` for the three creator search bars; Find Work uses `useInterpret` with its own chips. Enter submits. The old client-side "Smart" toggle in Discover was removed because it was a second, visible search mode.
+- **Tests.** Property-style checks use a fixed random seed instead of Hypothesis and fast-check, which the repository does not depend on. API tests are in `apps/api/tests/test_ai_search.py` and web tests in `apps/web/tests/ai-search.test.mjs`.

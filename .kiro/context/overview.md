@@ -21,7 +21,7 @@ npm install; npm run dev:web                                      # http://local
 cd apps/api; python -m db.migrate up; python -m db.seed           # schema + demo personas
 docker compose -f infra/local/docker-compose.yml up -d --build    # MinIO + scanner (optional)
 ```
-Env: `.env` then `.env.local` (override, gitignored). Do not print or commit them. Keys: `DATABASE_URL` (pooled), `DATABASE_URL_DIRECT`, `CORS_ORIGINS`, `CRON_SECRET`, `NEON_AUTH_BASE_URL` (+ `_ISSUER/_AUDIENCE/_JWKS_URL`), `DEMO_AUTH`, `DEMO_AUTH_SECRET` (32+ chars), `TEST_DATABASE_URL`; web: `VITE_API_URL`, `VITE_NEON_AUTH_URL`, `VITE_DEMO_MODE`. Local Postgres container is on port 5433.
+Env: `.env` then `.env.local` (override, gitignored). Do not print or commit them. Keys: `DATABASE_URL` (pooled), `DATABASE_URL_DIRECT`, `CORS_ORIGINS`, `CRON_SECRET`, `NEON_AUTH_BASE_URL` (+ `_ISSUER/_AUDIENCE/_JWKS_URL`), `DEMO_AUTH`, `DEMO_AUTH_SECRET` (32+ chars), `TEST_DATABASE_URL`, `AI_API_BASE_URL`/`AI_API_KEY`/`AI_MODEL` (OpenAI-compatible; OpenRouter works), `AI_SEARCH_ENABLED`, `AI_SEARCH_LOG_PROMPTS`; web: `VITE_API_URL`, `VITE_NEON_AUTH_URL`, `VITE_DEMO_MODE`. Local Postgres container is on port 5433.
 
 ## Demo mode
 `DEMO_AUTH=true` plus `VITE_DEMO_MODE=true` shows a persona picker at `/start`. API signs a short-lived `demo:<key>` token. Same permission checks as real accounts. Disabled when `APP_ENV=production`. Step-up proofs come from `POST /api/v1/demo/step-up` (demo only).

@@ -9,6 +9,7 @@ import { FILTER_BY_ID, emptyAdv, filterObject, fmtK, isEmptyValue } from "../../
 import { useCreatorExtras } from "../../features/creator-profile/api.js";
 import CreatorFilters from "../../features/creator-search/CreatorFilters.jsx";
 import { useCreatorOptions, useCreatorResults } from "../../features/creator-search/useCreatorSearch.js";
+import { useCreatorSubmit } from "../../features/ai-search/useCreatorSubmit.js";
 import { NoMatch, SkeletonCards } from "../../components/discover/States.jsx";
 import { Avatar, Button, Card, Chip, Empty, Field, Modal, Tabs, Textarea } from "../../components/ui.jsx";
 import { ShellTitle, ShellHeading } from "../../components/ShellTitle.jsx";
@@ -51,6 +52,7 @@ export default function Network() {
   }), [filters, query, strict, adv]);
   const results = useCreatorResults(me ? `/creators/${me}/network/directory` : "", { object, sort, enabled: tab === "discover" && !!me });
   const clear = () => { setFilters([]); setQuery(""); setStrict(true); setAdv(emptyAdv()); setSort(""); };
+  const submitText = useCreatorSubmit(me ? `/creators/${me}/network/directory/interpret` : "", { text: query, setText: setQuery, setFilters });
   return (
     <div className="@container">
       <ShellTitle>
@@ -68,7 +70,7 @@ export default function Network() {
         {tab === "discover" && (
           <CreatorFilters compact catalog={options} filters={filters} setFilters={setFilters} text={query} setText={setQuery}
             strict={strict} setStrict={setStrict} adv={adv} setAdv={setAdv} sort={sort} setSort={setSort}
-            total={results.total} pending={results.loading} onClear={clear} />
+            total={results.total} pending={results.loading} onClear={clear} onSubmitText={submitText} />
         )}
       </div>
       {tab === "discover" && (

@@ -34,3 +34,5 @@ Notification bell is top right in every workspace (2026-12-27): creators use `/a
 
 - Brief create/edit forms load platforms (GET /brief-options) and genres (GET /creators/genres) from the API; no hardcoded lists in `lib/data.js`. `useBriefOptions` fills missing keys with empty lists, so an API without `platforms` no longer blanks /brand/briefs.
 - `safeLink` (features/company/api.js) now allows `/agency/...`; before, agency dashboard tiles and their list rows lost their links. Fixed mojibake dash and dot in `MetricTiles.jsx`.
+
+- AI search (branch `feat/ai-search-assistant`): API `modules/ai_search/`, web `features/ai-search/`, `lib/aiSearch.js`; tests `apps/api/tests/test_ai_search.py`, `apps/web/tests/ai-search.test.mjs`. Not verified with a real OpenRouter key yet; set `AI_*` and `AI_SEARCH_ENABLED=1` in `.env`.

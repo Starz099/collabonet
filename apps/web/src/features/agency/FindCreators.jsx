@@ -6,6 +6,7 @@ import { NoMatch, SkeletonCards } from "../../components/discover/States.jsx";
 import { requestState } from "./model.js";
 import CreatorFilters from "../creator-search/CreatorFilters.jsx";
 import { useCreatorOptions, useCreatorResults } from "../creator-search/useCreatorSearch.js";
+import { useCreatorSubmit } from "../ai-search/useCreatorSubmit.js";
 import RequestDialog from "./RequestDialog.jsx";
 
 function CreatorCard({ creator, canSend, onRequest }) {
@@ -46,11 +47,12 @@ export default function FindCreators({ orgId, session }) {
   }), [filters, text, strict, adv]);
   const results = useCreatorResults(orgId ? `/organizations/${orgId}/talent/creators` : "", { object, sort, enabled: !!orgId });
   const clear = () => { setFilters([]); setText(""); setStrict(true); setAdv(emptyAdv()); setSort(""); };
+  const submitText = useCreatorSubmit(orgId ? `/organizations/${orgId}/talent/creators/interpret` : "", { text, setText, setFilters });
   return (
     <div className="space-y-4">
       <CreatorFilters catalog={options} filters={filters} setFilters={setFilters} text={text} setText={setText}
         strict={strict} setStrict={setStrict} adv={adv} setAdv={setAdv} sort={sort} setSort={setSort}
-        total={results.total} pending={results.loading} onClear={clear} />
+        total={results.total} pending={results.loading} onClear={clear} onSubmitText={submitText} />
       {results.error ? (
         <Empty title="Creators could not load" text={results.error.message || "Try again."} action={<Button size="sm" onClick={results.retry}>Try again</Button>} />
       ) : results.loading && !results.items.length ? <SkeletonCards n={6} /> : !results.items.length ? (

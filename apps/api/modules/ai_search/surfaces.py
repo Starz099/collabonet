@@ -59,7 +59,6 @@ CREATOR_FIELDS = (
     _f("audience_geo", "list", "where the creator's audience lives", "audience_geo", source="audience_geo", needs="advanced"),
     _f("audience_age", "list", "age bracket of the creator's audience", "audience_age", source="audience_age", needs="advanced"),
     _f("rate_max", "number", "starting price of at most this amount in the company's currency", "rate", needs="rates", low=0),
-    _f("format", "list", "a deliverable type the creator sells, such as reel", "format", source="format", needs="rates"),
     _f("min_completed", "int", "at least this many reviewed collaborations", "completed", needs="advanced", low=0),
     _f("max_completed", "int", "at most this many reviewed collaborations", "completed", needs="advanced", low=0),
 )

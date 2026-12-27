@@ -9,6 +9,7 @@
   - `demo/`: demo sign-in and step-up.
   - `messaging/`: inbox. `router, service, repository, permissions, schemas, attachments, scan_worker` (HTTP polling via `/conversations/{id}/sync`, no websockets). `repository.connection()` is the shared DB connection helper.
   - `rbac/`: `engine.py` (`require_org`, `require_creator`), `keys.py` (catalog constants), `legacy.py` (old key mapping), `roles.py`, `role_router.py`, `creator_roles_router.py`, `router.py` (`/permissions`, `/me/permissions`).
+  - `ai_search/`: typed text to search filters (`interpreter.py`, `sanitize.py`, `surfaces.py`, `routes.py`, `limits.py`); `modules/ai.py` is the shared OpenAI-compatible client.
   - `company/`: owner, dashboard, notifications, settings, audit log, retention, storage sweeper; `register.py` exposes `routers`.
   - `workspace/` (largest). Group by prefix:
     - creators and discovery: `creators, creator_profile, creator_rates, creator_findwork, findwork_routes, findwork_search, discover_search, discover_lists, directory_search, creator_drafts, creator_room, creator_team, creator_admin, manager_actions`
@@ -23,7 +24,7 @@
 - `App.jsx`: all routes; wraps pages in `B` (brand), `A` (agency), `C` (creator) permission gates with key lists. `RequirePersona` guards `/brand`, `/agency`, `/creator`.
 - `store.jsx`, `auth.js`, `AuthPanel.jsx`: client state and Neon auth.
 - `pages/{brand,agency,creator,shared}`: thin page components. Shared: Calendar, Deals, DealWorkspace, Inbox, Gate.
-- `features/`: logic and API hooks per area: `account, agency, brand-agencies, briefs-events, collisions, company, company-ops, company-side, creator-profile, creator-search, creator-team, creators, deal-room, findwork, inbox-live, messaging, roster-live, team, workspace`. Find Work reads API shape directly (`features/findwork/useFindWork.js`).
+- `features/`: logic and API hooks per area: `ai-search, account, agency, brand-agencies, briefs-events, collisions, company, company-ops, company-side, creator-profile, creator-search, creator-team, creators, deal-room, findwork, inbox-live, messaging, roster-live, team, workspace`. Find Work reads API shape directly (`features/findwork/useFindWork.js`).
 - `components/`: `ui.jsx`, `bits.jsx`, `Shell.jsx`, `InviteFlow.jsx`, `TermsForm.jsx`, `discover/`, `inbox/`, `magicui/`, `watermelon-ui/`. `lib/`: `perms.js`, `scope.js`, `deal.js`, `discover.js`, `outreach.js`, `export.js`.
 - Routes: `/start`, `/workspace`, `/messages`, `/{brand,creator,agency}/inbox`. Brand: dashboard, discover, briefs(/:id), events(/:id), roster, deals(/:id, /:id/dispute), calendar, portfolio, approvals, agencies, team, audit, settings. Agency: dashboard, find-creators, talent(/:creatorId), opportunities, brands, campaigns(/:id), team, branches, portfolio. Creator: dashboard, find-work/*, invites, network, deals, calendar, profile, team, agency, earnings, activity.
 

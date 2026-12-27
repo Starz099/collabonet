@@ -13,7 +13,7 @@ const QUICK = ["genre", "platform", "city", "followers"];
 
 export default function CreatorFilters({
   catalog, filters, setFilters, text, setText, strict, setStrict, adv, setAdv, sort, setSort,
-  total = 0, pending = false, placeholder = "Search creators", quick = QUICK, onClear, compact = false,
+  total = 0, pending = false, placeholder = "Search creators", quick = QUICK, onClear, onSubmitText, compact = false,
 }) {
   const options = catalog.options || {};
   const [panel, setPanel] = useState(false);
@@ -36,7 +36,7 @@ export default function CreatorFilters({
   const searchBox = (
     <div className={cn("relative", compact && "min-w-[200px] flex-1")}>
       <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden />
-      <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} aria-label="Search creators" maxLength={120}
+      <input type="search" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onSubmitText?.()} placeholder={placeholder} aria-label="Search creators" maxLength={120}
         className={cn("type-body-md w-full rounded-full border border-card-border bg-surface-container-lowest pl-10 pr-10 text-on-surface outline-none transition-colors duration-state-change placeholder:text-on-surface-variant focus:border-primary focus:ring-2 focus:ring-primary/10", compact ? "h-10" : "h-11")} />
       {text && <button type="button" onClick={() => setText("")} aria-label="Clear search" className="absolute right-3 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low"><X size={15} /></button>}
     </div>

@@ -13,6 +13,8 @@ import { EventCardSkeleton, FeedCardSkeleton, NoMatch } from "../../components/d
 import { findWorkApi, queued } from "../../features/findwork/api.js";
 import { BriefCard, EventCard, StatusChip } from "../../features/findwork/cards.jsx";
 import PinnedBlur from "../../components/PinnedBlur.jsx";
+import { mergeChips, objectFrom } from "../../lib/aiSearch.js";
+import { useInterpret } from "../../features/ai-search/useInterpret.js";
 import { AppliedChips, LeftRail, QuickFilters, RightRail, SearchBox, Tabs } from "../../features/findwork/chrome.jsx";
 import { useTabSwitch } from "../../components/useTabSwitch.js";
 import { FMT, money } from "../../features/findwork/format.js";
@@ -144,6 +146,15 @@ export default function FindWork() {
     write({ chips });
   }, [view.chips, write]);
   const toggleMode = useCallback((id) => write({ chips: view.chips.map((c) => (c.id === id ? { ...c, mode: c.mode === "preferred" ? "mandatory" : "preferred" } : c)) }), [view.chips, write]);
+  // Enter reads the typed text and writes the result into the same chips and search text the filter panel edits.
+  const interpret = useInterpret(`/creators/${creatorId}/opportunities/interpret`, { kind });
+  const submitText = useCallback(async () => {
+    const answer = await interpret(text);
+    if (!answer) return;
+    const next = fromFilterObject(objectFrom(answer, { kind }));
+    write({ chips: mergeChips(view.chips, next.chips), q: answer.q });
+    setText(answer.q);
+  }, [interpret, text, kind, view.chips, write]);
   const clearAll = useCallback(() => { setText(""); setAdvDraft(emptyAdv()); write({ chips: [], q: "", adv: emptyAdv(), strict: true }); }, [write]);
   const setTab = useCallback((t) => write({ kind: t === "events" ? "events" : t === "briefs" ? "briefs" : kind }, { tab: t, sort: t === tab ? sort : null }), [write, kind, tab, sort]);
   const chipCtx = { options, money: (n) => money(n, "INR"), kind };
@@ -310,7 +321,7 @@ export default function FindWork() {
       <div className="sticky top-0 z-40 h-0"><PinnedBlur side="top" height={16} /></div>
       <header className="sticky top-0 z-30 -mx-3 h-[60px] bg-surface/95 px-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
         <div className="mx-auto max-w-[1280px]">
-          <SearchBox value={text} onChange={setText} kind={kind} recent={recent} onPickRecent={(r) => openSearch({ filters: { ...r.filters, q: r.q }, id: null })} onClearRecent={() => findWorkApi.clearRecent(creatorId).then(() => setRecent([])).catch(() => {})} />
+          <SearchBox value={text} onChange={setText} onSubmit={submitText} kind={kind} recent={recent} onPickRecent={(r) => openSearch({ filters: { ...r.filters, q: r.q }, id: null })} onClearRecent={() => findWorkApi.clearRecent(creatorId).then(() => setRecent([])).catch(() => {})} />
         </div>
         <div className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden" aria-hidden="true">{(feed.pending || feed.more) && isFeed && <div key={query} className="fw-progress h-full w-full bg-accent" />}</div>
       </header>

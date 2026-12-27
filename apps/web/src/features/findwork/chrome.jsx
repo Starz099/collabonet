@@ -27,13 +27,13 @@ export function Tabs({ tab, counts, onChange }) {
   );
 }
 
-export function SearchBox({ value, onChange, kind, recent, onPickRecent, onClearRecent }) {
+export function SearchBox({ value, onChange, onSubmit, kind, recent, onPickRecent, onClearRecent }) {
   const [focus, setFocus] = useState(false);
   const showRecent = focus && !value && recent?.length > 0;
   return (
     <div className="relative">
       <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" aria-hidden />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 150)}
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} onFocus={() => setFocus(true)} onBlur={() => setTimeout(() => setFocus(false), 150)} onKeyDown={(e) => e.key === "Enter" && onSubmit?.()}
         placeholder={kind === "events" ? "Search events, brands, cities, genres" : "Search briefs, brands, genres"} aria-label="Search Find Work" maxLength={120}
         className="h-11 w-full rounded-xl border border-line bg-white pl-9 pr-9 text-sm outline-none transition-shadow focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-soft)]" />
       {value && <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint hover:text-ink"><X size={15} /></button>}
