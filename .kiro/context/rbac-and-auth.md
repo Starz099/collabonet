@@ -25,3 +25,5 @@ Signing, funding, releases, disputes, role changes and payout changes need a sin
 
 ## Web side
 `apps/web/src/lib/perms.js` and `scope.js`; gates `B/A/C` in `App.jsx` take a key list and a page name; `pages/shared/Gate.jsx`.
+
+- Demo mode in deployed builds (2026-12-27): `VITE_DEMO_MODE=true` at build time now switches the web app to the persona picker in production too (`apps/web/src/auth.js`). The API still needs `DEMO_AUTH=true`, `DEMO_AUTH_SECRET` and no `APP_ENV=production`, plus a migrated and seeded DB. Neon DB in `.env` was at migration 0003 of 30 on 2026-12-27.
