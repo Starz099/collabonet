@@ -13,9 +13,10 @@ export default function Portfolio() {
   const [tab, setTab] = useState("page");
   return (
     <>
-      <PageHeader title="Company Portfolio" sub="The public profile creators see. Changes stay in a draft until someone with the publish permission publishes them." />
+      <PageHeader title="Company Portfolio" />
       {reviews && <Tabs value={tab} onChange={setTab} tabs={[{ key: "page", label: "Company page" }, { key: "reviews", label: "Reviews" }]} />}
       {tab === "reviews" && reviews ? <ReceivedReviews session={session} /> : <PortfolioEditor session={session} />}
+      <p className="type-body-sm mt-gutter-lg text-on-surface-variant">The public profile creators see. Changes stay in a draft until someone with the publish permission publishes them.</p>
     </>
   );
 }

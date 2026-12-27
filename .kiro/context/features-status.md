@@ -27,3 +27,7 @@ Phases 7 to 9 of the flow-v3 build checklist are not named in any commit message
 
 ## Measured facts (Find Work)
 Worst INP 56 ms; 204 cards scroll at 59 fps; one 12-item page of 254 briefs with facets in 156 ms locally; Find Work chunk 86 kB (28 kB gzip).
+
+- Brand Home stat tiles (eatures/company/StatTiles.jsx): counts load from /deals, /applications, /approvals; click re-fetches and opens a dialog list.
+
+Notification bell is top right in every workspace (2026-12-27): creators use `/api/v1/creators/{id}/notifications` (`modules/company/notifications.py`). New test not run locally (no pytest/Postgres).

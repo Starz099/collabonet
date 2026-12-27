@@ -53,10 +53,20 @@
   --color-shadow: var(--ds-color-shadow);
   --color-scrim: var(--ds-color-scrim);
 
-  /* Familiar shadcn-style aliases, mapped to the design's semantic roles. */
+  /*
+   * Familiar shadcn-style aliases, mapped to the design's semantic roles.
+   * `muted` and `accent` are left out on purpose: the current app already
+   * uses `text-muted` (a text colour) and `accent` (#111113) in index.css,
+   * and redefining them here would change existing screens on import.
+   * Note `secondary` keeps the palette's olive (#526600), not shadcn's grey.
+   */
   --color-foreground: var(--ds-color-on-background);
+  --color-primary-foreground: var(--ds-color-on-primary);
+  --color-secondary-foreground: var(--ds-color-on-secondary);
   --color-card: var(--ds-color-surface-container-lowest);
   --color-card-foreground: var(--ds-color-on-surface);
+  --color-popover: var(--ds-color-surface-container-lowest);
+  --color-popover-foreground: var(--ds-color-on-surface);
   --color-muted-foreground: var(--ds-color-on-surface-variant);
   --color-border: var(--ds-color-card-border);
   --color-input: var(--ds-color-card-border);
@@ -70,6 +80,10 @@
   --font-sans: var(--ds-font-body);
   --font-body: var(--ds-font-body);
   --font-mono: var(--ds-font-mono);
+  /* Aliases used by the Stitch export, so its markup ports unchanged. */
+  --font-headline: var(--ds-font-display);
+  --font-title: var(--ds-font-body);
+  --font-label: var(--ds-font-body);
 
   /* Type scale: size / line-height / weight / tracking. */
   --text-display-lg: 36px;
@@ -131,7 +145,8 @@
   --spacing-shell-inset: var(--ds-spacing-shell-inset);
   --spacing-panel-pad: var(--ds-spacing-panel-pad);
 
-  /* Shape, motion and elevation */
+  /* Shape, motion and elevation. Bare `rounded` reads `--radius` (12px). */
+  --radius: var(--ds-radius-default);
   --radius-sm: var(--ds-radius-sm);
   --radius-card: var(--ds-radius-default);
   --radius-md: var(--ds-radius-md);

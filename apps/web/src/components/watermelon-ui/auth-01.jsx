@@ -4,6 +4,7 @@
 import {useId,useState} from "react";
 import {Button,Card,Input} from "../ui.jsx";
 import {MdLock,MdEmail,MdVisibility,MdVisibilityOff,MdPerson} from "react-icons/md";
+import {BrandGlyph} from "../Brandmark.jsx";
 
 const Separator=()=> <div role="separator" className="h-px flex-1 bg-line"/>;
 
@@ -45,7 +46,7 @@ export function Auth1({
     <div className="flex w-full flex-col items-center justify-center px-0 py-6 sm:py-12" data-testid="auth-01">
       <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center gap-2 text-center">
-          <div className="grid size-10 place-items-center rounded-xl bg-accent text-xl font-semibold text-white" aria-hidden="true">C</div>
+          <BrandGlyph size={40} className="size-10" />
           <p className="text-lg font-semibold tracking-tight">{brandName}</p>
           {brandDescriptor&&<p className="text-sm text-muted">{brandDescriptor}</p>}
         </div>

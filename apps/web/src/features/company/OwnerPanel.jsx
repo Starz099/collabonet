@@ -42,10 +42,10 @@ export default function OwnerPanel({ orgId, onChanged }) {
   const blockers = panel.blockers.filter((b) => b.count > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-gutter-lg">
       <Card>
         <CardHead title="Transfer ownership" sub="The new owner gets every permission. You stay in the company with the role you choose, or none." />
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
+        <div className="grid gap-gutter-lg p-gutter-xl sm:grid-cols-2">
           <Field label="New owner">
             <Select value={transfer.member} onChange={(e) => setTransfer({ ...transfer, member: e.target.value })}>
               <option value="">Choose a person</option>
@@ -60,24 +60,24 @@ export default function OwnerPanel({ orgId, onChanged }) {
           </Field>
           <Field label={`Type "${panel.company_name}" to confirm`} className="sm:col-span-2"><Input value={transfer.name} onChange={(e) => setTransfer({ ...transfer, name: e.target.value })} /></Field>
         </div>
-        <div className="border-t border-line px-5 py-3">
+        <div className="border-t border-card-border px-gutter-xl py-gutter-lg">
           <Button disabled={!transfer.member || !transfer.name || state.busy} onClick={doTransfer}>{state.busy === "transfer" ? "Transferring…" : "Transfer ownership"}</Button>
         </div>
       </Card>
 
       <Card>
         <CardHead title="Close the company" sub="Closing ends everyone's access. Records and the audit log are kept." />
-        <div className="space-y-4 p-5">
+        <div className="space-y-gutter-lg p-gutter-xl">
           {blockers.length > 0 && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
-              <p className="font-medium text-warn">Finish these first</p>
-              <ul className="mt-1 list-disc pl-5 text-muted">{blockers.map((b) => <li key={b.key}>{b.label}: {b.count}</li>)}</ul>
+            <div className="type-body-md rounded-lg border border-card-border bg-unread-container p-gutter-lg">
+              <p className="type-title-md text-on-unread-container">Finish these first</p>
+              <ul className="mt-1 list-disc pl-5 text-on-unread-container">{blockers.map((b) => <li key={b.key}>{b.label}: {b.count}</li>)}</ul>
             </div>
           )}
           <Field label="Reason" hint="Optional."><Input value={close.reason} maxLength={200} onChange={(e) => setClose({ ...close, reason: e.target.value })} /></Field>
           <Field label={`Type "${panel.company_name}" to confirm`}><Input value={close.name} onChange={(e) => setClose({ ...close, name: e.target.value })} /></Field>
         </div>
-        <div className="border-t border-line px-5 py-3">
+        <div className="border-t border-card-border px-gutter-xl py-gutter-lg">
           <Button variant="danger" disabled={!close.name || blockers.length > 0 || state.busy} onClick={doClose}>{state.busy === "close" ? "Closing…" : "Close company"}</Button>
         </div>
       </Card>

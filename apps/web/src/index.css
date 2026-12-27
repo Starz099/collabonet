@@ -1,39 +1,44 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
+@import "./design-system/theme.css";
 
-@theme {
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --color-bg: #f6f6f4;
-  --color-card: #ffffff;
-  --color-ink: #111113;
-  --color-muted: #6b6b73;
-  --color-faint: #a1a1aa;
-  --color-line: #e9e7e4;
-  --color-soft: #f4f3f1;
+/* Legacy app tokens, now aliases of the design-system palette
+   (design-system/tokens.css). Existing classes such as `bg-bg`, `text-muted`
+   and `border-line` keep working and pick up the Stitch colours. */
+@theme inline {
+  --color-bg: var(--ds-color-shell-canvas);
+  --color-panel: var(--ds-color-surface);
+  --color-card: var(--ds-color-surface-container-lowest);
+  --color-ink: var(--ds-color-primary);
+  --color-muted: var(--ds-color-on-surface-variant);
+  --color-faint: var(--ds-color-outline);
+  --color-line: var(--ds-color-card-border);
+  --color-soft: var(--ds-color-surface-container-low);
 
   /* Accent is a neutral dark: it carries focus rings, links and emphasis.
      The teal (#0f6b5c) it replaced is retired - do not reintroduce it. */
-  --color-accent: #111113;
-  --color-accent-soft: #f0efec;
+  --color-accent: var(--ds-color-primary);
+  --color-accent-soft: var(--ds-color-surface-container);
 
   /* Highlight is the lime attention fill. Fill only, always with ink text:
      it measures ~1.1:1 against white, so it must never be a text,
      border or focus-ring colour. */
-  --color-highlight: #d6f24b;
-  --color-highlight-strong: #bfe82e;
-  --color-highlight-ink: #16200a;
+  --color-highlight: var(--ds-color-accent-lime);
+  --color-highlight-strong: color-mix(in srgb, var(--ds-color-accent-lime) 88%, var(--ds-color-secondary));
+  --color-highlight-ink: var(--ds-color-on-accent-lime);
 
   /* Hero wash for the "up next" surface. */
-  --color-hero: #e4e4fb;
-  --color-hero-ink: #1c1c3a;
+  --color-hero: var(--ds-color-periwinkle-container);
+  --color-hero-ink: var(--ds-color-on-periwinkle-container);
+}
 
+@theme {
   /* Own-message bubble in the inbox: a pale tint of the highlight. */
   --color-mine: #eef7d6;
 
   --color-ok: #15803d;
   --color-warn: #b45309;
   --color-bad: #b91c1c;
-  --color-info: #1d4ed8;
+  --color-info: #0369a1;
   --animate-shimmer-slide: shimmer-slide var(--speed) ease-in-out infinite alternate;
   --animate-spin-around: spin-around calc(var(--speed) * 2) infinite linear;
 
@@ -71,6 +76,15 @@ body {
 }
 * { box-sizing: border-box; }
 ::selection { background: var(--color-accent-soft); }
+h1, h2, h3 { font-family: var(--font-display); }
+
+/* No visible scrollbars anywhere. Scrolling still works with wheel, trackpad, touch and keyboard. */
+* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+/* Shell top row: a page that portals its own title (ShellTitle) hides the
+   default nav-label title. */
+.shell-title:has(> .shell-title-slot > *) > .shell-title-default { display: none; }
 
 /* Hover micro-motion: linked cards lift 2px, buttons press */
 .lift { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
@@ -79,6 +93,105 @@ body {
 .press:active { transform: scale(.98); }
 .draw { background-image: linear-gradient(currentColor, currentColor); background-size: 0 1px; background-position: 0 100%; background-repeat: no-repeat; transition: background-size .25s ease; }
 .draw:hover { background-size: 100% 1px; }
+
+/* Route change: the new page blurs and rises into place. A CSS animation with backwards fill leaves no
+   transform or filter behind, so sticky and fixed descendants behave normally once it ends. */
+.page-enter { animation: page-enter .32s cubic-bezier(.22,1,.36,1) backwards; }
+@keyframes page-enter { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter { animation-name: row-fade; }
+}
+
+/* Menus and popovers pop out from their trigger. */
+.pop-in { animation: pop-in .18s cubic-bezier(.22,1,.36,1) backwards; transform-origin: top right; }
+.pop-in-left { transform-origin: top left; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(.95); } }
+/* Light sweep across dark primary buttons on hover. */
+.shine { background-image: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / .22) 50%, transparent 65%); background-size: 250% 100%; background-position: 150% 0; background-repeat: no-repeat; }
+.press.shine { transition: transform .12s ease, background-color .15s ease, border-color .15s ease, background-position .6s ease; }
+.shine:hover:not(:disabled) { background-position: -50% 0; }
+@media (prefers-reduced-motion: reduce) {
+  .pop-in { animation: none; }
+  .press.shine { transition: none; }
+}
+
+/* Spotlight: a soft glow follows the cursor over liftable cards (position set in main.jsx). */
+.lift { position: relative; }
+.lift::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .25s ease;
+  background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), rgb(120 120 220 / .12), transparent 70%); }
+.lift:hover::after { opacity: 1; }
+/* Sidebar icons tilt, the bell swings, the unread badge pops in. */
+.nav-item > svg { transition: transform .2s cubic-bezier(.34,1.56,.64,1); }
+.nav-item:hover > svg { transform: scale(1.18) rotate(-6deg); }
+.bell:hover > svg { animation: swing .6s ease-in-out; transform-origin: 50% 0; }
+@keyframes swing { 20% { transform: rotate(16deg); } 40% { transform: rotate(-12deg); } 60% { transform: rotate(7deg); } 80% { transform: rotate(-3deg); } }
+.badge-pop { animation: badge-pop .4s cubic-bezier(.34,1.56,.64,1) backwards; }
+@keyframes badge-pop { from { transform: scale(0); } }
+/* Mobile menu slides in over a fading backdrop. */
+.drawer-in { animation: drawer-in .3s cubic-bezier(.22,1,.36,1) backwards; }
+@keyframes drawer-in { from { transform: translateX(-100%); } }
+.fade-in { animation: fade-in .2s ease-out backwards; }
+@keyframes fade-in { from { opacity: 0; } }
+/* Empty states rise into place. */
+.rise-in { animation: rise-in .45s cubic-bezier(.22,1,.36,1) backwards; }
+@keyframes rise-in { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .nav-item > svg { transition: none; }
+  .nav-item:hover > svg { transform: none; }
+  .bell:hover > svg, .badge-pop, .drawer-in, .fade-in, .rise-in { animation: none; }
+}
+
+/* Collabonet Pro sidebar button: a conic lime ring orbits on hover, and once shortly after load and then every
+   minute (.is-attracting, set in Shell.jsx). Runs even with reduced motion, by product choice. */
+@property --orbit-angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+.orbit-shell { position: relative; padding: 2px; border-radius: 9999px; background: #e6e4dd;
+  box-shadow: 0 8px 18px rgb(17 19 21 / .06); transition: transform .22s cubic-bezier(.22,1,.36,1), box-shadow .22s ease; }
+.orbit-shell:hover, .orbit-shell:focus-visible, .orbit-shell.is-attracting {
+  background: conic-gradient(from var(--orbit-angle), #c9f236 0deg, #8f94f8 110deg, #e6e4dd 200deg, #c9f236 360deg); }
+.orbit-shell:hover, .orbit-shell:focus-visible { transform: translateY(-1.5px); animation: orbit 2.2s linear infinite; box-shadow: 0 12px 28px rgb(201 242 54 / .25); }
+.orbit-shell.is-attracting { animation: orbit 2s linear 1; box-shadow: 0 12px 26px rgb(201 242 54 / .28); }
+@keyframes orbit { to { --orbit-angle: 360deg; } }
+.orbit-inner { background: #fff; border-radius: 9999px; transition: background .22s ease; }
+.orbit-shell:hover .orbit-inner { background: #faf9f6; }
+.orbit-badge { background: #111315; color: #c9f236; transition: transform .32s cubic-bezier(.34,1.56,.64,1); }
+.orbit-shell:hover .orbit-badge { transform: scale(1.08); }
+.orbit-pill { background: #e4e5fd; color: #181a2b; transition: background .22s ease, color .22s ease, transform .22s ease; }
+.orbit-shell:hover .orbit-pill, .orbit-shell.is-attracting .orbit-pill { background: #c9f236; color: #111315; }
+.orbit-shell:hover .orbit-pill { transform: translateX(-2px); }
+
+/* Table and list rows cascade in as their data loads (audit log, members, lists). Any tbody or divide-y list
+   gets it. With reduced motion the rows only fade, one after another, without moving. */
+main tbody > tr, main .divide-y > * { animation: row-in .45s cubic-bezier(.22,1,.36,1) backwards; }
+@keyframes row-in { from { opacity: 0; translate: -14px 0; } }
+@keyframes row-fade { from { opacity: 0; } }
+main :is(tbody > tr, .divide-y > *):nth-child(2) { animation-delay: 60ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(3) { animation-delay: 120ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(4) { animation-delay: 180ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(5) { animation-delay: 240ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(6) { animation-delay: 300ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(7) { animation-delay: 360ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(8) { animation-delay: 420ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(9) { animation-delay: 480ms; }
+main :is(tbody > tr, .divide-y > *):nth-child(n+10) { animation-delay: 540ms; }
+@media (prefers-reduced-motion: reduce) {
+  main tbody > tr, main .divide-y > * { animation-name: row-fade; }
+}
+
+/* A whole block fades in at once when its data is there. Opacity only, so it also suits reduced motion. */
+.soft-load { animation: soft-load .7s ease-out backwards; }
+@keyframes soft-load { from { opacity: 0; } }
+/* No row-by-row cascade inside a block that fades as one. */
+main .soft-load :is(tbody > tr, .divide-y > *) { animation: none; }
+
+/* A block that faded in on a tab switch shows its rows together, not one by one. */
+main [data-tab-faded] :is(tbody > tr, .divide-y > *), main [data-tab-faded]:is(.divide-y) > * { animation: none; }
+
+/* The bell rings and the unread count pulses only while hovered. Runs even with reduced motion, by product choice. */
+.bell.bell:hover > svg { transform-origin: 50% 0; animation: ring 1.2s ease-in-out infinite; }
+@keyframes ring { 0% { transform: rotate(0); } 14% { transform: rotate(18deg); } 28% { transform: rotate(-15deg); } 42% { transform: rotate(11deg); }
+  56% { transform: rotate(-7deg); } 70% { transform: rotate(3deg); } 84%, 100% { transform: rotate(0); } }
+.bell:hover .badge-live { animation: badge-pulse 1.2s ease-out infinite; }
+@keyframes badge-pulse { 0% { box-shadow: 0 0 0 0 rgb(190 240 20 / .9); } 70%, 100% { box-shadow: 0 0 0 8px rgb(190 240 20 / 0); } }
 
 .dot-pattern {
   background-image: radial-gradient(#d6d3d1 1px, transparent 1px);
@@ -91,7 +204,7 @@ body {
 
 /* ---------- Find Work feed ---------------------------------------------------------------------- */
 /* Off-screen cards skip layout and paint; the reserved size keeps the scrollbar steady (no layout shift). */
-.fw-card { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+.fw-card { content-visibility: auto; contain-intrinsic-size: auto 340px; }
 .fw-event { content-visibility: auto; contain-intrinsic-size: auto 240px; }
 .fw-enter { opacity: 0; transform: translateY(8px); }
 .fw-entered { opacity: 1; transform: none; transition: opacity .2s ease-out, transform .2s ease-out; }
@@ -117,4 +230,31 @@ body {
   .fw-enter { opacity: 1; transform: none; }
   .fw-entered, .fw-dim, .fw-bar { transition: none; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* ---------- Event date tile: a soft light orb that looks set into the card ------------------------ */
+/* Lime, lavender and blue glows on a deep ink base, like the supplied gradient art. The date text on it is the
+   darkest ink in the palette; the inset shadow darkens only the rim, so the text always sits on the bright core. */
+.date-orb {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(70% 46% at 78% 14%, rgb(47 158 224 / .95) 0%, rgb(47 158 224 / 0) 72%),
+    radial-gradient(86% 52% at 52% 50%, #e4e5fd 0%, rgb(228 229 253 / .55) 48%, rgb(228 229 253 / 0) 76%),
+    radial-gradient(82% 50% at 18% 84%, #c9f236 0%, rgb(201 242 54 / .85) 38%, rgb(201 242 54 / 0) 76%),
+    radial-gradient(60% 40% at 14% 18%, rgb(150 190 40 / .55) 0%, rgb(150 190 40 / 0) 70%),
+    #12161c;
+  box-shadow: inset 0 0 14px 3px rgb(8 10 14 / .5), inset 0 1px 0 rgb(255 255 255 / .06);
+  color: #000;
+}
+.date-orb::after {
+  /* fine film grain so the glow reads as light, not a flat fill */
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: .22;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }

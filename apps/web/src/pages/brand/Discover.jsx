@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkPlus, Lock, Search, Sparkles, X } from "lucide-react";
+import { MotionConfig, motion } from "motion/react";
+import { useTabSwitch } from "../../components/useTabSwitch.js";
+import { ArrowLeftRight, BookmarkPlus, ChevronDown, IdCard, Lock, Search, ShieldCheck, SlidersHorizontal, Sparkles, X } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, ORG } from "../../lib/data.js";
 import { canSendOutreach, outreachChip } from "../../lib/outreach.js";
@@ -9,7 +11,8 @@ import {
   FILTER_BY_ID, advCount, campaignFilters, campaignOf, emptyAdv, entriesFor, filterLabel, filterObject, fitChecklist,
   fromFilterObject, isEmptyValue, optionsFor, parseQuery,
 } from "../../lib/discover.js";
-import { Button, Chip, Empty, Input, Modal, PageHeader, Select } from "../../components/ui.jsx";
+import { Button, Empty, Input, Modal } from "../../components/ui.jsx";
+import { ShellTitle, ShellHeading } from "../../components/ShellTitle.jsx";
 import { BlockedActions, InviteModal } from "../../components/InviteFlow.jsx";
 import HandoffInbox from "../../features/collisions/HandoffInbox.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
@@ -27,8 +30,17 @@ import { useDiscoverOptions, useDiscoverResults } from "../../features/company-s
 import AlertsBanner from "../../features/company-side/AlertsBanner.jsx";
 import { cn } from "../../lib/cn.js";
 
-const QUICK = ["genre", "platform", "city", "followers", "relationship"];
+// The quick filters from the design. Relationship and the rest stay in All filters.
+const QUICK = ["genre", "platform", "city", "followers"];
 const PAGE = 12;
+
+// One row of the Branch guardrails card.
+const Guard = ({ icon: Icon, strong, text, first }) => (
+  <li className={cn("flex items-start gap-gutter-sm", first ? "pb-gutter-md pt-1" : "py-gutter-md last:pb-0")}>
+    <Icon size={18} strokeWidth={1.8} className={cn("mt-0.5 shrink-0", first ? "text-primary" : "text-on-surface-variant")} aria-hidden />
+    <p className="type-body-sm text-on-surface"><span className="font-medium">{strong}</span> {text}</p>
+  </li>
+);
 
 // Remount per person so each person gets their own saved searches, lists and history.
 export default function Discover() {
@@ -54,9 +66,10 @@ function DiscoverPage() {
   const [excludes, setExcludes] = useState([]);
   const [adv, setAdv] = useState(emptyAdv());
   const [tab, setTab] = useState("recommended");
+  const segmentRow = useTabSwitch(tab);
   const [sort, setSort] = useState("");
   const [hideUnavail, setHideUnavail] = useState(false);
-  const [view, setView] = useState("grid");
+  const [view, setView] = useState("list");
   // ---- ui state ----
   const [panel, setPanel] = useState(false);
   const [kitId, setKitId] = useState(null);
@@ -77,8 +90,8 @@ function DiscoverPage() {
   // ---- scope: briefs and events of the member's branch (org roles see all, or the branch they pick) ----
   const sc = brandScope(state, session);
   const campaignOptions = [
-    ...sc.briefs.filter((b) => b.status === "open").map((b) => ({ key: `brief:${b.id}`, label: `${b.title} · ${b.branch} brief`, group: "Briefs" })),
-    ...sc.events.filter((e) => ["published", "full"].includes(e.status)).map((e) => ({ key: `event:${e.id}`, label: `${e.title} · ${e.branch} event`, group: "Events" })),
+    ...sc.briefs.filter((b) => b.status === "open").map((b) => ({ key: `brief:${b.id}`, title: b.title, label: `${b.title} · ${b.branch} brief`, group: "Briefs" })),
+    ...sc.events.filter((e) => ["published", "full"].includes(e.status)).map((e) => ({ key: `event:${e.id}`, title: e.title, label: `${e.title} · ${e.branch} event`, group: "Events" })),
   ];
   const campaign = campaignOptions.some((o) => o.key === campaignKey) ? campaignOf(state, campaignKey) : null;
   const scopeLabel = session.branch && session.branch !== "All branches" ? `${session.branch} branch` : "All branches";
@@ -161,156 +174,232 @@ function DiscoverPage() {
   const togglePick = (id) => setPicked((cur) => (cur.includes(id) ? cur.filter((i) => i !== id) : [...cur, id]));
   const kitCreator = CREATORS.find((c) => c.id === kitId) || null;
   const filterCount = live.length + (advCount(adv) ? 1 : 0) + excludes.length;
-  const cols = view === "list" ? "grid-cols-1" : "md:grid-cols-2 xl:grid-cols-3";
   const filtered = live.length || text || excludes.length || advCount(adv);
 
+  const pill = "h-11 appearance-none rounded-full border border-card-border bg-surface-container-lowest text-on-surface outline-none transition-colors duration-state-change ease-state-change hover:bg-surface-container-low focus:border-primary";
+  const focus = campaign ? campaignOptions.find((o) => o.key === campaignKey) : campaignOptions.find((o) => o.group === "Briefs") || campaignOptions[0];
+  const unverified = result.groups.unverified ?? 0; // counted by the API over the whole result set, not just the loaded page
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+  const rail = (
+    <aside aria-label="Scouting insights and branch guardrails" className="flex w-full shrink-0 flex-col gap-gutter-lg @min-[1100px]:w-[296px]">
+      <section className="flex flex-col gap-gutter-md rounded-xl border border-card-border bg-surface-container-lowest p-gutter-xl">
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <h2 className="type-title-md text-on-surface">Branch guardrails</h2>
+          <span className="type-label-sm rounded-full bg-periwinkle-container px-2.5 py-0.5 text-on-periwinkle-container">Live</span>
+        </div>
+        <ul className="flex flex-col divide-y divide-card-border">
+          <Guard icon={ShieldCheck} strong={plural(result.groups.available, "creator")} text="available to invite now" first />
+          <Guard icon={ArrowLeftRight} strong={plural(result.groups.busy, "creator")} text={`engaged or contacted${p.scope === "org" ? " across branches" : ""}`} />
+          {unverified > 0 && <Guard icon={IdCard} strong={plural(unverified, "profile")} text="in these results not verified yet" />}
+        </ul>
+      </section>
+
+      {focus && (
+        <section className="flex flex-col gap-gutter-md rounded-xl border border-card-border bg-periwinkle-container/40 p-gutter-xl">
+          <span className="type-label-sm uppercase text-on-periwinkle-container">{campaign ? `Searching for this ${campaign.kind}` : "Shortlist focus"}</span>
+          <p className="type-title-md text-on-surface">{focus.title}</p>
+          <p className="type-body-sm text-pretty text-on-surface-variant">{campaign
+            ? `Requirements are loaded as Preferred chips. The fit checklist and invite target follow this ${campaign.kind}.`
+            : `Load the requirements of this ${focus.group === "Events" ? "event" : "brief"} as filter chips and check each creator's fit against it.`}</p>
+          <Button className="mt-1 h-10 w-full" variant={campaign ? "secondary" : "primary"} onClick={() => pickCampaign(campaign ? "" : focus.key)}>{campaign ? "Clear brief" : "Apply shortlist filters"}</Button>
+        </section>
+      )}
+
+      <section className="flex flex-col gap-gutter-md rounded-xl border border-card-border bg-surface-container-lowest p-gutter-xl">
+        <div className="flex items-center justify-between gap-gutter-sm">
+          <h2 className="type-title-md text-on-surface">Recent scouting</h2>
+          <span className="type-label-sm tabular-nums text-on-surface-variant">{history.length}</span>
+        </div>
+        {history.length ? (
+          <ul className="flex flex-col divide-y divide-card-border">
+            {history.slice(0, 3).map((h, i) => (
+              <li key={i} className={i ? "pt-gutter-md" : "pt-1"}>
+                <button type="button" onClick={() => openSearch(h)} className={cn("w-full min-w-0 text-left", i < Math.min(history.length, 3) - 1 && "pb-gutter-md")}>
+                  <p className="type-body-sm truncate font-medium text-on-surface hover:underline">{h.text || "Filtered search"}</p>
+                  <p className="type-body-sm truncate text-on-surface-variant">{[campaignOptions.find((o) => o.key === h.campaignKey)?.title, plural(h.filters.length, "filter")].filter(Boolean).join(" · ")}</p>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="type-body-sm text-on-surface-variant">Searches you run appear here so you can reopen them.</p>}
+      </section>
+    </aside>
+  );
+
   return (
-    <>
-      <PageHeader title="Discover Creators" sub="Find the right creator, see why they fit, and take the safe next step: invite, ask the owner, or wait."
-        actions={<>
-          <SavedSearchMenu searches={visibleSearches} history={history} person={p} canSave={canList} canSaveNow={live.length > 0 || !!text.trim() || !!campaign}
-            onSave={saveSearch} onOpen={openSearch} onOpenHistory={openSearch}
-            onDelete={(s) => store.deleteSearch(s.id).catch(fail)}
-            onDuplicate={(s) => store.duplicateSearch(s.id).catch(fail)}
-            onRename={(s, name) => store.renameSearch(s.id, name).catch(fail)}
-            onAlerts={(s) => store.setAlerts(s.id, !s.alerts).catch(fail)} visibilities={store.visibilities} />
-          <Button variant="secondary" size="sm" onClick={() => setListsOpen(true)}>Lists{lists.length ? ` (${lists.length})` : ""}</Button>
-        </>} />
+    <div className="@container flex flex-col gap-gutter-lg">
+      <ShellTitle>
+        <div className="flex w-full flex-wrap items-center justify-between gap-gutter-md">
+          <ShellHeading>Discover Creators</ShellHeading>
+          <span className="type-label-sm rounded-full border border-card-border bg-surface-container-low px-2.5 py-1 tabular-nums text-on-surface-variant" aria-live="polite">{plural(total, "creator")} · {result.groups.available} available now</span>
+        </div>
+      </ShellTitle>
       <HandoffInbox />
 
-      {!canList && !canRates && !canInvite && <p className="mb-4 flex items-center gap-2 rounded-lg bg-soft px-3 py-2 text-xs text-muted"><Lock size={12} />Read-only access. You can search, open Media Kits and compare. Rates, lists and invites need more permissions.</p>}
-      {notice && <p className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-line bg-white px-3 py-2 text-xs text-muted" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={13} /></button></p>}
+      {!canList && !canRates && !canInvite && <p className="type-body-sm flex items-center gap-2 rounded-lg border border-card-border bg-surface-container-low px-3 py-2 text-on-surface-variant"><Lock size={12} />Read-only access. You can search, open Media Kits and compare. Rates, lists and invites need more permissions.</p>}
+      {notice && <p className="type-body-sm flex items-start justify-between gap-3 rounded-lg border border-card-border bg-surface-container-lowest px-3 py-2 text-on-surface-variant" role="status">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={13} /></button></p>}
       <AlertsBanner alerts={store.alerts} onSeen={(id) => store.markSeen(id).catch(fail)} onOpenCreator={openKit} />
-      {throttled && <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-warn" role="alert">Unusual search volume. Results are limited to the first page and this is logged for review.</p>}
+      {throttled && <p className="type-body-sm rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-warn" role="alert">Unusual search volume. Results are limited to the first page and this is logged for review.</p>}
 
-      {/* Searching for */}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label htmlFor="searching-for" className="text-sm font-medium">Searching for</label>
-        <Select id="searching-for" className="w-full max-w-sm sm:w-auto" value={campaign ? campaignKey : ""} onChange={(e) => pickCampaign(e.target.value)}>
-          <option value="">No campaign</option>
-          {["Briefs", "Events"].map((g) => campaignOptions.some((o) => o.group === g) && <optgroup key={g} label={g}>{campaignOptions.filter((o) => o.group === g).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</optgroup>)}
-        </Select>
-        {campaign && <span className="text-xs text-muted">Requirements are loaded as Preferred chips. The fit checklist and invite target follow this {campaign.kind}.</span>}
-      </div>
-
-      {/* Search box and branch scope */}
-      <div className="mb-3 flex flex-wrap gap-2">
-        <div className="relative min-w-60 flex-1">
-          <Search size={14} className="absolute left-3 top-3 text-faint" />
-          <Input aria-label="Search creators" className={cn("pl-9 pr-24", smart && "border-accent")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => smart && e.key === "Enter" && runSmart()}
-            placeholder={smart ? "Describe who you need, e.g. Hindi food creators in Delhi on Instagram" : "Search name, handle, city or genre"} />
-          <button type="button" onClick={() => { setSmart((s) => !s); setNl(null); }} aria-pressed={smart} title="Describe who you need in a sentence"
-            className={cn("absolute right-1.5 top-1.5 inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs", smart ? "bg-accent text-white" : "text-muted hover:bg-soft")}><Sparkles size={12} />Smart</button>
-        </div>
-        {p.scope === "org"
-          ? <Select aria-label="Branch" className="w-44" value={session.branch} onChange={(e) => setBranchView(e.target.value)}><option>All branches</option>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select>
-          : <Chip className="self-center">Branch: {p.branch}</Chip>}
-      </div>
-      {smart && !nl && <p className="mb-3 text-xs text-muted">Press Enter. Your sentence becomes filter chips for you to review. Nothing is applied until you confirm.</p>}
-      {nl && (
-        <div className="mb-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-3">
-          <p className="mb-2 text-xs font-medium">We read your sentence as these filters. Review them before applying.</p>
-          <div className="flex flex-wrap gap-1.5">
-            {nl.chips.map((c, i) => <span key={i} className="inline-flex items-center gap-1 rounded-full border border-dashed border-accent bg-white px-2.5 py-1 text-xs">{filterLabel(c, labels)}<button aria-label="Remove" onClick={() => setNl({ ...nl, chips: nl.chips.filter((_, j) => j !== i) })}><X size={11} /></button></span>)}
-            {nl.chips.length === 0 && <span className="text-xs text-muted">Nothing recognised. Try a city, genre, platform or language.</span>}
+      {/* Search, scope and industry presets */}
+      <section aria-label="Creator search and industry presets" className="sticky top-0 z-30 -mx-gutter-xs flex flex-col gap-gutter-md bg-surface/70 px-gutter-xs pb-gutter-sm pt-gutter-xs backdrop-blur-md backdrop-saturate-150">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-6 backdrop-blur-[5px] [mask-image:linear-gradient(to_bottom,black,transparent)] [-webkit-mask-image:linear-gradient(to_bottom,black,transparent)]" />
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <div className="relative min-w-0 flex-1 basis-72">
+            <Search size={18} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+            <Input aria-label="Search creators" className={cn("type-body-md h-11 pl-10 pr-24", smart && "border-primary")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => smart && e.key === "Enter" && runSmart()}
+              placeholder={smart ? "Describe who you need, e.g. Hindi food creators in Delhi on Instagram" : "Search name, handle, city or genre"} />
+            <button type="button" onClick={() => { setSmart((s) => !s); setNl(null); }} aria-pressed={smart} title="Describe who you need in a sentence"
+              className={cn("type-label-sm absolute right-3 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-full px-2.5 py-0.5 transition-colors duration-state-change", smart ? "bg-primary text-on-primary" : "bg-periwinkle-container text-on-periwinkle-container hover:bg-periwinkle-container/80")}><Sparkles size={13} />Smart</button>
           </div>
-          {nl.unmatched.length > 0 && <p className="mt-2 text-xs text-muted">Not understood, so not applied: {nl.unmatched.join(", ")}.</p>}
-          <div className="mt-2 flex gap-2"><Button size="sm" disabled={!nl.chips.length} onClick={applyNl}>Apply {nl.chips.length} filter{nl.chips.length === 1 ? "" : "s"}</Button><Button size="sm" variant="ghost" onClick={() => setNl(null)}>Dismiss</Button></div>
-        </div>
-      )}
-
-      {/* Quick filter bar */}
-      <div className="mb-3 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
-        {QUICK.map((id) => {
-          const e = entries.find((en) => en.def.id === id);
-          if (!e) return null;
-          const f = live.find((i) => i.id === id);
-          return (
-            <Popover key={id} label={e.def.label} active={!!f} summary={f ? filterLabel(f, { ...labels, short: true }) : ""}
-              footer={<><span>{total} creator{total === 1 ? "" : "s"}</span>{f && <button className="text-accent" onClick={() => setFilter(id, undefined)}>Clear</button>}</>}>
-              <p className="mb-2 text-xs font-medium text-muted">{e.def.label}</p>
-              <FilterEditor def={e.def} value={f?.value ?? filters.find((i) => i.id === id)?.value} onChange={(v) => setFilter(id, v)} options={optionsFor(e.def, cat.options)} limits={cat.limits} currency={cat.currency} advancedLocked={!cat.can.advanced} />
-            </Popover>
-          );
-        })}
-        <Button variant="secondary" className="shrink-0" onClick={() => setPanel(true)}>All filters{filterCount ? ` (${filterCount})` : ""}</Button>
-      </div>
-
-      {/* Collections */}
-      <div className="mb-3 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
-        {tabs.map((t) => (
-          <button key={t.value} role="tab" aria-selected={tab === t.value} onClick={() => setTab(t.value)} className={cn("-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm", tab === t.value ? "border-ink font-medium" : "border-transparent text-muted hover:text-ink")}>{t.label}<span className="rounded-full bg-soft px-1.5 text-xs text-muted">{result.tabs[t.value] ?? 0}</span></button>
-        ))}
-      </div>
-
-      {/* Active chips */}
-      {(live.length > 0 || excludes.length > 0 || advCount(adv) > 0 || (text && !smart)) && (
-        <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Active filters">
-          <span className="text-xs text-muted">Active:</span>
-          {text && !smart && <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-1 text-xs text-white">"{text}"<button aria-label="Clear search text" onClick={() => setText("")}><X size={11} /></button></span>}
-          {live.map((f) => (
-            <span key={f.id} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs", f.mode === "mandatory" ? "border-ink bg-ink text-white" : "border-ink/50 bg-white text-ink")}>
-              <button onClick={() => toggleMode(f.id)} title={f.mode === "mandatory" ? "Mandatory. Click to make it Preferred." : "Preferred, only ranks. Click to make it Mandatory."}>{f.mode === "preferred" && <span className="mr-1 opacity-60">Prefer</span>}{filterLabel(f, labels)}{f.from === "campaign" && <span className="ml-1 opacity-60">· brief</span>}</button>
-              <button aria-label={`Remove ${FILTER_BY_ID[f.id].label}`} onClick={() => setFilter(f.id, undefined)}><X size={11} /></button>
-            </span>
-          ))}
-          {excludes.length > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs text-muted">{excludes.length} exclusion{excludes.length === 1 ? "" : "s"}<button aria-label="Clear exclusions" onClick={() => setExcludes([])}><X size={11} /></button></span>}
-          {advCount(adv) > 0 && <span className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs text-muted">Advanced rule ({advCount(adv)})<button aria-label="Clear advanced rule" onClick={() => setAdv(emptyAdv())}><X size={11} /></button></span>}
-          <div className="ml-auto flex items-center gap-3">
-            <div className="inline-flex overflow-hidden rounded-md border border-line text-xs" role="group" aria-label="Matching">
-              {[[true, "Strict"], [false, "Flexible"]].map(([v, l]) => <button key={l} aria-pressed={strict === v} onClick={() => setStrict(v)} title={v ? "Only creators who meet every Mandatory filter" : "Also show close matches and creators with data not shared"} className={cn("px-2.5 py-1", strict === v ? "bg-ink text-white" : "text-muted")}>{l}</button>)}
+          <div className="flex shrink-0 flex-wrap items-center gap-gutter-xs">
+            {p.scope === "org" ? (
+              <div className="relative">
+                <select aria-label="Branch" className={cn(pill, "type-body-sm pl-3.5 pr-8")} value={session.branch} onChange={(e) => setBranchView(e.target.value)}><option>All branches</option>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</select>
+                <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+              </div>
+            ) : <span className="type-body-sm inline-flex h-11 items-center rounded-full border border-card-border bg-surface-container-lowest px-3.5 text-on-surface">Branch: {p.branch}</span>}
+            <div className={cn(pill, "relative flex items-center pl-3.5")}>
+              <label htmlFor="searching-for" className="type-body-sm shrink-0 text-on-surface"><span className="sr-only">Searching for, </span>Brief:</label>
+              <select id="searching-for" className="type-body-sm h-full max-w-56 cursor-pointer appearance-none truncate bg-transparent pl-1 pr-8 text-on-surface outline-none" value={campaign ? campaignKey : ""} onChange={(e) => pickCampaign(e.target.value)}>
+                <option value="">No campaign</option>
+                {["Briefs", "Events"].map((g) => campaignOptions.some((o) => o.group === g) && <optgroup key={g} label={g}>{campaignOptions.filter((o) => o.group === g).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</optgroup>)}
+              </select>
+              <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
             </div>
-            <button className="text-xs text-muted hover:text-ink" onClick={clearAll}>Clear</button>
-            {canList && <button className="inline-flex items-center gap-1 text-xs text-accent" onClick={() => { const n = window.prompt("Name this search"); if (n?.trim()) saveSearch(n.trim(), "Private"); }}><BookmarkPlus size={12} />Save search</button>}
+            <SavedSearchMenu searches={visibleSearches} history={history} person={p} canSave={canList} canSaveNow={live.length > 0 || !!text.trim() || !!campaign}
+              onSave={saveSearch} onOpen={openSearch} onOpenHistory={openSearch}
+              onDelete={(s) => store.deleteSearch(s.id).catch(fail)}
+              onDuplicate={(s) => store.duplicateSearch(s.id).catch(fail)}
+              onRename={(s, name) => store.renameSearch(s.id, name).catch(fail)}
+              onAlerts={(s) => store.setAlerts(s.id, !s.alerts).catch(fail)} visibilities={store.visibilities} />
+            <Button variant="secondary" className="h-11 px-3.5" onClick={() => setListsOpen(true)}>Lists{lists.length ? ` (${lists.length})` : ""}</Button>
           </div>
         </div>
-      )}
 
-      {!presetsOff && !live.length && !text && !campaign && cat.presets.length > 0 && <PresetBanner presets={cat.presets} onPick={applyPreset} onDismiss={() => setPresetsOff(true)} />}
+        {smart && !nl && <p className="type-body-sm text-on-surface-variant">Press Enter. Your sentence becomes filter chips for you to review. Nothing is applied until you confirm.</p>}
+        {nl && (
+          <div className="rounded-xl border border-card-border bg-periwinkle-container/40 p-gutter-md">
+            <p className="type-label-md mb-2 text-on-surface">We read your sentence as these filters. Review them before applying.</p>
+            <div className="flex flex-wrap gap-1.5">
+              {nl.chips.map((c, i) => <span key={i} className="type-label-sm inline-flex items-center gap-1 rounded-full border border-dashed border-primary bg-surface-container-lowest px-2.5 py-1">{filterLabel(c, labels)}<button aria-label="Remove" onClick={() => setNl({ ...nl, chips: nl.chips.filter((_, j) => j !== i) })}><X size={11} /></button></span>)}
+              {nl.chips.length === 0 && <span className="type-body-sm text-on-surface-variant">Nothing recognised. Try a city, genre, platform or language.</span>}
+            </div>
+            {nl.unmatched.length > 0 && <p className="type-body-sm mt-2 text-on-surface-variant">Not understood, so not applied: {nl.unmatched.join(", ")}.</p>}
+            <div className="mt-2 flex gap-2"><Button size="sm" disabled={!nl.chips.length} onClick={applyNl}>Apply {nl.chips.length} filter{nl.chips.length === 1 ? "" : "s"}</Button><Button size="sm" variant="ghost" onClick={() => setNl(null)}>Dismiss</Button></div>
+          </div>
+        )}
+
+        {!presetsOff && !live.length && !text && !campaign && cat.presets.length > 0 && <PresetBanner presets={cat.presets} onPick={applyPreset} onDismiss={() => setPresetsOff(true)} />}
+      </section>
+
+      {/* Collections, attribute filters and the results summary */}
+      <section ref={segmentRow} aria-label="Discovery segments and attribute filters" className="flex flex-col gap-gutter-md border-t border-card-border pt-gutter-md">
+        <div className="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div role="tablist" aria-label="Creator discovery segments" className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-card-border bg-surface-container-low p-1">
+            {tabs.map((t) => (
+              <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} onClick={() => setTab(t.value)}
+                className={cn("type-label-sm relative isolate rounded-full px-3 py-1 tabular-nums transition-colors duration-300 ease-in-out", tab === t.value ? "text-on-primary" : "text-on-surface-variant hover:text-on-surface")}>
+                {tab === t.value && <MotionConfig reducedMotion="never"><motion.span aria-hidden layoutId="discover-segment" transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }} className="absolute inset-0 -z-10 rounded-full bg-primary" /></MotionConfig>}
+                {t.label} {result.tabs[t.value] ?? 0}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {QUICK.map((id) => {
+              const e = entries.find((en) => en.def.id === id);
+              if (!e) return null;
+              const f = live.find((i) => i.id === id);
+              return (
+                <Popover key={id} label={e.def.label} active={!!f} summary={f ? filterLabel(f, { ...labels, short: true }) : ""}
+                  footer={<><span>{total} creator{total === 1 ? "" : "s"}</span>{f && <button className="text-accent" onClick={() => setFilter(id, undefined)}>Clear</button>}</>}>
+                  <p className="mb-2 text-xs font-medium text-muted">{e.def.label}</p>
+                  <FilterEditor def={e.def} value={f?.value ?? filters.find((i) => i.id === id)?.value} onChange={(v) => setFilter(id, v)} options={optionsFor(e.def, cat.options)} limits={cat.limits} currency={cat.currency} advancedLocked={!cat.can.advanced} />
+                </Popover>
+              );
+            })}
+            <button type="button" onClick={() => setPanel(true)} className="type-label-sm press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-card-border bg-surface-container-low px-3 text-on-surface transition-colors duration-state-change hover:bg-surface-container">
+              <SlidersHorizontal size={15} aria-hidden />All filters{filterCount ? ` (${filterCount})` : ""}
+            </button>
+          </div>
+        </div>
+
+        {/* Active chips */}
+        {(live.length > 0 || excludes.length > 0 || advCount(adv) > 0 || (text && !smart)) && (
+          <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+            <span className="type-label-sm text-on-surface-variant">Active:</span>
+            {text && !smart && <span className="type-label-sm inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-on-primary">"{text}"<button aria-label="Clear search text" onClick={() => setText("")}><X size={11} /></button></span>}
+            {live.map((f) => (
+              <span key={f.id} className={cn("type-label-sm inline-flex items-center gap-1 rounded-full border px-2.5 py-1", f.mode === "mandatory" ? "border-primary bg-primary text-on-primary" : "border-primary/50 bg-surface-container-lowest text-on-surface")}>
+                <button onClick={() => toggleMode(f.id)} title={f.mode === "mandatory" ? "Mandatory. Click to make it Preferred." : "Preferred, only ranks. Click to make it Mandatory."}>{f.mode === "preferred" && <span className="mr-1 opacity-60">Prefer</span>}{filterLabel(f, labels)}{f.from === "campaign" && <span className="ml-1 opacity-60">· brief</span>}</button>
+                <button aria-label={`Remove ${FILTER_BY_ID[f.id].label}`} onClick={() => setFilter(f.id, undefined)}><X size={11} /></button>
+              </span>
+            ))}
+            {excludes.length > 0 && <span className="type-label-sm inline-flex items-center gap-1 rounded-full border border-card-border px-2.5 py-1 text-on-surface-variant">{excludes.length} exclusion{excludes.length === 1 ? "" : "s"}<button aria-label="Clear exclusions" onClick={() => setExcludes([])}><X size={11} /></button></span>}
+            {advCount(adv) > 0 && <span className="type-label-sm inline-flex items-center gap-1 rounded-full border border-card-border px-2.5 py-1 text-on-surface-variant">Advanced rule ({advCount(adv)})<button aria-label="Clear advanced rule" onClick={() => setAdv(emptyAdv())}><X size={11} /></button></span>}
+            <div className="ml-auto flex items-center gap-3">
+              <div className="inline-flex items-center rounded-full border border-card-border bg-surface-container-low p-0.5" role="group" aria-label="Matching">
+                {[[true, "Strict"], [false, "Flexible"]].map(([v, l]) => <button key={l} aria-pressed={strict === v} onClick={() => setStrict(v)} title={v ? "Only creators who meet every Mandatory filter" : "Also show close matches and creators with data not shared"} className={cn("type-label-sm rounded-full px-3 py-0.5", strict === v ? "bg-primary text-on-primary" : "text-on-surface-variant hover:text-on-surface")}>{l}</button>)}
+              </div>
+              <button className="type-label-sm text-on-surface-variant hover:text-on-surface" onClick={clearAll}>Clear</button>
+              {canList && <button className="type-label-sm inline-flex items-center gap-1 text-on-surface hover:underline" onClick={() => { const n = window.prompt("Name this search"); if (n?.trim()) saveSearch(n.trim(), "Private"); }}><BookmarkPlus size={12} />Save search</button>}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-gutter-md">
+          <span className="type-label-md tabular-nums text-on-surface" aria-live="polite">{plural(total, "creator")} · {result.groups.available} available · {result.groups.busy} engaged or contacted · {result.groups.other} other</span>
+          <label className="type-body-sm inline-flex cursor-pointer items-center gap-1.5 text-on-surface-variant hover:text-on-surface"><input type="checkbox" className="size-4 accent-ink" checked={hideUnavail} onChange={(e) => setHideUnavail(e.target.checked)} />Hide unavailable</label>
+          <div className="inline-flex items-center rounded-full border border-card-border bg-surface-container-low p-0.5" role="group" aria-label="View">
+            {[["grid", "Cards"], ["list", "List"]].map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className={cn("type-label-sm rounded-full px-3 py-0.5 transition-colors duration-state-change", view === k ? "bg-primary text-on-primary" : "text-on-surface-variant hover:text-on-surface")}>{l}</button>)}
+          </div>
+          {sorts.length > 1 && (
+            <label className="type-body-sm ml-auto inline-flex items-center gap-1.5 text-on-surface-variant">Sort
+              <span className="relative">
+                <select className="type-label-sm h-8 appearance-none rounded-full border border-card-border bg-surface-container-lowest pl-3 pr-7 text-on-surface outline-none hover:bg-surface-container-low focus:border-primary" value={sortKey} onChange={(e) => setSort(e.target.value)}>{sorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
+                <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
+              </span>
+            </label>
+          )}
+        </div>
+      </section>
+
       {result.noData.count > 0 && <InsufficientData count={result.noData.count} labels={result.noData.filters.map((id) => FILTER_BY_ID[id]?.label || id)} onInclude={() => setStrict(false)} />}
 
-      {/* Results header */}
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p className="text-muted" aria-live="polite"><b className="text-ink">{total} creator{total === 1 ? "" : "s"}</b> · {result.groups.available} available · {result.groups.busy} engaged or contacted · {result.groups.other} other<span className="ml-2 text-xs text-faint">Scope: {scopeLabel}</span></p>
-        <div className="ml-auto flex flex-wrap items-center gap-3">
-          <label className="inline-flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" className="size-4 accent-ink" checked={hideUnavail} onChange={(e) => setHideUnavail(e.target.checked)} />Hide unavailable</label>
-          <label className="inline-flex items-center gap-1.5 text-xs text-muted">Sort
-            <Select className="h-8 w-48 text-[13px]" value={sortKey} onChange={(e) => setSort(e.target.value)}>{sorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
-          </label>
-          <div className="inline-flex overflow-hidden rounded-md border border-line text-xs" role="group" aria-label="View">
-            {[["grid", "Grid"], ["list", "List"]].map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)} className={cn("px-2.5 py-1", view === k ? "bg-ink text-white" : "text-muted")}>{l}</button>)}
-          </div>
-        </div>
+      {/* Results feed and the context rail */}
+      <div className="flex flex-col items-stretch gap-gutter-lg @min-[1100px]:flex-row @min-[1100px]:items-start">
+        <section aria-label="Creator search results" className="@container min-w-0 flex-1">
+          <ErrorBoundary onRetry={result.retry}>
+            {result.error ? (
+              <Empty title="The results could not load" text={result.error.message || "Your filters are kept. Try again."} action={<Button size="sm" onClick={result.retry}>Retry</Button>} />
+            ) : result.loading && !items.length ? <SkeletonCards /> : !items.length ? (
+              filtered
+                ? <NoMatch blocker={blocker} label={blockerLabel} strict={strict} onClear={clearAll} onFlexible={() => setStrict(false)} onRelax={() => blocker && toggleMode(blocker.f.id)} />
+                : <NoMatch blocker={null} strict={false} onClear={() => { clearAll(); setTab("recommended"); }} />
+            ) : (
+              <>
+                <div className={cn(view === "list" ? "flex flex-col divide-y divide-card-border overflow-hidden rounded-xl border border-card-border bg-surface-container-lowest" : "grid gap-gutter-lg @min-[620px]:grid-cols-2 @min-[1000px]:grid-cols-3")}>
+                  {items.map((it, i) => (
+                    <BlurFade key={it.c.id} delay={Math.min(i % PAGE, 8) * 0.03}>
+                      <CreatorCard item={it} chip={chipOf(it.c.id)} fit={fitChecklist(it.c, campaign)} x={x} view={view} selected={picked.includes(it.c.id)} onSelect={() => togglePick(it.c.id)}
+                        canInvite={canInvite} canRates={canRates} delegated={!!campaign && canSendOutreach(state, it.c.id, p, campaign.id)} listCount={lists.filter((l) => l.ids.includes(it.c.id)).length}
+                        onKit={() => openKit(it.c.id)} onInvite={() => setInviteId(it.c.id)} onContact={(mode) => setBlocked({ creatorId: it.c.id, mode })} />
+                    </BlurFade>
+                  ))}
+                </div>
+                {result.next != null && !throttled && <div className="mt-gutter-lg text-center"><Button variant="secondary" onClick={() => result.more().catch(fail)}>Show more</Button></div>}
+                {total > shown && (result.next == null || throttled) && <p className="type-body-sm mt-gutter-lg text-center text-on-surface-variant">Showing the first {shown} of {total}. Narrow your filters to see more.</p>}
+              </>
+            )}
+          </ErrorBoundary>
+        </section>
+        {rail}
       </div>
-
-      {/* Results */}
-      <ErrorBoundary onRetry={result.retry}>
-        {result.error ? (
-          <Empty title="The results could not load" text={result.error.message || "Your filters are kept. Try again."} action={<Button size="sm" onClick={result.retry}>Retry</Button>} />
-        ) : result.loading && !items.length ? <SkeletonCards /> : !items.length ? (
-          filtered
-            ? <NoMatch blocker={blocker} label={blockerLabel} strict={strict} onClear={clearAll} onFlexible={() => setStrict(false)} onRelax={() => blocker && toggleMode(blocker.f.id)} />
-            : <NoMatch blocker={null} strict={false} onClear={() => { clearAll(); setTab("recommended"); }} />
-        ) : (
-          <>
-            <div className={cn("grid gap-4", cols)}>
-              {items.map((it, i) => (
-                <BlurFade key={it.c.id} delay={Math.min(i % PAGE, 8) * 0.03}>
-                  <CreatorCard item={it} chip={chipOf(it.c.id)} fit={fitChecklist(it.c, campaign)} x={x} view={view} selected={picked.includes(it.c.id)} onSelect={() => togglePick(it.c.id)}
-                    canInvite={canInvite} canRates={canRates} delegated={!!campaign && canSendOutreach(state, it.c.id, p, campaign.id)} listCount={lists.filter((l) => l.ids.includes(it.c.id)).length}
-                    onKit={() => openKit(it.c.id)} onInvite={() => setInviteId(it.c.id)} onContact={(mode) => setBlocked({ creatorId: it.c.id, mode })} />
-                </BlurFade>
-              ))}
-            </div>
-            {result.next != null && !throttled && <div className="mt-5 text-center"><Button variant="secondary" onClick={() => result.more().catch(fail)}>Show more</Button></div>}
-            {total > shown && (result.next == null || throttled) && <p className="mt-5 text-center text-xs text-muted">Showing the first {shown} of {total}. Narrow your filters to see more.</p>}
-          </>
-        )}
-      </ErrorBoundary>
 
       {/* Sticky bulk bar: selecting claims nothing */}
       {picked.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white px-4 py-3 shadow-[0_-8px_24px_-16px_rgb(0_0_0/.3)] md:sticky md:bottom-4 md:mt-6 md:rounded-xl md:border" role="region" aria-label="Selection">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-card-border bg-surface-container-lowest px-4 py-3 shadow-card-hover md:sticky md:bottom-4 md:rounded-xl md:border" role="region" aria-label="Selection">
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm"><b>{picked.length} selected</b> <span className="text-muted">· {pickedStates.free} available{pickedStates.conflicts ? ` · ${pickedStates.conflicts} conflict${pickedStates.conflicts === 1 ? "" : "s"}` : ""}{pickedStates.cooling ? ` · ${pickedStates.cooling} cooling down` : ""}</span></p>
             <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -340,6 +429,6 @@ function DiscoverPage() {
       <Modal open={!!blocked} onClose={() => setBlocked(null)} wide title={blocked ? `Contact the owner of ${CREATORS.find((c) => c.id === blocked.creatorId)?.name || "this creator"}` : ""}>
         {blocked && <BlockedActions key={`${blocked.creatorId}-${blocked.mode}`} creatorId={blocked.creatorId} initialMode={blocked.mode} onDone={() => setBlocked(null)} />}
       </Modal>
-    </>
+    </div>
   );
 }

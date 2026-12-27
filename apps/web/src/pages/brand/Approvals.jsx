@@ -20,29 +20,30 @@ export default function Approvals() {
   const decide = (a, approve) => act("APPROVAL_DECIDE", { approvalId: a.id, approve });
   return (
     <>
-      <PageHeader title="Approvals" sub="Spend, publish, signing, release and handoff requests. You see what your role can decide, and what you asked for." />
+      <PageHeader title="Approvals" />
       <Tabs value={tab} onChange={setTab} tabs={[{ key: "pending", label: "Pending", count: all.filter((a) => a.status === "pending").length }, { key: "done", label: "Decided" }, ...(showPolicy ? [{ key: "policy", label: "Policy" }] : [])]} />
       {tab === "policy" ? <ApprovalPolicy session={session} /> : list.length === 0 ? <Empty title={tab === "pending" ? "Nothing waiting" : "No decisions yet"} /> : (
-        <Card className="divide-y divide-line">
+        <Card className="divide-y divide-card-border overflow-hidden">
           {list.map((a) => {
             const can = canDecideApproval(state, session, a);
             return (
-              <div key={a.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
+              <div key={a.id} className="flex flex-wrap items-center gap-gutter-md px-gutter-xl py-gutter-lg">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 text-sm font-medium"><Chip tone="muted">{TYPE[a.type]}</Chip>{a.title}</p>
-                  <p className="mt-1 text-sm text-muted">{a.detail}</p>
-                  <p className="mt-1 text-xs text-faint">Requested by {a.requesterName}{a.branch ? `, ${a.branch}` : ""} · {fmtDate(a.at)}{a.amount ? ` · ${inr(a.amount)}` : ""}{a.decidedBy ? ` · ${a.status} by ${a.decidedBy}` : ""}</p>
+                  <p className="type-title-md flex flex-wrap items-center gap-gutter-sm"><Chip tone="accent">{TYPE[a.type]}</Chip>{a.title}</p>
+                  <p className="type-body-md mt-1 text-on-surface-variant">{a.detail}</p>
+                  <p className="type-body-sm mt-1 text-on-surface-variant">Requested by {a.requesterName}{a.branch ? `, ${a.branch}` : ""} · {fmtDate(a.at)}{a.amount ? ` · ${inr(a.amount)}` : ""}{a.decidedBy ? ` · ${a.status} by ${a.decidedBy}` : ""}</p>
                 </div>
-                {a.type === "dispute" && a.dealId && canAny(session, ["org.disputes.details.view"]) && <Link className="text-sm text-accent" to={`/brand/deals/${a.dealId}/dispute`}>Evidence</Link>}
+                {a.type === "dispute" && a.dealId && canAny(session, ["org.disputes.details.view"]) && <Link className="type-label-lg inline-flex h-8 items-center rounded-full px-gutter-md text-on-surface underline underline-offset-4 hover:bg-surface-container-low" to={`/brand/deals/${a.dealId}/dispute`}>Evidence</Link>}
                 {a.status !== "pending" && <StatusChip status={a.status} />}
                 {a.status === "pending" && (can ? (
                   <><Button size="sm" onClick={() => (["release", "dispute"].includes(a.type) ? setBio(a) : decide(a, true))}>Approve</Button><Button size="sm" variant="secondary" onClick={() => decide(a, false)}>Reject</Button></>
-                ) : <span className="text-xs text-muted">{a.requesterId === session.person.id ? "Waiting for an approver" : "Not yours to decide"}</span>)}
+                ) : <span className="type-body-sm text-on-surface-variant">{a.requesterId === session.person.id ? "Waiting for an approver" : "Not yours to decide"}</span>)}
               </div>
             );
           })}
         </Card>
       )}
+      <p className="type-body-sm mt-gutter-lg text-on-surface-variant">Spend, publish, signing, release and handoff requests. You see what your role can decide, and what you asked for.</p>
       <Biometric open={!!bio} onClose={() => setBio(null)} title="Confirm with biometrics" detail={bio?.type === "release" ? `Second approval to release ${inr(bio?.amount)}.` : "Confirming a dispute freezes the funds."} onConfirm={() => decide(bio, true)} />
     </>
   );

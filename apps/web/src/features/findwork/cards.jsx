@@ -42,8 +42,8 @@ function Description({ text }) {
   const [open, setOpen] = useState(false);
   if (!text) return null;
   return (
-    <div className="text-[13px] leading-relaxed text-muted">
-      <p className={cn(!open && "line-clamp-3")}>{text}</p>
+    <div className="text-[13px] leading-snug text-muted">
+      <p className={cn(!open && "line-clamp-2")}>{text}</p>
       {!open && text.length > 180 && <button type="button" onClick={() => setOpen(true)} className="mt-0.5 font-medium text-ink">…more</button>}
     </div>
   );
@@ -60,7 +60,7 @@ export const BriefCard = memo(function BriefCard({ item, viewer, creatorId, can,
   return (
     <article ref={ref} aria-labelledby={headingId} onMouseEnter={() => onPrefetch(item)}
       className={cn("fw-card overflow-hidden rounded-2xl border border-line bg-white transition-shadow duration-200 ease-out hover:shadow-[0_8px_24px_-16px_rgb(0_0_0/.3)] active:shadow-sm", enter)}>
-      <header className="flex items-center gap-3 px-4 pt-4 pb-3">
+      <header className="flex items-center gap-3 px-4 pt-3 pb-2">
         <BrandAvatar creatorId={creatorId} brand={item.brand} />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1 text-sm font-semibold"><span className="truncate">{item.brand?.name}</span><Verified on={item.brand?.verified} />
@@ -74,26 +74,27 @@ export const BriefCard = memo(function BriefCard({ item, viewer, creatorId, can,
         ]} />
       </header>
       <a href={`/creator/find-work/briefs/${item.id}`} onClick={open} className="block focus-visible:outline-none" aria-label={`Open ${item.title}`} tabIndex={-1}>
-        <div ref={coverRef}><Cover creatorId={creatorId} item={item} platforms={item.platforms} summary={v.summary} icons={PLATFORM_ICON} /></div>
+        <div ref={coverRef}><Cover compact creatorId={creatorId} item={item} platforms={item.platforms} summary={v.summary} icons={PLATFORM_ICON} /></div>
       </a>
-      <div className="space-y-2.5 px-4 pt-3.5">
-        <h3 id={headingId} ref={titleRef} className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-tight">
-          <a href={`/creator/find-work/briefs/${item.id}`} onClick={open} className="hover:underline focus-visible:underline">{item.title}</a>
-        </h3>
-        <div>
-          <p className="text-[15px] font-bold">{v.pay}</p>
-          <p className="text-xs text-muted">{v.spots}</p>
+      <div className="space-y-1.5 px-4 pt-2.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 id={headingId} ref={titleRef} className="line-clamp-1 min-w-0 text-[15px] font-semibold leading-snug tracking-tight">
+            <a href={`/creator/find-work/briefs/${item.id}`} onClick={open} className="hover:underline focus-visible:underline">{item.title}</a>
+          </h3>
+          <p className="shrink-0 text-[15px] font-bold">{v.pay}</p>
         </div>
-        {v.genres.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Genres">
-            {v.genres.map((g) => <li key={g.name} className={cn("rounded-full border px-2.5 py-0.5 text-xs", g.mine ? "border-accent bg-accent text-white" : "border-line text-muted")}>{g.name}</li>)}
-          </ul>
-        )}
-        <p className={cn("flex items-center gap-1.5 text-xs font-medium", v.deadline.urgent ? "text-bad" : "text-muted")}><Clock size={13} aria-hidden />{v.deadline.text}</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          {v.genres.length > 0 ? (
+            <ul className="flex flex-wrap gap-1.5" aria-label="Genres">
+              {v.genres.map((g) => <li key={g.name} className={cn("rounded-full border px-2.5 py-0.5 text-xs", g.mine ? "border-accent bg-accent text-white" : "border-line text-muted")}>{g.name}</li>)}
+            </ul>
+          ) : <span />}
+          <p className="flex items-center gap-1.5 text-xs text-muted">{v.spots}<span aria-hidden>·</span><span className={cn("inline-flex items-center gap-1 font-medium", v.deadline.urgent && "text-bad")}><Clock size={13} aria-hidden />{v.deadline.text}</span></p>
+        </div>
         <Description text={item.description} />
         <FitStrip fit={v.fit} />
       </div>
-      <div className="mt-3 flex items-center gap-1 border-t border-line px-2 py-2">
+      <div className="mt-2 flex items-center gap-1 border-t border-line px-2 py-1.5">
         <div className="min-w-0 flex-1 px-1">
           {v.action.type === "status" ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -102,7 +103,7 @@ export const BriefCard = memo(function BriefCard({ item, viewer, creatorId, can,
             </div>
           ) : (
             <button type="button" disabled={v.action.disabled} aria-describedby={v.action.reason ? reasonId : undefined} onClick={() => onApply(item)}
-              className="press h-10 w-full rounded-xl bg-ink text-sm font-semibold text-white transition-colors hover:bg-ink/90 disabled:cursor-not-allowed disabled:bg-soft disabled:text-faint">
+              className="press h-9 w-full rounded-xl bg-ink text-sm font-semibold text-white transition-colors hover:bg-ink/90 disabled:cursor-not-allowed disabled:bg-soft disabled:text-faint">
               {v.action.label}
             </button>
           )}
@@ -113,7 +114,7 @@ export const BriefCard = memo(function BriefCard({ item, viewer, creatorId, can,
         </label>
         <IconButton label={`Share ${item.title}`} onClick={() => onShare(item)}><Share2 size={17} /></IconButton>
       </div>
-      <div className="px-3 pb-3">
+      <div className="px-3 empty:hidden [&:has(*)]:pb-2">
         {v.action.type === "apply" && v.action.disabled && <Reason id={reasonId} reason={v.action.reason} />}
         {!can.save.ok && <p className="mt-1 text-xs text-muted">Save: {can.save.reason}</p>}
       </div>
@@ -132,10 +133,10 @@ export const EventCard = memo(function EventCard({ item, creatorId, can, busy, o
     <article ref={ref} aria-labelledby={headingId} onMouseEnter={() => onPrefetch(item)}
       className={cn("fw-event rounded-2xl border border-line bg-white p-4 transition-shadow duration-200 ease-out hover:shadow-[0_8px_24px_-16px_rgb(0_0_0/.3)]", enter)}>
       <div className="flex gap-4">
-        <div className="flex w-[72px] shrink-0 flex-col items-center justify-center rounded-xl bg-gradient-to-b from-accent to-ink py-3 text-white" aria-hidden="true">
-          <span className="text-[11px] font-semibold tracking-widest opacity-80">{v.day}</span>
+        <div className="date-orb flex w-[72px] shrink-0 flex-col items-center justify-center rounded-xl py-3" aria-hidden="true">
+          <span className="text-[11px] font-bold tracking-widest">{v.day}</span>
           <span className="text-3xl font-bold leading-none">{v.date}</span>
-          <span className="text-[11px] font-semibold tracking-widest opacity-80">{v.month}</span>
+          <span className="text-[11px] font-bold tracking-widest">{v.month}</span>
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           <h3 id={headingId} className="line-clamp-2 text-[15px] font-semibold leading-snug">

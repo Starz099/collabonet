@@ -28,7 +28,7 @@ export default function Profile() {
       <PageHeader title="Profile" sub="Your Media Kit, platforms, rates, portfolio and verification." actions={cr.verified ? <Chip tone="ok"><BadgeCheck size={12} />Verified</Chip> : <Chip tone="muted">Not verified</Chip>} />
       {!session.isManager && <ConsentRequests creatorId={session.creatorId} />}
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <div className="space-y-6">
+        <div className="soft-load space-y-6">
           {extras.loaded && <DetailsCard key={sig(extras.profile?.headline, extras.profile?.city, extras.profile?.bio, extras.profile?.languages, extras.options.languages.length)} {...shared} />}
           {extras.loaded && <PlatformsCard key={sig(extras.platforms.map((p) => [p.platform, p.handle, p.profile_url]), extras.options.platforms.length)} {...shared} />}
           <Card>
@@ -48,7 +48,7 @@ export default function Profile() {
           </Card>
           {extras.loaded && <RateSuggestionsCard key={sig(extras.suggestions.map((s) => [s.id, s.status]))} currency={prof.floorCurrency || "INR"} {...shared} />}
         </div>
-        <div className="space-y-6">
+        <div className="soft-load space-y-6">
           {extras.loaded && <MediaCard key={sig(extras.media.avatar?.file_id, extras.media.avatar?.url, extras.media.cover?.file_id, extras.media.cover?.url)} {...shared} />}
           {extras.loaded && <VisibilityCard {...shared} />}
           <Card className="px-5 py-2 divide-y divide-line">

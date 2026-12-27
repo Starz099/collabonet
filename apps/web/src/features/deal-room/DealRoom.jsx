@@ -24,9 +24,10 @@ export default function DealRoom({ dealId }) {
     { key: "money", label: "Ledger, refunds, invoices", locked: !(can.ledger_view || can.payments_amounts_view || can.invoices_download || can.earnings_view) },
   ];
   return (
-    <div className="space-y-4">
+    <div className="space-y-gutter-lg">
       <SourcedBy source={deal.data?.agency_source} conflict={party === "creator" ? deal.data?.agency_conflict : null} />
-      <Tabs value={tab} onChange={setTab} tabs={tabs} />
+      {/* Second-level tabs: smaller than the workspace tabs, no rule underneath. */}
+      <Tabs value={tab} onChange={setTab} tabs={tabs} size="sm" className="border-b-0 pb-0" />
       {tab === "people" && <PeoplePanel dealId={dealId} can={can} onChanged={caps.reload} />}
       {tab === "contract" && <ContractPanel dealId={dealId} can={can} party={party} />}
       {tab === "deliverables" && <DeliverablePanel dealId={dealId} can={can} party={party} />}

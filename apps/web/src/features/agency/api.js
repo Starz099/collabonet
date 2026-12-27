@@ -11,6 +11,7 @@ const qs = (params) => {
 
 export const agencyApi = {
   dashboard: (orgId) => api(`${org(orgId)}/agency/dashboard`),
+  dashboardItems: (orgId, key) => api(`${org(orgId)}/agency/dashboard/${encodeURIComponent(key)}/items`),
   creators: (orgId, params) => api(`${org(orgId)}/talent/creators${qs(params)}`),
   staffers: (orgId) => api(`${org(orgId)}/talent/staffers`),
   suggestedRoles: (orgId) => api(`${org(orgId)}/talent/role-templates`),

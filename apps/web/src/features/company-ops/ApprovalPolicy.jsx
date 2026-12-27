@@ -44,18 +44,18 @@ export default function ApprovalPolicy({ session }) {
     } catch (e) { setError(failure(e)); } finally { setBusy(false); }
   };
   return (
-    <Card>
+    <Card className="@container overflow-hidden">
       <CardHead title="Approval policy" sub={canEdit ? "A solo company can leave approvals off. Turn them on when more people work here." : "Your role can read the policy but not change it."} />
-      <div className="divide-y divide-line">
-        <div className="flex items-center gap-3 px-5 py-4 text-sm"><div className="flex-1"><p className="font-medium">Require approvals</p><p className="text-muted">The master switch for this company.</p></div><Toggle checked={draft.enabled} disabled={!canEdit} onChange={(v) => setDraft({ ...draft, enabled: v })} /></div>
+      <div className="divide-y divide-card-border">
+        <div className="flex items-center gap-gutter-md px-gutter-xl py-gutter-lg"><div className="flex-1"><p className="type-title-md">Require approvals</p><p className="type-body-sm text-on-surface-variant">The master switch for this company.</p></div><Toggle checked={draft.enabled} disabled={!canEdit} onChange={(v) => setDraft({ ...draft, enabled: v })} /></div>
         {res.data.types.map((t) => {
           const v = draft.types[t.approval_type];
           return (
-            <div key={t.approval_type} className="space-y-3 px-5 py-4 text-sm">
-              <div className="flex items-center gap-3"><div className="flex-1"><p className="font-medium">{t.label}</p><p className="text-xs text-muted">Decided by holders of <code>{t.decide_permission}</code></p></div>
+            <div key={t.approval_type} className="space-y-gutter-md px-gutter-xl py-gutter-lg">
+              <div className="flex items-center gap-gutter-md"><div className="min-w-0 flex-1"><p className="type-title-md">{t.label}</p><p className="type-body-sm break-words text-on-surface-variant">Decided by holders of <code>{t.decide_permission}</code></p></div>
                 {t.customized && <Chip tone="info">Customised</Chip>}{t.configurable ? <Toggle checked={v.enabled} disabled={!canEdit} onChange={(on) => set(t.approval_type, { enabled: on })} /> : <Chip tone="muted">Always on</Chip>}</div>
               {t.amount_based && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-gutter-md @min-[560px]:grid-cols-2">
                   {t.configurable && <Field label="Needs approval above" hint="Leave empty to approve every request."><Input type="number" min="0" step="0.01" value={v.threshold} disabled={!canEdit || !v.enabled} onChange={(e) => set(t.approval_type, { threshold: e.target.value })} /></Field>}
                   <Field label="Only company-wide approvers above" hint="Branch-level approvers cannot decide above this."><Input type="number" min="0" step="0.01" value={v.escalation} disabled={!canEdit || !v.enabled} onChange={(e) => set(t.approval_type, { escalation: e.target.value })} /></Field>
                 </div>
@@ -64,7 +64,7 @@ export default function ApprovalPolicy({ session }) {
           );
         })}
       </div>
-      {canEdit && <div className="flex items-center gap-3 border-t border-line p-5"><Button disabled={busy} onClick={save}>{busy ? "Saving" : "Save policy"}</Button>{saved && <span className="text-sm text-ok">Saved.</span>}<FormError error={error} /></div>}
+      {canEdit && <div className="flex flex-wrap items-center gap-gutter-md border-t border-card-border bg-surface-container-low px-gutter-xl py-gutter-md"><Button disabled={busy} onClick={save}>{busy ? "Saving" : "Save policy"}</Button>{saved && <span className="type-body-md text-ok">Saved.</span>}<FormError error={error} /></div>}
     </Card>
   );
 }

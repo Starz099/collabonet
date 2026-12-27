@@ -70,14 +70,13 @@ export class ErrorBoundary extends Component {
 
 export function PresetBanner({ presets, onPick, onDismiss }) {
   return (
-    <div className="mb-4 rounded-xl border border-line bg-white px-4 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div><p className="text-sm font-medium">Start from an industry</p><p className="text-xs text-muted">Presets add removable filter chips you can adjust.</p></div>
-        <button onClick={onDismiss} className="rounded-md p-1 text-faint hover:bg-soft" aria-label="Dismiss presets"><X size={14} /></button>
-      </div>
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {presets.map((p) => <button key={p.key} onClick={() => onPick(p)} className={`press rounded-full border px-3 py-1 text-xs ${p.key === "food" ? "border-accent bg-accent-soft font-medium text-accent" : "border-line text-muted hover:bg-soft hover:text-ink"}`}>{p.label}</button>)}
-      </div>
+    <div className="flex w-full flex-wrap items-center gap-1.5" title="Presets add removable filter chips you can adjust.">
+      <span className="type-label-md mr-1 text-on-surface">Start from an industry:</span>
+      {presets.map((p) => (
+        <button key={p.key} type="button" onClick={() => onPick(p)}
+          className={`type-label-sm press rounded-full border px-3 py-1 transition-colors duration-state-change ease-state-change ${p.key === "food" ? "border-primary bg-primary text-on-primary" : "border-card-border bg-surface-container-lowest text-on-surface-variant hover:text-on-surface"}`}>{p.label}</button>
+      ))}
+      <button type="button" onClick={onDismiss} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low" aria-label="Dismiss presets"><X size={14} /></button>
     </div>
   );
 }

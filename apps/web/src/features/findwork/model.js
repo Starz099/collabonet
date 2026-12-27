@@ -80,8 +80,8 @@ export const filtersFor = (kind) => FILTERS.filter((f) => f.kinds.includes(kind)
 }));
 
 export const QUICK = {
-  briefs: ["my_genres", "eligible", "platform", "pay", "deadline"],
-  events: ["can_join", "date", "city", "paid", "has_spots"],
+  briefs: ["my_genres", "genre", "eligible", "platform", "pay", "deadline"],
+  events: ["can_join", "genre", "date", "city", "paid", "has_spots"],
 };
 // First visit: "My genres" is on. Hide applied is on by default on every visit (turn it off with show_applied).
 export const FIRST_VISIT_DEFAULTS = { briefs: ["my_genres"], events: [] };

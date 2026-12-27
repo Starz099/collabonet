@@ -237,3 +237,17 @@ def test_transfer_ownership_and_close_company_are_owner_only_with_step_up(demo):
     demo("POST", ORG + "/owner/close", "riya", json={**close, "step_up_event_id": riya_proof()})
     assert sql(demo, "SELECT status::text, closed_at IS NOT NULL FROM organizations WHERE id=%s", sid("org"))[0] == ("closed", True)
     demo("GET", ORG + "/dashboard", "riya", 404)
+
+def test_creator_bell_shows_only_the_callers_own_rows(demo):
+    base = f"/creators/{sid('creator:cara')}/notifications"
+    execute(demo, "INSERT INTO notifications(recipient_user_id,context_party,creator_id,type,title) "
+                  "VALUES (%s,'creator',%s,'test.ping','Ping')", sid("user:cara"), sid("creator:cara"))
+    mine = demo("GET", base, "cara")
+    row = next(n for n in mine["notifications"] if n["title"] == "Ping")
+    assert mine["unread_count"] >= 1
+    demo("GET", base, "riya", 404)  # a brand employee is not this creator
+    demo("GET", base, None, 401)
+    demo("POST", f"{base}/{row['id']}/read", "riya", 404)
+    assert demo("POST", f"{base}/{row['id']}/read", "cara")["unread_count"] == mine["unread_count"] - 1
+    assert demo("POST", base + "/read-all", "cara")["unread_count"] == 0
+    assert demo("GET", base + "/unread-count", "cara")["unread_count"] == 0

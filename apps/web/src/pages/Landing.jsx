@@ -6,6 +6,7 @@ import { NumberTicker } from "../components/magicui/number-ticker.jsx";
 import { ShimmerButton } from "../components/magicui/shimmer-button.jsx";
 import { STAGES } from "../lib/deal.js";
 import {demoMode} from "../auth.js";
+import { Brandmark } from "../components/Brandmark.jsx";
 
 const STEPS = [
   ["Engage", "Invite or apply. Chat opens only after the other side says yes."],
@@ -22,9 +23,7 @@ export default function Landing() {
   return (
     <div className="min-h-full bg-bg">
       <header className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-        <span className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <span className="grid size-7 place-items-center rounded-lg bg-ink text-[13px] text-white">C</span>CollaboNet
-        </span>
+        <Brandmark />
         <button onClick={enter} className="draw text-sm text-muted hover:text-ink">{demoMode?"Open demo":"Sign in"}</button>
       </header>
 

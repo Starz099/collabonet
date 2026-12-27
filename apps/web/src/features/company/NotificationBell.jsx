@@ -14,8 +14,8 @@ function ago(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
-// The bell and its list for the company workspace. Counts refresh every minute and when the list opens.
-export default function NotificationBell({ orgId }) {
+// The bell and its list for every workspace. Counts refresh every minute and when the list opens.
+export default function NotificationBell({ base }) {
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -23,17 +23,17 @@ export default function NotificationBell({ orgId }) {
   const ref = useRef(null);
   const navigate = useNavigate();
 
-  const refreshCount = useCallback(() => notifications.count(orgId).then((r) => setUnread(r.unread_count)).catch(() => {}), [orgId]);
+  const refreshCount = useCallback(() => notifications.count(base).then((r) => setUnread(r.unread_count)).catch(() => {}), [base]);
   const load = useCallback(async (offset = 0) => {
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
-      const r = await notifications.list(orgId, { unread: onlyUnread, offset });
+      const r = await notifications.list(base, { unread: onlyUnread, offset });
       setUnread(r.unread_count);
       setState((s) => ({ items: offset ? [...s.items, ...r.notifications] : r.notifications, next: r.next_offset, loading: false, error: null }));
     } catch (error) {
       setState((s) => ({ ...s, loading: false, error }));
     }
-  }, [orgId, onlyUnread]);
+  }, [base, onlyUnread]);
 
   useEffect(() => {
     refreshCount();
@@ -52,7 +52,7 @@ export default function NotificationBell({ orgId }) {
 
   const openItem = async (n) => {
     if (!n.read_at) {
-      const r = await notifications.mark(orgId, n.id).catch(() => null);
+      const r = await notifications.mark(base, n.id).catch(() => null);
       if (r) {
         setUnread(r.unread_count);
         setState((s) => ({ ...s, items: s.items.map((x) => (x.id === n.id ? r.notification : x)) }));
@@ -62,19 +62,19 @@ export default function NotificationBell({ orgId }) {
     if (link) { setOpen(false); navigate(link); }
   };
   const readAll = async () => {
-    const r = await notifications.readAll(orgId).catch(() => null);
+    const r = await notifications.readAll(base).catch(() => null);
     if (r) { setUnread(0); load(0); }
   };
 
   return (
     <div ref={ref} className="relative">
       <button aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => setOpen(!open)} className="relative rounded-md p-1.5 text-muted hover:bg-soft hover:text-ink">
-        <Bell size={18} />
-        {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-4 text-white">{unread > 99 ? "99+" : unread}</span>}
+        onClick={() => setOpen(!open)} className={cn("bell relative inline-flex size-9 items-center justify-center rounded-full border border-card-border bg-surface-container-lowest text-on-surface transition-colors duration-state-change ease-state-change hover:bg-surface-container-low")}>
+        <Bell size={17} strokeWidth={1.8} />
+        {unread > 0 && <span className="badge-live absolute -right-1 -top-1 grid min-w-[18px] place-items-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-[18px] text-on-primary">{unread > 99 ? "99+" : unread}</span>}
       </button>
       {open && (
-        <div role="dialog" aria-label="Notifications" className="absolute right-0 z-40 mt-2 w-[22rem] max-w-[92vw] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+        <div role="dialog" aria-label="Notifications" className="pop-in absolute right-0 z-40 mt-2 w-[22rem] max-w-[92vw] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
           <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
             <h2 className="text-sm font-semibold">Notifications</h2>
             <label className="ml-auto flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={onlyUnread} onChange={(e) => setOnlyUnread(e.target.checked)} />Unread only</label>

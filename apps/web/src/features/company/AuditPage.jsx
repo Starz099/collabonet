@@ -1,13 +1,14 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { Download } from "lucide-react";
+import { Download, Search } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { audit, download } from "./api.js";
 import { stepUp } from "../account/step-up.js";
 import { Button, Card, Chip, Empty, Input, PageHeader, Select } from "../../components/ui.jsx";
-import { ErrorState, Skeleton, useResource } from "../team/common.jsx";
+import { ShellHeading, ShellTitle } from "../../components/ShellTitle.jsx";
+import { ErrorState, Skeleton, TABLE, useResource } from "../team/common.jsx";
 
 const BLANK = { category: "", action: "", actor_id: "", entity_type: "", q: "", date_from: "", date_to: "" };
-const TONE = { activity: "muted", money: "info", security: "warn" };
+const TONE = { activity: "muted", money: "info", security: "accent" };
 const when = (iso) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
 // Audit log with filters and export (flow v3, 10.17). The server limits rows to the categories and branches the
@@ -58,54 +59,63 @@ export default function AuditPage() {
 
   return (
     <>
-      <PageHeader title="Audit log" sub="Who did what, and when. Entries are append-only. You see the categories and branches your role allows."
-        actions={f.can_export && <Button variant="secondary" onClick={doExport} disabled={exporting}><Download size={15} />{exporting ? "Exporting…" : "Export CSV"}</Button>} />
-      {message && <p role="status" className={`mb-3 text-sm ${message.ok ? "text-ok" : "text-bad"}`}>{message.text}</p>}
-      <Card className="mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Input aria-label="Search" placeholder="Search action or person" value={filters.q} onChange={set("q")} />
-        <Select aria-label="Category" value={filters.category} onChange={set("category")}>
-          <option value="">All categories</option>
-          {f.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-        </Select>
-        <Select aria-label="Action" value={filters.action} onChange={set("action")}>
-          <option value="">Any action</option>
-          {f.actions.map((a) => <option key={a} value={a}>{a}</option>)}
-        </Select>
-        <Select aria-label="Person" value={filters.actor_id} onChange={set("actor_id")}>
-          <option value="">Anyone</option>
-          {f.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </Select>
-        <Select aria-label="Record type" value={filters.entity_type} onChange={set("entity_type")}>
-          <option value="">Any record</option>
-          {f.entity_types.map((t) => <option key={t} value={t}>{t.replaceAll("_", " ")}</option>)}
-        </Select>
-        <label className="flex items-center gap-2 text-xs text-muted">From<Input type="date" value={filters.date_from} onChange={set("date_from")} /></label>
-        <label className="flex items-center gap-2 text-xs text-muted">To<Input type="date" value={filters.date_to} onChange={set("date_to")} /></label>
-        <Button variant="ghost" onClick={() => setFilters(BLANK)}>Clear filters</Button>
-      </Card>
+      {/* Export sits at the right of the shell's top row, next to the branch chip. */}
+      <ShellTitle>
+        <ShellHeading>Audit log</ShellHeading>
+        {f.can_export && <Button variant="secondary" className="type-label-md ml-auto" onClick={doExport} disabled={exporting}><Download size={15} />{exporting ? "Exporting…" : "Export CSV"}</Button>}
+      </ShellTitle>
+      {message && <p role="status" className={`type-body-md mb-gutter-md ${message.ok ? "text-ok" : "text-bad"}`}>{message.text}</p>}
+      <div className="@container mb-gutter-lg">
+        <Card className="space-y-gutter-md p-gutter-lg">
+          <div className="grid gap-gutter-sm @min-[520px]:grid-cols-2 @min-[820px]:grid-cols-4">
+            <label className="relative block"><Search size={16} className="absolute top-3 left-3.5 text-on-surface-variant" /><Input aria-label="Search" className="pl-10" placeholder="Search action or person" value={filters.q} onChange={set("q")} /></label>
+            <Select aria-label="Category" value={filters.category} onChange={set("category")}>
+              <option value="">All categories</option>
+              {f.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </Select>
+            <Select aria-label="Action" value={filters.action} onChange={set("action")}>
+              <option value="">Any action</option>
+              {f.actions.map((a) => <option key={a} value={a}>{a}</option>)}
+            </Select>
+            <Select aria-label="Person" value={filters.actor_id} onChange={set("actor_id")}>
+              <option value="">Anyone</option>
+              {f.actors.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </Select>
+          </div>
+          <div className="flex flex-wrap items-center gap-gutter-md">
+            <Select aria-label="Record type" className="w-auto min-w-32" value={filters.entity_type} onChange={set("entity_type")}>
+              <option value="">Any record</option>
+              {f.entity_types.map((t) => <option key={t} value={t}>{t.replaceAll("_", " ")}</option>)}
+            </Select>
+            <label className="type-label-md flex items-center gap-gutter-sm text-on-surface-variant">From<Input type="date" className="w-40" value={filters.date_from} onChange={set("date_from")} /></label>
+            <label className="type-label-md flex items-center gap-gutter-sm text-on-surface-variant">To<Input type="date" className="w-40" value={filters.date_to} onChange={set("date_to")} /></label>
+            <Button variant="ghost" className="type-label-md ml-auto" onClick={() => setFilters(BLANK)}>Clear filters</Button>
+          </div>
+        </Card>
+      </div>
       {rows.error ? <ErrorState what="audit entries" error={rows.error} onRetry={() => load(0)} />
         : rows.loading && !rows.items.length ? <Skeleton />
           : !rows.items.length ? <Empty title="No entries" text="Nothing matches these filters." />
             : (
               <Card className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead><tr className="border-b border-line text-left text-xs text-muted">
-                    <th className="px-5 py-3 font-medium">When</th><th className="px-3 py-3 font-medium">Person</th>
-                    <th className="px-3 py-3 font-medium">Action</th><th className="px-3 py-3 font-medium">Category</th><th className="px-3 py-3" />
+                <table className="type-body-md w-full">
+                  <thead><tr className={TABLE.head}>
+                    <th className={TABLE.th}>When</th><th className={TABLE.th}>Person</th>
+                    <th className={TABLE.th}>Action</th><th className={TABLE.th}>Category</th><th className={TABLE.th} />
                   </tr></thead>
-                  <tbody className="divide-y divide-line">
+                  <tbody className={TABLE.body}>
                     {rows.items.map((e) => (
                       <Fragment key={e.id}>
                         <tr>
-                          <td className="px-5 py-2.5 whitespace-nowrap text-muted">{when(e.occurred_at)}</td>
-                          <td className="px-3 py-2.5">{e.actor_name || "System"}{e.actor_capacity === "manager_on_behalf" && <span className="text-xs text-muted"> (manager)</span>}</td>
-                          <td className="px-3 py-2.5 font-mono text-[13px]">{e.action}</td>
-                          <td className="px-3 py-2.5"><Chip tone={TONE[e.category] || "muted"}>{f.categories.find((c) => c.key === e.category)?.label || e.category}</Chip></td>
-                          <td className="px-3 py-2.5 text-right"><Button size="sm" variant="ghost" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>Details</Button></td>
+                          <td className={`${TABLE.td} whitespace-nowrap text-on-surface-variant`}>{when(e.occurred_at)}</td>
+                          <td className={`${TABLE.td} type-title-md`}>{e.actor_name || "System"}{e.actor_capacity === "manager_on_behalf" && <span className="type-body-sm font-normal text-on-surface-variant"> (manager)</span>}</td>
+                          <td className={`${TABLE.td} font-mono text-[13px]`}>{e.action}</td>
+                          <td className={TABLE.td}><Chip tone={TONE[e.category] || "muted"}>{f.categories.find((c) => c.key === e.category)?.label || e.category}</Chip></td>
+                          <td className={`${TABLE.td} text-right`}><Button size="sm" variant="ghost" aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? null : e.id)}>Details</Button></td>
                         </tr>
                         {open === e.id && (
-                          <tr><td colSpan={5} className="bg-soft px-5 py-3 text-xs">
-                            <p className="mb-1 text-muted">{e.entity_type.replaceAll("_", " ")} {e.entity_id || ""}</p>
+                          <tr><td colSpan={5} className="type-body-sm bg-surface-container-low px-gutter-lg py-gutter-md">
+                            <p className="mb-1 text-on-surface-variant">{e.entity_type.replaceAll("_", " ")} {e.entity_id || ""}</p>
                             <pre className="whitespace-pre-wrap break-words">{JSON.stringify(e.metadata || {}, null, 2)}</pre>
                           </td></tr>
                         )}
@@ -113,9 +123,10 @@ export default function AuditPage() {
                     ))}
                   </tbody>
                 </table>
-                {rows.next != null && <div className="border-t border-line p-3 text-center"><Button variant="secondary" size="sm" disabled={rows.loading} onClick={() => load(rows.next)}>Show older entries</Button></div>}
+                {rows.next != null && <div className="border-t border-card-border p-gutter-md text-center"><Button variant="secondary" size="sm" disabled={rows.loading} onClick={() => load(rows.next)}>Show older entries</Button></div>}
               </Card>
             )}
+      <p className="type-body-sm mt-gutter-lg text-on-surface-variant">Who did what, and when. Entries are append-only. You see the categories and branches your role allows.</p>
     </>
   );
 }

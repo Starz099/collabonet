@@ -86,6 +86,16 @@ def test_talent_desk_proposes_max_cara_accepts_and_max_works_as_her_manager(demo
     assert demo("GET", TD_BASE + "/agency/dashboard", "max")["metrics"][0]["value"] == 2
 
 
+def test_dashboard_tile_lists_match_the_numbers_and_respect_permissions(demo):
+    dash = demo("GET", TD_BASE + "/agency/dashboard", "max")["metrics"]
+    first = dash[0]
+    assert first["listable"] is True
+    got = demo("GET", TD_BASE + f"/agency/dashboard/{first['key']}/items", "max")
+    assert len(got["items"]) == first["value"]
+    assert {"id", "title", "meta", "chip", "link"} <= set(got["items"][0])
+    demo("GET", TD_BASE + "/agency/dashboard/not_a_tile/items", "max", 404)
+    demo("GET", TD_BASE + f"/agency/dashboard/{first['key']}/items", "cara", 404)  # not an agency member
+
 # ---------------------------------------------------------------- access and eligibility
 def test_only_verified_agency_members_with_the_keys_can_search_and_request(demo):
     demo("GET", f"/organizations/{sid('org')}/talent/creators", "olivia", 404)  # a brand has no talent tools

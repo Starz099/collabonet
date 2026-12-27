@@ -22,9 +22,10 @@ export default function Agencies() {
   const View = VIEWS[tab];
   return (
     <div className="min-w-0 max-w-full overflow-x-hidden">
-      <PageHeader title="Agencies" sub={FEE_NOTE} />
-      <div className="mb-4 max-w-full overflow-x-auto"><Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={tabs.map(({ key, label }) => ({ key, label }))} /></div>
+      <PageHeader title="Agencies" />
+      <Tabs value={tab} onChange={(t) => setParams({ tab: t })} tabs={tabs.map(({ key, label }) => ({ key, label }))} />
       <View orgId={session.orgId} can={can} />
+      <p className="type-body-sm mt-gutter-lg text-on-surface-variant">{FEE_NOTE}</p>
     </div>
   );
 }

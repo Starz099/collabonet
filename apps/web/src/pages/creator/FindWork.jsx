@@ -12,7 +12,9 @@ import FiltersPanel from "../../components/discover/FiltersPanel.jsx";
 import { EventCardSkeleton, FeedCardSkeleton, NoMatch } from "../../components/discover/States.jsx";
 import { findWorkApi, queued } from "../../features/findwork/api.js";
 import { BriefCard, EventCard, StatusChip } from "../../features/findwork/cards.jsx";
-import { AppliedChips, LeftRail, QuickFilters, RightRail, SearchBox, Tabs, useHideOnScroll } from "../../features/findwork/chrome.jsx";
+import PinnedBlur from "../../components/PinnedBlur.jsx";
+import { AppliedChips, LeftRail, QuickFilters, RightRail, SearchBox, Tabs } from "../../features/findwork/chrome.jsx";
+import { useTabSwitch } from "../../components/useTabSwitch.js";
 import { FMT, money } from "../../features/findwork/format.js";
 import {
   FILTER_BY_ID, FIRST_VISIT_DEFAULTS, GROUPS, STATUS_LABEL, STATUS_TONE, advCount, advForKind, advSentence, apiQuery, blockerText, chipForServerId, chipLabel,
@@ -73,6 +75,7 @@ export default function FindWork() {
   const parsed = useMemo(() => parseSearchParams(sp), [sp]);
   const view = useMemo(() => fromFilterObject(parsed.object), [parsed]);
   const tab = parsed.tab;
+  const tabRow = useTabSwitch(tab);
   const kind = tab === "events" ? "events" : tab === "briefs" ? "briefs" : view.kind;
   const sort = parsed.sort;
 
@@ -280,9 +283,8 @@ export default function FindWork() {
 
   // ---------------------------------------------------------------- infinite scroll
   const sentinel = useInView(() => feed.loadMore(), { rootMargin: "800px", once: false, root: scroller, enabled: isFeed && data?.next_offset != null && !feed.more, refresh: data?.items?.length });
-  const hidden = useHideOnScroll(scroller);
 
-  // Rails (wide screens only): closing soon, events this week, boosts, pipeline.
+  // Rails (wide screens only). Left: profile boosts, saved searches, pipeline. Right: closing soon, events this week.
   const closingQ = useMemo(() => apiQuery({ kind: "briefs", hide_applied: true }, "deadline", 0, 3), []);
   const weekQ = useMemo(() => apiQuery({ kind: "events", date_days: 7 }, "soonest", 0, 3), []);
   const closing = useFeed(creatorId, closingQ, { enabled: wide });
@@ -299,21 +301,14 @@ export default function FindWork() {
   const pipeline = { saved: data?.tabs?.saved, applied: appRows.filter((a) => a.status === "applied").length, shortlisted: appRows.filter((a) => a.status === "applied" && a.shortlisted_at).length };
 
   const counts = data?.tabs || {};
-  const genreChip = view.chips.find((c) => c.id === "genre");
-  const pickedGenres = genreChip?.value?.include || [];
-  const toggleGenre = (g) => {
-    const v = genreChip?.value || { include: [], exclude: [], mode: "any", none: false };
-    const include = v.include.includes(g) ? v.include.filter((x) => x !== g) : [...v.include, g];
-    setChip("genre", { ...v, include });
-  };
-  const myGenres = view.chips.some((c) => c.id === "my_genres");
   const activeCount = view.chips.length + advCount(view.adv);
 
   return (
     <div ref={attach} className="@container -mx-6 -my-8 min-h-full px-3 pb-16 sm:px-6">
-      {/* The search stays pinned. The bar under it (tabs, quick filters, chips, sort) slides up behind it on scroll down
-          and back on scroll up. Both are sticky and move with transform only, so nothing below them shifts. */}
-      <header className="sticky top-0 z-30 -mx-3 h-[60px] bg-bg/95 px-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
+      {/* Pinned while the feed scrolls: the search, the bar under it (tabs, quick filters, chips, sort) and both side rails.
+          Rails only scroll inside themselves if the window is too short to show them whole. */}
+      <div className="sticky top-0 z-40 h-0"><PinnedBlur side="top" height={16} /></div>
+      <header className="sticky top-0 z-30 -mx-3 h-[60px] bg-surface/95 px-3 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
         <div className="mx-auto max-w-[1280px]">
           <SearchBox value={text} onChange={setText} kind={kind} recent={recent} onPickRecent={(r) => openSearch({ filters: { ...r.filters, q: r.q }, id: null })} onClearRecent={() => findWorkApi.clearRecent(creatorId).then(() => setRecent([])).catch(() => {})} />
         </div>
@@ -322,8 +317,8 @@ export default function FindWork() {
 
       <div className="mx-auto grid max-w-[1280px] gap-6 pt-1 @min-[960px]:grid-cols-[220px_minmax(0,1fr)_260px]">
         <aside className="hidden pt-3 @min-[960px]:block" aria-label="Shortcuts">
-          <div className="sticky top-[72px] space-y-5">
-            <LeftRail genres={options.genre || []} myGenres={myGenres} onMyGenres={(on) => setChip("my_genres", on ? true : undefined)} pickedGenres={pickedGenres} onGenre={toggleGenre}
+          <div className="space-y-5 sticky top-[72px] max-h-[calc(100dvh-12rem)] overflow-y-auto overscroll-contain pb-2">
+            <LeftRail boosts={boosts}
               searches={searches} alerts={alerts} onOpenSearch={openSearch} pipeline={pipeline} onTab={setTab}
               onDeleteSearch={(s) => findWorkApi.deleteSearch(creatorId, s.id).then(loadSearches).catch((e) => say(e.message, "bad"))}
               onDuplicateSearch={(s) => findWorkApi.duplicateSearch(creatorId, s.id).then(loadSearches).catch((e) => say(e.message, "bad"))}
@@ -332,7 +327,9 @@ export default function FindWork() {
         </aside>
 
         <section className="mx-auto w-full min-w-0 max-w-[680px]" aria-label={tab === "applied" ? "My applications" : tab === "saved" ? "Saved" : kind === "events" ? "Events" : "Briefs"}>
-          <div className={cn("fw-bar sticky top-[60px] z-20 -mx-1 space-y-2 bg-bg/95 px-1 pb-2 pt-2 backdrop-blur", hidden && "fw-hide-bar")} inert={hidden || undefined}>
+          <div ref={tabRow} className="sticky top-[60px] z-20 -mx-1 space-y-2 bg-surface/95 px-1 pb-2 pt-2 backdrop-blur">
+            <PinnedBlur />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-6 backdrop-blur-[5px] [mask-image:linear-gradient(to_bottom,black,transparent)] [-webkit-mask-image:linear-gradient(to_bottom,black,transparent)]" />
             <Tabs tab={tab} counts={counts} onChange={setTab} />
             {isFeed && <QuickFilters kind={kind} chips={view.chips} setChip={setChip} options={options} onAll={() => setPanel(true)} activeCount={activeCount} />}
             {isFeed && <AppliedChips chips={view.chips} ctx={chipCtx} onRemove={(id) => setChip(id, undefined)} onClear={clearAll} onToggleMode={toggleMode} />}
@@ -366,8 +363,8 @@ export default function FindWork() {
         </section>
 
         <aside className="hidden pt-3 @min-[960px]:block" aria-label="Highlights">
-          <div className="sticky top-[72px]">
-            <RightRail closing={wide ? closing.data?.items ?? null : []} events={wide ? week.data?.items ?? null : []} boosts={boosts} onOpen={(i) => onOpen(i)} />
+          <div className="sticky top-[72px] max-h-[calc(100dvh-12rem)] overflow-y-auto overscroll-contain pb-2">
+            <RightRail closing={wide ? closing.data?.items ?? null : []} events={wide ? week.data?.items ?? null : []} onOpen={(i) => onOpen(i)} />
           </div>
         </aside>
       </div>
@@ -436,9 +433,6 @@ function Banners({ kind, data, view, viewer, write }) {
     out.push(<div key="inel" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm">
       <span className="flex-1">{data.ineligible.count} brief{data.ineligible.count === 1 ? "" : "s"} need {FMT.compact(data.ineligible.min_followers)}+ {p ? p[0].toUpperCase() + p.slice(1) : ""} followers.</span>
       <Link to="/creator/profile" className="font-medium text-accent">{p && !(p in (viewer.platforms || {})) ? `Connect ${p[0].toUpperCase() + p.slice(1)}` : "Update your platforms"}</Link></div>);
-  }
-  if (kind === "events" && viewer.verified === false) {
-    out.push(<div key="verify" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-sm"><span className="flex-1">Most walk-in events are for verified creators.</span><Link to="/creator/profile" className="font-medium text-accent">Get verified</Link></div>);
   }
   if (data.no_data?.count > 0 && data.no_data.filters.length) {
     const f = data.no_data.filters[0];

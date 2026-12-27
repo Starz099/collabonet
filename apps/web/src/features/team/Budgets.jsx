@@ -24,28 +24,28 @@ export default function Budgets({ session, branches }) {
   if (!canView) return <NoAccess text="Your role cannot see budgets." />;
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div className="mb-gutter-lg flex flex-wrap items-center gap-gutter-md">
         <Select aria-label="Branch" className="w-48" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">All budgets</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </Select>
-        <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Show archived</label>
-        {res.data && <span className="text-sm text-muted">Your spend limit: <b className="text-ink">{money(res.data.my_spend_limit, base)}</b> · Base currency {base}</span>}
-        {canSet && <Button className="ml-auto" onClick={() => setForm({ id: null, branch_id: branchId, period_start: "", period_end: "", amount: "", currency: base })}><Plus size={15} />New budget</Button>}
+        <label className="type-body-md flex h-10 items-center gap-gutter-sm rounded-full border border-card-border bg-surface-container-lowest px-gutter-lg text-on-surface"><input type="checkbox" className="accent-primary" checked={archived} onChange={(e) => setArchived(e.target.checked)} />Show archived</label>
+        {res.data && <span className="type-body-md text-on-surface-variant">Your spend limit: <b className="text-on-surface">{money(res.data.my_spend_limit, base)}</b> · Base currency {base}</span>}
+        {canSet && <Button className="ml-auto h-10" onClick={() => setForm({ id: null, branch_id: branchId, period_start: "", period_end: "", amount: "", currency: base })}><Plus size={15} />New budget</Button>}
       </div>
       {res.loading && !res.data ? <Skeleton rows={3} /> : res.error ? <ErrorState what="budgets" error={res.error} onRetry={res.retry} /> : !groups.length ? (
         <Empty title="No budgets yet" text="Set a budget for a branch or for the whole company. Spending above a budget needs approval." action={canSet && <Button onClick={() => setForm({ id: null, branch_id: branchId, period_start: "", period_end: "", amount: "", currency: base })}>New budget</Button>} />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-gutter-lg">
           {groups.map((g) => (
-            <Card key={g.branchId || "company"}>
+            <Card key={g.branchId || "company"} className="overflow-hidden">
               <CardHead title={g.branch} sub={`${g.budgets.length} budget${g.budgets.length === 1 ? "" : "s"}`} />
-              <div className="divide-y divide-line">
+              <div className="divide-y divide-card-border">
                 {g.budgets.map((b) => (
-                  <div key={b.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+                  <div key={b.id} className="flex flex-wrap items-center gap-gutter-md px-gutter-xl py-gutter-md">
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium">{money(b.amount, b.currency)}</p>
-                      <p className="text-xs text-muted">{b.period_start} to {b.period_end}{b.assigned_by_name ? ` · set by ${b.assigned_by_name}` : ""}</p>
+                      <p className="type-title-md tabular-nums">{money(b.amount, b.currency)}</p>
+                      <p className="type-body-sm text-on-surface-variant">{b.period_start} to {b.period_end}{b.assigned_by_name ? ` · set by ${b.assigned_by_name}` : ""}</p>
                     </div>
                     {b.archived_at ? <Chip>Archived</Chip> : canSet && <>
                       <Button size="sm" variant="secondary" onClick={() => setForm({ id: b.id, branch_id: b.branch_id || "", period_start: b.period_start, period_end: b.period_end, amount: String(Number(b.amount)), currency: b.currency })}>Edit</Button>
@@ -122,7 +122,7 @@ function ArchiveBudget({ orgId, budget, onClose, onDone }) {
   return (
     <Modal open onClose={onClose} title="Archive this budget?"
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy} onClick={go}>{busy ? "Archiving…" : "Verify and archive"}</Button></>}>
-      <p className="text-sm text-muted">{money(budget.amount, budget.currency)} for {budget.branch || "the whole company"}, {budget.period_start} to {budget.period_end}. It stays in the history.</p>
+      <p className="type-body-md text-on-surface-variant">{money(budget.amount, budget.currency)} for {budget.branch || "the whole company"}, {budget.period_start} to {budget.period_end}. It stays in the history.</p>
       <div className="mt-3"><FormError error={error} /></div>
     </Modal>
   );

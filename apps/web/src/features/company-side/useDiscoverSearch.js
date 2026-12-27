@@ -39,7 +39,7 @@ export function useDiscoverOptions(orgId) {
 // One page of results for a filter object (lib/discover.js filterObject), plus "show more".
 export function useDiscoverResults(orgId, { object, tab, sort, enabled = true }) {
   const base = orgPath(orgId);
-  const [state, setState] = useState({ items: [], total: 0, next: null, tabs: {}, groups: { available: 0, busy: 0, other: 0 }, noData: { count: 0, filters: [] }, blocker: null, max: 0, loading: true, error: null });
+  const [state, setState] = useState({ items: [], total: 0, next: null, tabs: {}, groups: { available: 0, busy: 0, other: 0, unverified: 0 }, noData: { count: 0, filters: [] }, blocker: null, max: 0, loading: true, error: null });
   const [again, setAgain] = useState(0);
   const seq = useRef(0);
   const query = toQuery(object, { tab, sort, limit: PAGE }).toString();

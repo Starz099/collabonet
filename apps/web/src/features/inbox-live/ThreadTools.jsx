@@ -22,7 +22,7 @@ export function ThreadBanner({ caps }) {
   const log = caps?.privileged_access || [];
   if (!log.length) return null;
   return (
-    <div role="status" className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-warn">
+    <div role="status" className="type-body-sm flex shrink-0 items-start gap-2 rounded-lg border border-card-border bg-surface-container-lowest px-gutter-lg py-2 text-warn">
       <Eye size={14} className="mt-0.5 shrink-0" />
       <p>{log[0].member_name} opened this conversation on {when(log[0].accessed_at)} without being in it. Reason: {log[0].reason}{log.length > 1 ? ` (and ${log.length - 1} earlier ${log.length === 2 ? "opening" : "openings"})` : ""}.</p>
     </div>
@@ -80,10 +80,10 @@ function PeopleModal({ t, caps, reload, onClose }) {
   const run = async (job) => { setError(""); try { await job(); await reload(); } catch (e) { setError(e.message); } };
   return (
     <Modal open onClose={onClose} title="People from your company">
-      <ul className="divide-y divide-line text-sm">
+      <ul className="divide-y divide-card-border text-sm">
         {caps.participants.map((p) => (
           <li key={p.user_id} className="flex items-center gap-2 py-2">
-            <Star size={13} className={p.is_primary_contact ? "fill-accent text-accent" : "text-faint"} aria-label={p.is_primary_contact ? "Primary contact" : undefined} />
+            <Star size={13} className={p.is_primary_contact ? "fill-primary text-primary" : "text-faint"} aria-label={p.is_primary_contact ? "Primary contact" : undefined} />
             <span className="flex-1">{p.full_name}<span className="ml-2 text-xs text-faint">{p.role_label || p.label}</span></span>
             {caps.can.set_primary && !p.is_primary_contact && <Button size="sm" variant="ghost" onClick={() => run(() => api(`${path}/participants/${p.user_id}/primary`, "POST"))}>Make primary</Button>}
             {caps.can.remove_participant && !p.is_primary_contact && caps.participants.length > 1 && <Button size="sm" variant="ghost" onClick={() => run(() => api(`${path}/participants/${p.user_id}`, "DELETE"))}>Remove</Button>}
@@ -143,13 +143,13 @@ export function PrivilegedOpen() {
   const targets = (list?.threads || []).filter((x) => x.can_open_privileged);
   return (
     <>
-      <button onClick={() => setOpen(true)} className="text-sm text-accent" title="Read a company conversation you are not part of. Logged.">Review a thread</button>
+      <button onClick={() => setOpen(true)} className="type-label-sm rounded-full border border-card-border bg-surface-container-lowest px-2.5 py-1 hover:bg-surface-container-low" title="Read a company conversation you are not part of. Logged.">Review a thread</button>
       {open && (
         <Modal open wide onClose={() => { setOpen(false); setView(null); setError(""); }} title={view ? `Reading ${view.thread.creator_name}` : "Open a conversation you are not in"}>
           {view ? (
             <div>
-              <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-warn">{view.banner} Valid until {when(view.valid_until)}. Read only.</p>
-              <ul className="max-h-96 space-y-2 overflow-y-auto text-sm">{view.messages.map((m) => <li key={m.id} className="rounded-lg bg-soft px-3 py-1.5"><p className="text-[11px] text-faint">{m.sender_label} · {when(m.created_at)}</p><p className="whitespace-pre-wrap">{m.body || (m.attachments.length ? m.attachments.map((a) => a.name).join(", ") : "")}</p></li>)}</ul>
+              <p className="mb-3 rounded-lg bg-unread-container px-3 py-2 text-xs text-warn">{view.banner} Valid until {when(view.valid_until)}. Read only.</p>
+              <ul className="max-h-96 space-y-2 overflow-y-auto text-sm">{view.messages.map((m) => <li key={m.id} className="rounded-lg bg-surface-container-low px-3 py-1.5"><p className="text-[11px] text-faint">{m.sender_label} · {when(m.created_at)}</p><p className="whitespace-pre-wrap">{m.body || (m.attachments.length ? m.attachments.map((a) => a.name).join(", ") : "")}</p></li>)}</ul>
             </div>
           ) : (
             <div className="space-y-3 text-sm">
@@ -158,7 +158,7 @@ export function PrivilegedOpen() {
                 <>
                   <p className="text-xs text-muted">Your name and reason are logged and shown to the people in the conversation. Give at least {list.reason_min_chars} characters. Access lasts {list.window_minutes} minutes.</p>
                   <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why do you need to read this conversation?" aria-label="Reason" />
-                  <ul className="divide-y divide-line">{targets.map((x) => <li key={x.id} className="flex items-center gap-3 py-2"><span className="flex-1">{x.creator_name}<span className="ml-2 text-xs text-faint">{x.colleagues.join(", ")}</span></span><Button size="sm" disabled={reason.trim().length < list.reason_min_chars} onClick={() => openThread(x)}>Open</Button></li>)}</ul>
+                  <ul className="divide-y divide-card-border">{targets.map((x) => <li key={x.id} className="flex items-center gap-3 py-2"><span className="flex-1">{x.creator_name}<span className="ml-2 text-xs text-faint">{x.colleagues.join(", ")}</span></span><Button size="sm" disabled={reason.trim().length < list.reason_min_chars} onClick={() => openThread(x)}>Open</Button></li>)}</ul>
                 </>)}
               {error && <p role="alert" className="text-bad">{error}</p>}
             </div>)}

@@ -21,30 +21,38 @@ export function useResource(load, deps) {
 }
 
 export const Skeleton = ({ rows = 4 }) => (
-  <Card className="divide-y divide-line" aria-busy="true">
+  <Card className="divide-y divide-card-border overflow-hidden" aria-busy="true">
     {Array.from({ length: rows }, (_, i) => (
-      <div key={i} className="flex items-center gap-4 px-5 py-4">
-        <span className="size-8 animate-pulse rounded-full bg-soft" />
-        <span className="h-3 w-40 animate-pulse rounded bg-soft" />
-        <span className="ml-auto h-3 w-20 animate-pulse rounded bg-soft" />
+      <div key={i} className="flex items-center gap-gutter-lg px-gutter-lg py-gutter-lg">
+        <span className="size-9 fw-shimmer rounded-full bg-surface-container" />
+        <span className="h-3 w-40 fw-shimmer rounded-full bg-surface-container" />
+        <span className="ml-auto h-3 w-20 fw-shimmer rounded-full bg-surface-container" />
       </div>
     ))}
   </Card>
 );
 
+// Shared table look (Team, Branches, Audit log): tinted header row, roomy cells.
+export const TABLE = {
+  head: "type-label-md border-b border-card-border bg-surface-container-low text-left text-on-surface-variant",
+  th: "px-gutter-lg py-gutter-md font-medium",
+  td: "px-gutter-lg py-gutter-md",
+  body: "divide-y divide-card-border",
+};
+
 export function ErrorState({ what, error, onRetry }) {
   const expired = error?.status === 401;
   return (
-    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm">
-      <p className="font-medium text-bad">{expired ? "Your session ended. Sign in again." : `Could not load ${what}.`}</p>
-      {!expired && <p className="mt-1 text-muted">{error?.message || "The request failed."}</p>}
+    <div role="alert" className="type-body-md rounded-xl border border-card-border bg-unread-container px-gutter-xl py-gutter-lg">
+      <p className="type-title-md text-bad">{expired ? "Your session ended. Sign in again." : `Could not load ${what}.`}</p>
+      {!expired && <p className="mt-1 text-on-surface-variant">{error?.message || "The request failed."}</p>}
       {onRetry && !expired && <Button className="mt-3" size="sm" variant="secondary" onClick={onRetry}><RotateCw size={13} />Retry</Button>}
     </div>
   );
 }
 
 export const NoAccess = ({ text }) => (
-  <div className="flex items-center gap-2 rounded-xl border border-line bg-soft px-5 py-4 text-sm text-muted"><Lock size={14} />{text} Ask your administrator.</div>
+  <div className="type-body-md flex items-center gap-gutter-sm rounded-xl border border-card-border bg-surface-container-low px-gutter-xl py-gutter-lg text-on-surface-variant"><Lock size={14} />{text} Ask your administrator.</div>
 );
 
 export const FormError = ({ error }) => (error ? <p role="alert" className="text-sm text-bad">{typeof error === "string" ? error : error.message}</p> : null);
@@ -65,13 +73,13 @@ export function RowMenu({ items, label = "Actions" }) {
   if (!visible.length) return <span className="inline-block w-8" />;
   return (
     <div ref={ref} className="relative inline-block text-left">
-      <button aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className="rounded-md p-1.5 text-muted hover:bg-soft hover:text-ink"><MoreHorizontal size={16} /></button>
+      <button aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"><MoreHorizontal size={16} /></button>
       {open && (
-        <div role="menu" className="absolute right-0 z-30 mt-1 w-52 overflow-hidden rounded-lg border border-line bg-white py-1 shadow-lg">
+        <div role="menu" className="pop-in absolute right-0 z-30 mt-1 w-52 overflow-hidden rounded-lg border border-card-border bg-surface-container-lowest py-1 shadow-card-hover">
           {visible.map((i) => (
             <button key={i.label} role="menuitem" disabled={i.disabled} title={i.title}
               onClick={() => { setOpen(false); i.onClick(); }}
-              className={`block w-full px-3 py-2 text-left text-sm hover:bg-soft disabled:cursor-not-allowed disabled:opacity-45 ${i.danger ? "text-bad" : "text-ink"}`}>{i.label}</button>
+              className={`type-body-md block w-full px-gutter-md py-gutter-sm text-left hover:bg-surface-container-low disabled:cursor-not-allowed disabled:opacity-45 ${i.danger ? "text-bad" : "text-on-surface"}`}>{i.label}</button>
           ))}
         </div>
       )}

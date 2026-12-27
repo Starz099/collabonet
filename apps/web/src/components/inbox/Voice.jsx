@@ -43,16 +43,16 @@ export function VoicePlayer({ id, src, duration, mine, onError }) {
         onLoadedMetadata={e=>{if(Number.isFinite(e.currentTarget.duration))setActualDuration(e.currentTarget.duration);}} onError={onError} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
         onEnded={() => { setPlaying(false); setT(0); }} />
-      <button onClick={toggle} aria-label={playing ? "Pause voice message" : "Play voice message"} className={cn("grid size-9 shrink-0 place-items-center rounded-full", mine ? "bg-black/10" : "bg-black/10")}>
+      <button onClick={toggle} aria-label={playing ? "Pause voice message" : "Play voice message"} className={cn("grid size-9 shrink-0 place-items-center rounded-full", mine ? "bg-surface-container-lowest" : "bg-surface-container")}>
         {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
       </button>
       <div className="min-w-0 flex-1">
         <div onClick={seek} className="flex h-7 cursor-pointer items-center gap-[2px]" role="slider" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(t)}>
-          {heights.map((h, i) => <span key={i} style={{ height: `${h}%` }} className={cn("w-[3px] rounded-full", i / heights.length <= pct ? "bg-ink" : "bg-black/20")} />)}
+          {heights.map((h, i) => <span key={i} style={{ height: `${h}%` }} className={cn("w-[3px] rounded-full", i / heights.length <= pct ? "bg-primary" : "bg-outline-variant")} />)}
         </div>
-        <p className="mt-0.5 text-[11px] text-muted">{fmtDur(playing || t > 0 ? t : total)}</p>
+        <p className="mt-0.5 text-[11px] text-on-surface-variant">{fmtDur(playing || t > 0 ? t : total)}</p>
       </div>
-      <button onClick={cycle} className="rounded-full bg-black/10 px-1.5 py-0.5 text-[11px] text-muted">{rate}x</button>
+      <button onClick={cycle} className="type-label-sm rounded-full border border-card-border bg-surface-container-lowest px-1.5 py-0.5 text-on-surface-variant">{rate}x</button>
     </div>
   );
 }
@@ -100,13 +100,13 @@ export function Recorder({ onSend, onCancel, onError }) {
   const cancel = () => { discard.current = true; clearInterval(timer.current); try { rec.current?.state === "recording" && rec.current.stop(); } catch { /* ignore */ } onCancel(); };
 
   return (
-    <div className="relative flex flex-1 items-center gap-3 overflow-hidden rounded-full bg-soft px-3 py-1.5" data-testid="recorder">
+    <div className="relative flex flex-1 items-center gap-3 overflow-hidden rounded-full border border-card-border bg-surface-container-low px-3 py-1.5" data-testid="recorder">
       <Ripple mainCircleSize={36} step={26} numCircles={4} mainCircleOpacity={0.3} className="opacity-60" />
-      <button onClick={cancel} aria-label="Cancel recording" className="relative z-10 grid size-9 place-items-center rounded-full text-muted hover:text-red-400"><Trash2 size={18} /></button>
-      <span className="relative z-10 size-2 animate-pulse rounded-full bg-red-500" />
+      <button onClick={cancel} aria-label="Cancel recording" className="relative z-10 grid size-9 place-items-center rounded-full text-on-surface-variant hover:text-bad"><Trash2 size={18} /></button>
+      <span className="relative z-10 size-2 animate-pulse rounded-full bg-bad" />
       <span className="relative z-10 w-12 text-sm tabular-nums" data-testid="rec-timer">{fmtDur(secs)}</span>
-      <div className="relative z-10 flex h-6 flex-1 items-center gap-[2px] opacity-70">{Array.from({ length: 36 }, (_, i) => <span key={i} className="w-[3px] animate-pulse rounded-full bg-[#bfe82e]" style={{ height: `${25 + ((i * 37) % 70)}%`, animationDelay: `${(i % 6) * 0.1}s` }} />)}</div>
-      <PulsatingButton onClick={stop} aria-label="Send voice message" className="relative z-10 size-10" pulseColor="#bfe82e55"><Send size={18} /></PulsatingButton>
+      <div className="relative z-10 flex h-6 flex-1 items-center gap-[2px] opacity-70">{Array.from({ length: 36 }, (_, i) => <span key={i} className="w-[3px] animate-pulse rounded-full bg-accent-lime" style={{ height: `${25 + ((i * 37) % 70)}%`, animationDelay: `${(i % 6) * 0.1}s` }} />)}</div>
+      <PulsatingButton onClick={stop} aria-label="Send voice message" className="relative z-10 size-10 bg-accent-lime text-on-accent-lime" pulseColor="color-mix(in srgb, var(--ds-color-accent-lime) 33%, transparent)"><Send size={18} /></PulsatingButton>
     </div>
   );
 }

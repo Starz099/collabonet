@@ -40,9 +40,9 @@ export function SavedSearchMenu({ searches, history, person, canSave, canSaveNow
   }, [open]);
   return (
     <div ref={ref} className="relative">
-      <Button variant="secondary" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>Saved searches <ChevronDown size={13} /></Button>
+      <Button variant="secondary" className="h-11 gap-1 px-3.5" onClick={() => setOpen((o) => !o)} aria-expanded={open}>Saved searches <ChevronDown size={15} className="text-on-surface-variant" /></Button>
       {open && createPortal(
-        <div ref={panelRef} style={{ "--t": `${pos.top}px`, "--r": `${pos.right}px` }} className="fixed inset-x-3 bottom-3 z-50 max-h-[75vh] overflow-y-auto rounded-xl border border-line bg-white p-3 shadow-xl sm:inset-x-auto sm:right-[var(--r)] sm:top-[var(--t)] sm:bottom-auto sm:max-h-[calc(100vh-var(--t)-12px)] sm:w-96">
+        <div ref={panelRef} style={{ "--t": `${pos.top}px`, "--r": `${pos.right}px` }} className="pop-in fixed inset-x-3 bottom-3 z-50 max-h-[75vh] overflow-y-auto rounded-xl border border-line bg-white p-3 shadow-xl sm:inset-x-auto sm:right-[var(--r)] sm:top-[var(--t)] sm:bottom-auto sm:max-h-[calc(100vh-var(--t)-12px)] sm:w-96">
           {canSave && (
             <div className="mb-3 rounded-lg bg-soft p-2.5">
               <p className="mb-1.5 text-xs font-medium">Save this search</p>

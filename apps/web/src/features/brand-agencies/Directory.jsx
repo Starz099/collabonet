@@ -7,6 +7,7 @@ import { useResource } from "../team/common.jsx";
 import { ActionError, Resource, useAction } from "../agency/StateViews.jsx";
 import { brandAgencyApi } from "./api.js";
 import { LINK_TONE, PERM, linkLabel, threadPath } from "./model.js";
+import { THREAD_LINK } from "./shared.jsx";
 
 function InviteDialog({ agency, orgId, onClose }) {
   const { state } = useApp();
@@ -19,9 +20,9 @@ function InviteDialog({ agency, orgId, onClose }) {
   return (
     <Modal open onClose={onClose} title={`Invite ${agency.name} to a brief`}
       footer={sent ? <Button className="min-h-10" onClick={onClose}>Done</Button> : <><Button variant="secondary" className="min-h-10" onClick={onClose}>Cancel</Button><Button className="min-h-10" disabled={!briefId || act.busy} onClick={send}>Send invite</Button></>}>
-      {sent ? <p role="status" className="text-sm">Invite sent. {agency.name} can now see the brief and pitch for it.</p> : (
+      {sent ? <p role="status" className="type-body-md text-on-surface">Invite sent. {agency.name} can now see the brief and pitch for it.</p> : (
         <div className="space-y-3">
-          {briefs.length === 0 ? <p className="text-sm text-muted">You have no open briefs. Publish a brief first.</p> : (
+          {briefs.length === 0 ? <p className="type-body-md text-on-surface-variant">You have no open briefs. Publish a brief first.</p> : (
             <Field label="Brief"><Select value={briefId} onChange={(e) => setBriefId(e.target.value)}>{briefs.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</Select></Field>
           )}
           <Field label="Message (optional)"><Textarea value={message} maxLength={500} onChange={(e) => setMessage(e.target.value)} /></Field>
@@ -38,26 +39,31 @@ export default function Directory({ orgId, can }) {
   const [invite, setInvite] = useState(null);
   const res = useResource(() => brandAgencyApi.agencies(orgId, term), [orgId, term]);
   return (
-    <div className="space-y-4">
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setTerm(q.trim()); }}>
-        <Input className="min-h-10 flex-1" value={q} placeholder="Search verified agencies" aria-label="Search agencies" onChange={(e) => setQ(e.target.value)} />
-        <Button type="submit" variant="secondary" className="min-h-10"><Search size={14} />Search</Button>
+    <div className="@container space-y-gutter-lg">
+      <form className="flex gap-gutter-sm" onSubmit={(e) => { e.preventDefault(); setTerm(q.trim()); }}>
+        <span className="relative min-w-0 flex-1">
+          <Search size={18} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-on-surface-variant" />
+          <Input className="min-h-10 rounded-xl pl-10" value={q} placeholder="Search verified agencies" aria-label="Search agencies" onChange={(e) => setQ(e.target.value)} />
+        </span>
+        <Button type="submit" variant="secondary" className="min-h-10 rounded-xl px-gutter-lg"><Search size={16} />Search</Button>
       </form>
       <Resource res={res} what="the agency directory" isEmpty={(d) => !d.agencies.length} empty={{ title: "No agencies found", text: term ? "Try a different name." : "No verified agencies are listed yet." }}>
         {(d) => (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid items-start gap-gutter-lg @min-[640px]:grid-cols-2">
             {d.agencies.map((a) => (
-              <Card key={a.id} className="flex flex-col gap-3 p-4" data-testid="agency-card">
-                <div className="flex items-center gap-3">
-                  <Avatar name={a.name} size={40} />
-                  <div className="min-w-0 flex-1"><p className="truncate font-medium">{a.name}</p><p className="truncate text-xs text-muted">{[a.industry, `${a.creators} creators`].filter(Boolean).join(" · ")}</p></div>
-                  <Chip tone={LINK_TONE[a.link?.status] || "muted"}>{linkLabel(a.link?.status)}</Chip>
+              <Card key={a.id} className="flex flex-col gap-gutter-lg p-gutter-xl" data-testid="agency-card">
+                <div className="flex items-start gap-gutter-md">
+                  <Avatar name={a.name} size={44} className="border-transparent bg-periwinkle-container text-on-periwinkle-container" />
+                  <div className="min-w-0 flex-1"><h2 className="type-title-lg truncate text-on-surface">{a.name}</h2><p className="type-body-sm mt-0.5 truncate tabular-nums text-on-surface-variant">{[a.industry, `${a.creators} creators`].filter(Boolean).join(" · ")}</p></div>
+                  <Chip tone={a.link?.status === "linked" ? "highlight" : LINK_TONE[a.link?.status] || "muted"}>{linkLabel(a.link?.status)}</Chip>
                 </div>
-                {(a.tagline || a.description) && <p className="line-clamp-3 text-sm">{a.tagline || a.description}</p>}
-                <div className="mt-auto flex flex-wrap gap-2">
-                  {can(PERM.invite) && <Button className="min-h-10" onClick={() => setInvite(a)}>Invite to a brief</Button>}
-                  {a.link?.thread_id && <Link className="inline-flex min-h-10 items-center gap-1 px-2 text-sm text-accent" to={threadPath(a.link.thread_id)}><MessageSquare size={13} />Open thread</Link>}
-                </div>
+                {(a.tagline || a.description) && <p className="type-body-md line-clamp-3 text-on-surface-variant">{a.tagline || a.description}</p>}
+                {(can(PERM.invite) || a.link?.thread_id) && (
+                  <div className="mt-auto flex flex-wrap items-center gap-gutter-sm border-t border-card-border pt-gutter-sm">
+                    {can(PERM.invite) && <Button className="min-h-10 rounded-lg type-label-md" onClick={() => setInvite(a)}>Invite to a brief</Button>}
+                    {a.link?.thread_id && <Link className={THREAD_LINK} to={threadPath(a.link.thread_id)}><MessageSquare size={16} />Open thread</Link>}
+                  </div>
+                )}
               </Card>
             ))}
           </div>

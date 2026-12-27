@@ -540,7 +540,7 @@ def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_afte
     WITH scored AS (
       SELECT c.id,c.display_name,c.created_at,rs.avg_rating AS rating,COALESCE(rs.review_count,0) AS reviews,
              pm.er AS pm_er,pm.views AS pm_views,pm.size AS pm_size,pm.active AS pm_active,{rate} AS rate_band,
-             rel.state AS rel_state,chip.owner_member_id,chip.branch_id AS owner_branch_id,
+             rel.state AS rel_state,(c.verification_status IS DISTINCT FROM 'verified') AS unverified,chip.owner_member_id,chip.branch_id AS owner_branch_id,
              {", ".join(columns + [f"({adv or 'true'}) AS adv_ok"] + [f"({excluded}) AS excluded"])},
              {tab_columns}
       FROM creators c
@@ -571,6 +571,7 @@ def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_afte
                count(*) FILTER (WHERE ok) AS everyone,{tabs},
                count(*) FILTER (WHERE ok AND {selected} AND rel_state IN {AVAILABLE_STATES}) AS g_available,
                count(*) FILTER (WHERE ok AND {selected} AND rel_state IN {BUSY_STATES}) AS g_busy,
+               count(*) FILTER (WHERE ok AND {selected} AND unverified) AS g_unverified,
                count(*) FILTER (WHERE miss=0 AND nodata>0 AND {selected}) AS hidden_no_data{blockers}{absent}
         FROM tally""", b.params).fetchone()
     total = totals["total"]
@@ -583,7 +584,7 @@ def search(conn, viewer, filters, *, sort=None, limit=30, offset=0, created_afte
         ORDER BY {sort_sql},display_name,id LIMIT %(page_limit)s OFFSET %(page_offset)s
         """, {**b.params, "page_limit": room, "page_offset": offset}).fetchall() if room else []
     rows = creators_of(conn, page)
-    groups = {"available": totals["g_available"], "busy": totals["g_busy"]}
+    groups = {"available": totals["g_available"], "busy": totals["g_busy"], "unverified": totals["g_unverified"]}
     groups["other"] = total - groups["available"] - groups["busy"]
     gains = {f: totals[f"gain_{f}"] for f in mandatory}
     best = max(gains, key=gains.get) if gains and total == 0 else None

@@ -4,7 +4,7 @@ import { api } from "../messaging/api.js";
 import { roleStepUp } from "../account/step-up.js";
 import { canAny } from "../../lib/perms.js";
 import { Avatar, Button, Card, Chip, Empty, Field, Input, Modal, Row, Select, Textarea, Toggle } from "../../components/ui.jsx";
-import { FormError, RowMenu } from "./common.jsx";
+import { FormError, RowMenu, TABLE } from "./common.jsx";
 import {
   EMAIL, FLAG_FIELDS, LIMIT_FIELDS, authorityChanges, authorityDraft, endOfDay, filterMembers, money,
   offboardSteps, permissionActions, statusLabel, statusTone,
@@ -50,17 +50,17 @@ export default function Members({ session, members, branches, roles, currency, o
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Select aria-label="Branch" className="w-44" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+      <div className="mb-gutter-lg flex flex-wrap items-center gap-gutter-sm">
+        <Select aria-label="Branch" className="w-auto min-w-32" value={branchId} onChange={(e) => setBranchId(e.target.value)}>
           <option value="">All branches</option>
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}{b.status === "archived" ? " (archived)" : ""}</option>)}
         </Select>
-        {statuses.length > 1 && <Select aria-label="Status" className="w-36" value={status} onChange={(e) => setStatus(e.target.value)}>
+        {statuses.length > 1 && <Select aria-label="Status" className="w-auto min-w-28" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">Any status</option>
           {statuses.map((s) => <option key={s} value={s}>{statusLabel(s)}</option>)}
         </Select>}
-        <label className="relative w-64"><Search size={14} className="absolute top-3 left-3 text-faint" /><Input aria-label="Search people" className="pl-8" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, username or role" /></label>
-        {can(P.create) && <Button className="ml-auto" onClick={onAdd}><UserPlus size={15} />Add employee</Button>}
+        <label className="relative block w-full max-w-80 min-w-56 flex-1"><Search size={16} className="absolute top-3 left-3.5 text-on-surface-variant" /><Input aria-label="Search people" className="pl-10" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, username or role" /></label>
+        {can(P.create) && <Button className="ml-auto h-10" onClick={onAdd}><UserPlus size={16} />Add employee</Button>}
       </div>
 
       {!members.length ? (
@@ -69,28 +69,28 @@ export default function Members({ session, members, branches, roles, currency, o
         <Empty title="Nobody matches" text="Try another branch or search." action={<Button variant="secondary" onClick={() => { setBranchId(""); setQuery(""); setStatus(""); }}>Clear filters</Button>} />
       ) : (
         <Card className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-line text-left text-xs text-muted">
-              <th className="px-5 py-3 font-medium">Name</th><th className="px-3 py-3 font-medium">Username</th><th className="px-3 py-3 font-medium">Branch</th>
-              <th className="px-3 py-3 font-medium">Roles</th><th className="px-3 py-3 font-medium">Status</th><th className="w-10 px-3 py-3" />
+          <table className="type-body-md w-full">
+            <thead><tr className={TABLE.head}>
+              <th className={TABLE.th}>Name</th><th className={TABLE.th}>Username</th><th className={TABLE.th}>Branch</th>
+              <th className={TABLE.th}>Roles</th><th className={TABLE.th}>Status</th><th className={`w-10 ${TABLE.th}`} />
             </tr></thead>
-            <tbody className="divide-y divide-line">
+            <tbody className={TABLE.body}>
               {shown.map((m) => (
                 <tr key={m.id} data-member={m.username || m.id}>
-                  <td className="px-5 py-2.5"><div className="flex items-center gap-3"><Avatar name={m.name || "?"} size={28} /><div>
-                    <p className="font-medium">{m.name} {m.isOwner && <Chip tone="accent">Owner</Chip>}</p>
-                    {m.jobTitle && <p className="text-xs text-muted">{m.jobTitle}</p>}
+                  <td className={TABLE.td}><div className="flex items-center gap-gutter-md"><Avatar name={m.name || "?"} size={36} className={m.status === "removed" ? "border-transparent bg-surface-container text-on-surface-variant" : "border-transparent bg-periwinkle-container text-on-periwinkle-container"} /><div>
+                    <p className="type-title-md">{m.name} {m.isOwner && <Chip>Owner</Chip>}</p>
+                    {m.jobTitle && <p className="type-body-sm text-on-surface-variant">{m.jobTitle}</p>}
                   </div></div></td>
-                  <td className="px-3 py-2.5 text-muted">{m.username || m.email || "-"}</td>
-                  <td className="px-3 py-2.5">{m.homeBranch || m.branch || "-"}</td>
-                  <td className="px-3 py-2.5">{m.isOwner ? <span className="text-muted">Every permission</span> : m.roles.length ? <div className="flex flex-wrap gap-1">{m.roles.map((r) => <Chip key={r.id + (r.branchId || "")}>{r.name}{r.branch ? ` · ${r.branch}` : ""}</Chip>)}</div> : <span className="text-warn">No roles yet</span>}</td>
-                  <td className="px-3 py-2.5"><Chip tone={statusTone(m.status)}>{statusLabel(m.status)}</Chip></td>
-                  <td className="px-3 py-2.5 text-right"><RowMenu label={`Actions for ${m.name}`} items={menu(m)} /></td>
+                  <td className={`${TABLE.td} text-on-surface-variant`}>{m.username || m.email || "-"}</td>
+                  <td className={TABLE.td}>{m.homeBranch || m.branch || "-"}</td>
+                  <td className={TABLE.td}>{m.isOwner ? <span className="text-on-surface-variant">Every permission</span> : m.roles.length ? <div className="flex flex-wrap gap-1">{m.roles.map((r) => <Chip key={r.id + (r.branchId || "")} className="text-on-surface">{r.name}{r.branch ? ` · ${r.branch}` : ""}</Chip>)}</div> : <span>No roles yet</span>}</td>
+                  <td className={TABLE.td}><Chip tone={m.status === "active" ? "highlight" : statusTone(m.status)}>{statusLabel(m.status)}</Chip></td>
+                  <td className={`${TABLE.td} text-right`}><RowMenu label={`Actions for ${m.name}`} items={menu(m)} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="border-t border-line px-5 py-3 text-xs text-muted">Every change is checked against your own permissions. Role, authority and access changes need a fresh verification and are logged.</p>
+          <p className="type-body-sm border-t border-card-border px-gutter-lg py-gutter-md text-on-surface-variant">Every change is checked against your own permissions. Role, authority and access changes need a fresh verification and are logged.</p>
         </Card>
       )}
 

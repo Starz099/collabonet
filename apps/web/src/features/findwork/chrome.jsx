@@ -1,8 +1,8 @@
 // Find Work page chrome: the pinned header (search, tabs, quick filters, applied chips, progress bar) and the rails.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { Bell, BellRing, Copy, History, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { LayoutGroup, MotionConfig, motion } from "motion/react";
+import { Bell, BellRing, ChevronRight, Copy, History, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { cn } from "../../lib/cn.js";
 import { FilterEditor, Pill, Popover } from "../../components/discover/FilterControls.jsx";
 import { FMT, money } from "./format.js";
@@ -11,14 +11,13 @@ import { QUICK, STATUS_LABEL, chipLabel, filtersFor } from "./model.js";
 const TAB_LABEL = { briefs: "Briefs", events: "Events", saved: "Saved", applied: "My applications" };
 
 export function Tabs({ tab, counts, onChange }) {
-  const reduce = useReducedMotion();
   return (
     <LayoutGroup id="fw-tabs">
       <div role="tablist" aria-label="Find Work" className="fw-snap flex gap-1 overflow-x-auto rounded-xl bg-soft p-1">
         {Object.entries(TAB_LABEL).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} onClick={() => onChange(key)}
             className={cn("relative flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-colors duration-150", tab === key ? "text-ink" : "text-muted hover:text-ink")}>
-            {tab === key && <motion.span layoutId="fw-tab" transition={reduce ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }} className="absolute inset-0 rounded-lg bg-white shadow-sm" />}
+            {tab === key && <MotionConfig reducedMotion="never"><motion.span layoutId="fw-tab" transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }} className="absolute inset-0 rounded-lg bg-white shadow-sm" /></MotionConfig>}
             <span className="relative">{label}</span>
             <span className="relative min-w-[3ch] text-[11px] tabular-nums text-faint">{counts?.[key] ?? ""}</span>
           </button>
@@ -39,7 +38,7 @@ export function SearchBox({ value, onChange, kind, recent, onPickRecent, onClear
         className="h-11 w-full rounded-xl border border-line bg-white pl-9 pr-9 text-sm outline-none transition-shadow focus:border-accent focus:shadow-[0_0_0_3px_var(--color-accent-soft)]" />
       {value && <button type="button" onClick={() => onChange("")} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint hover:text-ink"><X size={15} /></button>}
       {showRecent && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-line bg-white shadow-lg" role="listbox" aria-label="Recent searches">
+        <div className="pop-in absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-line bg-white shadow-lg" role="listbox" aria-label="Recent searches">
           <div className="flex items-center justify-between px-3 pt-2 text-[11px] font-medium uppercase tracking-wide text-faint"><span>Recent</span>
             <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onClearRecent} className="normal-case text-muted hover:text-ink">Clear</button></div>
           {recent.slice(0, 8).map((r) => (
@@ -116,23 +115,17 @@ export function useHideOnScroll(scroller) {
 }
 
 // ---------------------------------------------------------------- left rail
-export function LeftRail({ genres = [], myGenres, onMyGenres, pickedGenres, onGenre, searches, alerts, onOpenSearch, onDeleteSearch, onDuplicateSearch, onAlerts, pipeline, onTab }) {
+export function LeftRail({ boosts = [], searches, alerts, onOpenSearch, onDeleteSearch, onDuplicateSearch, onAlerts, pipeline, onTab }) {
   const alertOf = (id) => alerts?.find((a) => a.id === id);
   return (
-    <div className="space-y-5">
-      <section aria-label="Genres" className="min-h-[22rem] rounded-2xl border border-line bg-white p-4">
-        <h2 className="mb-2 text-[13px] font-semibold">Genres</h2>
-        <label className="mb-2 flex items-center justify-between gap-2 text-[13px]"><span>My genres</span>
-          <input type="checkbox" className="size-4 accent-ink" checked={myGenres} onChange={(e) => onMyGenres(e.target.checked)} /></label>
-        <ul className="space-y-0.5">
-          {genres.slice(0, 10).map((g) => (
-            <li key={g.value}><button type="button" onClick={() => onGenre(g.value)} aria-pressed={pickedGenres.includes(g.value)}
-              className={cn("flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-soft", pickedGenres.includes(g.value) && "bg-accent-soft font-medium text-accent")}>
-              <span className="truncate">{g.label}</span><span className="text-[11px] text-faint">{g.count}</span></button></li>
-          ))}
-        </ul>
-      </section>
-      <section aria-label="Saved searches" className="min-h-[7.5rem] rounded-2xl border border-line bg-white p-4">
+    <div className="space-y-3">
+      {boosts.length > 0 && (
+        <section aria-label="Profile boosts" className="rounded-2xl border border-line bg-white p-4">
+          <h2 className="mb-2 text-[13px] font-semibold">Profile boosts</h2>
+          <ul className="space-y-2">{boosts.map((b) => <li key={b.text}><Link to={b.to} className="block rounded-lg border border-card-border bg-periwinkle-container px-3 py-2 text-[13px] font-medium text-on-periwinkle-container transition-colors hover:border-primary/40 hover:bg-periwinkle-container/70">{b.text} {"\u2192"}</Link></li>)}</ul>
+        </section>
+      )}
+      <section aria-label="Saved searches" className="min-h-[5.5rem] rounded-2xl border border-line bg-white p-4">
         <h2 className="mb-2 text-[13px] font-semibold">Saved searches</h2>
         {!searches?.length ? <p className="text-xs text-muted">Save a search from the end of the feed to come back to it.</p> : (
           <ul className="space-y-1">
@@ -154,20 +147,25 @@ export function LeftRail({ genres = [], myGenres, onMyGenres, pickedGenres, onGe
       </section>
       <section aria-label="My pipeline" className="rounded-2xl border border-line bg-white p-4">
         <h2 className="mb-2 text-[13px] font-semibold">My pipeline</h2>
-        <div className="grid grid-cols-3 gap-2 text-center">
-          {[["Saved", pipeline.saved, "saved"], ["Applied", pipeline.applied, "applied"], ["Shortlisted", pipeline.shortlisted, "applied"]].map(([label, n, tab]) => (
-            <button key={label} type="button" onClick={() => onTab(tab)} className="rounded-xl bg-soft px-1 py-2 hover:bg-line/60">
-              <dd className="text-lg font-semibold">{n ?? "–"}</dd><dt className="text-[11px] text-muted">{label}</dt>
-            </button>
+        <ul className="divide-y divide-line">
+          {[["Saved", pipeline.saved, "saved", "bg-muted/40"], ["Applied", pipeline.applied, "applied", "bg-accent/60"], ["Shortlisted", pipeline.shortlisted, "applied", "bg-accent"]].map(([label, n, tab, dot]) => (
+            <li key={label}>
+              <button type="button" onClick={() => onTab(tab)} className="group flex w-full items-center gap-2.5 rounded-lg px-1 py-2 text-left hover:bg-soft">
+                <span className={"h-2 w-2 shrink-0 rounded-full " + dot} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate text-[13px] text-muted group-hover:text-ink">{label}</span>
+                <span className="text-sm font-semibold tabular-nums">{n ?? "-"}</span>
+                <ChevronRight size={14} className="shrink-0 text-faint" aria-hidden="true" />
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- right rail
-export function RightRail({ closing, boosts, events, onOpen }) {
+export function RightRail({ closing, events, onOpen }) {
   return (
     <div className="space-y-5">
       <section aria-label="Closing soon" className="rounded-2xl border border-line bg-white p-4">
@@ -186,12 +184,6 @@ export function RightRail({ closing, boosts, events, onOpen }) {
             })}
         </ul>
       </section>
-      {boosts.length > 0 && (
-        <section aria-label="Profile boosts" className="rounded-2xl border border-line bg-white p-4">
-          <h2 className="mb-2 text-[13px] font-semibold">Profile boosts</h2>
-          <ul className="space-y-2">{boosts.map((b) => <li key={b.text}><Link to={b.to} className="block rounded-lg bg-accent-soft px-3 py-2 text-[13px] text-accent hover:bg-accent-soft/70">{b.text} →</Link></li>)}</ul>
-        </section>
-      )}
       <section aria-label="Events this week" className="rounded-2xl border border-line bg-white p-4">
         <h2 className="mb-2 text-[13px] font-semibold">Events this week</h2>
         <ul className="min-h-[88px] space-y-2">

@@ -11,11 +11,12 @@ function query(params) {
   return s ? `?${s}` : "";
 }
 
+// `base` is `/organizations/{id}` or `/creators/{id}`: both sides serve the same shape.
 export const notifications = {
-  list: (id, params) => api(`${org(id)}/notifications${query(params)}`),
-  count: (id) => api(`${org(id)}/notifications/unread-count`),
-  mark: (id, nid, read = true) => api(`${org(id)}/notifications/${nid}/read`, "POST", { read }),
-  readAll: (id) => api(`${org(id)}/notifications/read-all`, "POST"),
+  list: (base, params) => api(`${base}/notifications${query(params)}`),
+  count: (base) => api(`${base}/notifications/unread-count`),
+  mark: (base, nid, read = true) => api(`${base}/notifications/${nid}/read`, "POST", { read }),
+  readAll: (base) => api(`${base}/notifications/read-all`, "POST"),
 };
 
 export const audit = {

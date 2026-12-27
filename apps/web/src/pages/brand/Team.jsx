@@ -47,7 +47,7 @@ export default function Team({ initialTab = "members" }) {
 
   return (
     <>
-      <PageHeader title="Team & Access" sub="People, branches, roles and budgets. Nobody can grant a permission they do not hold or change their own access." />
+      <PageHeader title="Team & Access" />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
 
       {tab === "members" && (!canMembers ? <NoAccess text="Your role cannot see the team." />
@@ -66,14 +66,16 @@ export default function Team({ initialTab = "members" }) {
       {tab === "reassignments" && <Reassignments session={session} members={members} onChanged={refresh} />}
 
       {tab === "audit" && (!state.audit.length ? <Empty title="No activity yet" text="Changes to people, roles, branches and budgets are logged here." /> : (
-        <Card className="divide-y divide-line">
+        <Card className="divide-y divide-card-border overflow-hidden">
           {state.audit.map((a) => (
-            <div key={a.id} className="px-5 py-3 text-sm"><p><b>{a.actor}</b> <span className="text-muted">({a.role}{a.onBehalfOf ? `, on behalf of ${a.onBehalfOf}` : ""})</span> {a.text}</p><p className="text-xs text-faint">{fmtDate(a.t)}{a.dealId ? ` · ${a.dealId}` : ""}</p></div>
+            <div key={a.id} className="type-body-md px-gutter-xl py-gutter-md"><p><b className="font-semibold">{a.actor}</b> <span className="text-on-surface-variant">({a.role}{a.onBehalfOf ? `, on behalf of ${a.onBehalfOf}` : ""})</span> {a.text}</p><p className="type-body-sm mt-0.5 text-on-surface-variant">{fmtDate(a.t)}{a.dealId ? ` · ${a.dealId}` : ""}</p></div>
           ))}
         </Card>
       ))}
 
       {tab === "rules" && <OutreachRules />}
+
+      <p className="type-body-sm mt-gutter-lg text-on-surface-variant">People, branches, roles and budgets. Nobody can grant a permission they do not hold or change their own access.</p>
 
       {adding && <AddEmployee session={session} branches={activeBranches} roles={roles} canListRoles={canRoles}
         onClose={() => setAdding(false)} onCreated={refresh}

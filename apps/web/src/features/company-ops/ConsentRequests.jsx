@@ -27,20 +27,20 @@ export default function ConsentRequests({ creatorId }) {
   };
 
   return (
-    <Card className="mb-6">
+    <Card className="mb-gutter-xl overflow-hidden">
       <CardHead title="Case study requests" sub="Brands publish these only if you agree." />
-      <div className="divide-y divide-line">
+      <div className="divide-y divide-card-border">
         {requests.map((r) => (
-          <div key={r.id} className="space-y-2 px-5 py-3 text-sm">
+          <div key={r.id} className="type-body-md space-y-gutter-sm px-gutter-xl py-gutter-lg">
             <p><b>{r.organization_name}</b>: {r.draft_title || r.title}</p>
-            {(r.draft_body || r.body) && <p className="text-muted">{r.draft_body || r.body}</p>}
-            <div className="flex gap-2">
+            {(r.draft_body || r.body) && <p className="text-on-surface-variant">{r.draft_body || r.body}</p>}
+            <div className="flex gap-gutter-sm">
               <Button size="sm" disabled={busy === r.id} onClick={() => answer(r.id, "granted")}>Allow</Button>
               <Button size="sm" variant="secondary" disabled={busy === r.id} onClick={() => answer(r.id, "declined")}>Refuse</Button>
             </div>
           </div>
         ))}
-        {error && <div className="px-5 py-2"><FormError error={error} /></div>}
+        {error && <div className="px-gutter-xl py-gutter-sm"><FormError error={error} /></div>}
       </div>
     </Card>
   );

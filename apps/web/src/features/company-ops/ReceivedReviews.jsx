@@ -35,15 +35,15 @@ export default function ReceivedReviews({ session }) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="soft-load space-y-gutter-lg">
       {waiting.data?.awaiting?.length > 0 && (
         <Card>
           <CardHead title="Waiting for your review" sub={`You have ${waiting.data.window_days} days after a deal ends. Reviews are shown together once both sides have written, or when the window closes.`} />
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-card-border">
             {waiting.data.awaiting.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
-                <span className="min-w-0 flex-1"><b>{d.title}</b> <span className="text-muted">with {d.creator_name}, until {day(d.closes_at)}</span></span>
-                {d.can_submit ? <Link className="text-accent" to={`/brand/deals/${d.id}`}>Write the review</Link> : <Chip tone="muted">You can draft, not submit</Chip>}
+              <li key={d.id} className="type-body-md flex flex-wrap items-center gap-gutter-md px-gutter-xl py-gutter-md text-on-surface">
+                <span className="min-w-0 flex-1"><b>{d.title}</b> <span className="text-on-surface-variant">with {d.creator_name}, until {day(d.closes_at)}</span></span>
+                {d.can_submit ? <Link className="underline underline-offset-2" to={`/brand/deals/${d.id}`}>Write the review</Link> : <Chip tone="muted">You can draft, not submit</Chip>}
               </li>
             ))}
           </ul>
@@ -51,17 +51,17 @@ export default function ReceivedReviews({ session }) {
       )}
       {!canView ? <NoAccess text="Your role cannot see received reviews." /> : res.loading && !res.data ? <Skeleton rows={3} /> : res.error ? <ErrorState what="reviews" error={res.error} onRetry={res.retry} /> : (
         res.data.reviews.length === 0 ? <Empty title="No reviews yet" text="Creator reviews appear here after both sides have written, or when the review window closes." /> : (
-          <div className="space-y-4">
+          <div className="space-y-gutter-md">
             {res.data.reviews.map((r) => (
-              <Card key={r.id} className="p-5">
-                <div className="flex flex-wrap items-center gap-2 text-sm"><Stars n={r.rating} /><b>{r.creator_name}</b><span className="text-muted">on {r.deal_title}{r.branch ? `, ${r.branch}` : ""} · {day(r.submitted_at)}</span>
+              <Card key={r.id} className="p-gutter-xl">
+                <div className="type-body-md flex flex-wrap items-center gap-gutter-sm text-on-surface"><Stars n={r.rating} /><b className="type-title-md">{r.creator_name}</b><span className="text-on-surface-variant">on {r.deal_title}{r.branch ? `, ${r.branch}` : ""} · {day(r.submitted_at)}</span>
                   {r.report_status && <Chip tone="warn">Reported ({r.report_status})</Chip>}</div>
-                <p className="mt-2 whitespace-pre-wrap text-sm">{r.body}</p>
-                {r.reply_body && <div className="mt-3 rounded-lg bg-soft p-3 text-sm"><p className="text-xs font-medium text-muted">Public reply from the company · {day(r.reply_updated_at)}</p><p className="mt-1 whitespace-pre-wrap">{r.reply_body}</p></div>}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
+                <p className="type-body-md mt-gutter-sm whitespace-pre-wrap text-on-surface">{r.body}</p>
+                {r.reply_body && <div className="type-body-md mt-gutter-md rounded-lg bg-surface-container-low p-gutter-md text-on-surface"><p className="type-label-md text-on-surface-variant">Public reply from the company · {day(r.reply_updated_at)}</p><p className="mt-1 whitespace-pre-wrap">{r.reply_body}</p></div>}
+                <div className="mt-gutter-md flex flex-wrap items-center gap-gutter-sm">
                   {r.can_reply && <Button size="sm" variant="secondary" onClick={() => { setText(r.reply_body || ""); setDialog({ kind: "reply", review: r }); }}><MessageSquareReply size={14} />{r.reply_body ? "Edit reply" : "Reply publicly"}</Button>}
                   {r.can_report && <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "report", review: r })}><Flag size={14} />Report abuse</Button>}
-                  <span className="text-xs text-faint">{r.window_open ? `You can reply or report until ${day(r.window_closes_at)}.` : `The ${res.data.window_days}-day window closed ${day(r.window_closes_at)}.`}</span>
+                  <span className="type-body-sm text-on-surface-variant">{r.window_open ? `You can reply or report until ${day(r.window_closes_at)}.` : `The ${res.data.window_days}-day window closed ${day(r.window_closes_at)}.`}</span>
                 </div>
               </Card>
             ))}
@@ -71,7 +71,7 @@ export default function ReceivedReviews({ session }) {
       <Modal open={!!dialog} onClose={close} title={dialog?.kind === "reply" ? "Reply publicly" : "Report abuse"}
         footer={<><Button variant="secondary" onClick={close}>Cancel</Button><Button disabled={busy || !(dialog?.kind === "reply" ? text.trim() : reason)} onClick={submit}>{dialog?.kind === "reply" ? "Post reply" : "Send report"}</Button></>}>
         <div className="space-y-3">
-          {dialog?.kind === "reply" ? <p className="text-sm text-muted">Everyone who sees the review sees this reply, signed by the company. It never names you.</p> : (
+          {dialog?.kind === "reply" ? <p className="type-body-md text-on-surface-variant">Everyone who sees the review sees this reply, signed by the company. It never names you.</p> : (
             <Field label="Reason"><Select value={reason} onChange={(e) => setReason(e.target.value)}><option value="">Choose a reason</option>{res.data?.report_reasons.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}</Select></Field>
           )}
           <Field label={dialog?.kind === "reply" ? "Reply" : "Details (optional)"}><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field>

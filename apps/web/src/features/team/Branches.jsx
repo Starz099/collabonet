@@ -4,7 +4,7 @@ import { api } from "../messaging/api.js";
 import { roleStepUp } from "../account/step-up.js";
 import { canAny } from "../../lib/perms.js";
 import { Button, Card, Chip, Empty, Field, Input, Modal, Row, Select } from "../../components/ui.jsx";
-import { FormError } from "./common.jsx";
+import { FormError, TABLE } from "./common.jsx";
 
 const ZONES = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
@@ -20,28 +20,28 @@ export default function Branches({ session, branches, includeArchived, setInclud
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} />Show archived</label>
-        {can("org.branches.branch.create") && <Button className="ml-auto" onClick={() => setForm({ id: null, name: "", city: "", country: "", timezone: LOCAL_ZONE })}><Plus size={15} />New branch</Button>}
+      <div className="mb-gutter-lg flex flex-wrap items-center gap-gutter-md">
+        <label className="type-body-md flex h-10 items-center gap-gutter-sm rounded-full border border-card-border bg-surface-container-lowest px-gutter-lg text-on-surface"><input type="checkbox" className="accent-primary" checked={includeArchived} onChange={(e) => setIncludeArchived(e.target.checked)} />Show archived</label>
+        {can("org.branches.branch.create") && <Button className="ml-auto h-10" onClick={() => setForm({ id: null, name: "", city: "", country: "", timezone: LOCAL_ZONE })}><Plus size={16} />New branch</Button>}
       </div>
       {!shown.length ? <Empty title="No branches to show" text="Every company starts with a main branch. Branches you can see appear here." /> : (
         <Card className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-line text-left text-xs text-muted">
-              <th className="px-5 py-3 font-medium">Branch</th><th className="px-3 py-3 font-medium">Location</th><th className="px-3 py-3 font-medium">Time zone</th>
-              <th className="px-3 py-3 font-medium">People</th><th className="px-3 py-3 font-medium">Status</th><th className="px-3 py-3" />
+          <table className="type-body-md w-full">
+            <thead><tr className={TABLE.head}>
+              <th className={TABLE.th}>Branch</th><th className={TABLE.th}>Location</th><th className={TABLE.th}>Time zone</th>
+              <th className={TABLE.th}>People</th><th className={TABLE.th}>Status</th><th className={TABLE.th} />
             </tr></thead>
-            <tbody className="divide-y divide-line">
+            <tbody className={TABLE.body}>
               {shown.map((b) => {
                 const last = b.status === "active" && active.length <= 1;
                 return (
                   <tr key={b.id}>
-                    <td className="px-5 py-2.5 font-medium">{b.name}</td>
-                    <td className="px-3 py-2.5">{[b.city, b.country].filter(Boolean).join(", ") || "-"}</td>
-                    <td className="px-3 py-2.5 text-muted">{b.timezone || "-"}</td>
-                    <td className="px-3 py-2.5" title="Home branch members · members with a role at this branch">{b.member_count} home · {b.assigned_member_count} with a role here</td>
-                    <td className="px-3 py-2.5"><Chip tone={b.status === "active" ? "ok" : "muted"}>{b.status === "active" ? "Active" : "Archived"}</Chip></td>
-                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <td className={`${TABLE.td} type-title-md`}>{b.name}</td>
+                    <td className={TABLE.td}>{[b.city, b.country].filter(Boolean).join(", ") || "-"}</td>
+                    <td className={`${TABLE.td} text-on-surface-variant`}>{b.timezone || "-"}</td>
+                    <td className={TABLE.td} title="Home branch members · members with a role at this branch">{b.member_count} home · {b.assigned_member_count} with a role here</td>
+                    <td className={TABLE.td}><Chip tone={b.status === "active" ? "highlight" : "muted"}>{b.status === "active" ? "Active" : "Archived"}</Chip></td>
+                    <td className={`${TABLE.td} text-right whitespace-nowrap`}>
                       {b.status === "active" && can("org.branches.branch.edit") && <Button size="sm" variant="secondary" onClick={() => setForm({ id: b.id, name: b.name, city: b.city || "", country: b.country || "", timezone: b.timezone || "" })}>Edit</Button>}
                       {b.status === "active" && can("org.branches.branch.archive") && <Button size="sm" variant="ghost" className="ml-1" disabled={last} title={last ? "The last active branch cannot be archived." : undefined} onClick={() => setArchiving(b)}>Archive</Button>}
                     </td>

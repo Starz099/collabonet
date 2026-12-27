@@ -23,22 +23,22 @@ export function TermsForm({ initial, onSubmit, onCancel, submitLabel, withTitle,
   const ms = useMemo(() => buildMilestones(Number(t.total) || 0, t.deliverables), [t.total, t.deliverables]);
   const ok = Number(t.total) > 0 && t.deliverables.length > 0 && t.deliverables.every((d) => d.title.trim() && d.due) && Number(t.rounds) >= 0;
   return (
-    <div className="space-y-4">
-      {hint && <p className="rounded-lg bg-soft px-3 py-2 text-xs text-muted">{hint}</p>}
+    <div className="space-y-gutter-lg">
+      {hint && <p className="type-body-sm rounded-lg bg-surface-container-low px-gutter-md py-gutter-sm text-on-surface-variant">{hint}</p>}
       {withTitle && <Field label="Deal title"><Input value={t.title} onChange={(e) => set({ title: e.target.value })} /></Field>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Total (₹)"><Input type="number" min={0} value={t.total} onChange={(e) => set({ total: Number(e.target.value) })} /></Field>
         <Field label="Included revision rounds" hint="A dispute opens only after rounds are used or a deadline is missed."><Input type="number" min={0} max={5} value={t.rounds} onChange={(e) => set({ rounds: Number(e.target.value) })} /></Field>
       </div>
       <div>
-        <p className="mb-1 text-xs font-medium text-muted">Deliverables, due dates and the milestone each releases</p>
+        <p className="type-label-md mb-1.5 text-on-surface">Deliverables, due dates and the milestone each releases</p>
         <ul className="space-y-2">
           {t.deliverables.map((d, i) => (
             <li key={d.id} className="grid grid-cols-[1fr_9.5rem_6rem_auto] items-center gap-2">
               <Input value={d.title} onChange={(e) => setD(i, { title: e.target.value })} placeholder="Deliverable" />
               <Input type="date" value={d.due} onChange={(e) => setD(i, { due: e.target.value })} />
-              <span className="text-right text-xs text-muted">{inr(ms[i]?.amount)}</span>
-              <button disabled={t.deliverables.length < 2} onClick={() => set({ deliverables: t.deliverables.filter((_, k) => k !== i) })} className="rounded p-1.5 text-faint hover:bg-soft disabled:opacity-30"><Trash2 size={14} /></button>
+              <span className="type-body-sm text-right text-on-surface-variant tabular-nums">{inr(ms[i]?.amount)}</span>
+              <button type="button" aria-label="Remove deliverable" disabled={t.deliverables.length < 2} onClick={() => set({ deliverables: t.deliverables.filter((_, k) => k !== i) })} className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low disabled:opacity-30"><Trash2 size={14} /></button>
             </li>
           ))}
         </ul>
@@ -46,7 +46,7 @@ export function TermsForm({ initial, onSubmit, onCancel, submitLabel, withTitle,
       </div>
       <TermsExtras t={t} set={set} />
       <Field label="Note to the other side"><Textarea value={t.note || ""} onChange={(e) => set({ note: e.target.value })} placeholder="What changed, and why" /></Field>
-      <p className="text-xs text-muted">Payee: the creator's own verified payout account. A manager can never redirect funds.</p>
+      <p className="type-body-sm text-on-surface-variant">Payee: the creator's own verified payout account. A manager can never redirect funds.</p>
       <div className="flex justify-end gap-2">
         {onCancel && <Button variant="secondary" onClick={onCancel}>Cancel</Button>}
         <Button disabled={!ok} onClick={() => onSubmit({ ...t, total: Number(t.total), rounds: Number(t.rounds), milestones: ms })}>{submitLabel}</Button>
@@ -80,7 +80,7 @@ export function ProposeContract({ thread, onClose }) {
   return (
     <Modal open onClose={onClose} wide title="Propose contract">
       {existing ? (
-        <div className="space-y-3 text-sm"><p>A deal for this source already exists: <b>{existing.title}</b> ({existing.number || existing.id}).</p><Button onClick={() => nav(`/brand/deals/${existing.id}`)}>Open deal room</Button></div>
+        <div className="type-body-md space-y-gutter-md text-on-surface"><p>A deal for this source already exists: <b>{existing.title}</b> ({existing.number || existing.id}).</p><Button onClick={() => nav(`/brand/deals/${existing.id}`)}>Open deal room</Button></div>
       ) : (
         <TermsForm withTitle initial={prefillTerms(state, thread)} submitLabel="Open deal room" onCancel={onClose} hint={`Prefilled from ${thread.source.kind} "${thread.source.title}" and the chat so far. You can edit before sending.`}
           onSubmit={async (terms) => { if (await act("DEAL_CREATE", { threadId: thread.id, originId: thread.source.originId, terms })) { const id = getState().lastDealId; onClose(); nav(`/brand/deals/${id}`); } }} />

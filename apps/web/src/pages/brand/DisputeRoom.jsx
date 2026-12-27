@@ -1,4 +1,5 @@
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { api } from "../../features/messaging/api.js";
 import { useApp } from "../../store.jsx";
 import DisputeEvidence from "../../features/company-ops/DisputeEvidence.jsx";
@@ -18,13 +19,13 @@ export default function DisputeRoom() {
   if (res.loading && !res.data) return <Skeleton rows={4} />;
   if (res.error) return <ErrorState what="the dispute" error={res.error} onRetry={res.retry} />;
   const dispute = res.data.dispute;
-  if (!dispute) return <Empty title="No dispute on this deal" action={<Link className="text-accent" to={back}>Back to the deal</Link>} />;
+  if (!dispute) return <Empty title="No dispute on this deal" action={<Link className="type-label-lg text-primary underline" to={back}>Back to the deal</Link>} />;
   const open = dispute.status === "evidence_open" && !!dispute.evidence_closes_at && new Date(dispute.evidence_closes_at) > new Date();
   return (
     <>
-      <PageHeader title="Dispute" sub={res.data.title} back={<Link className="mb-2 inline-block text-sm text-accent" to={back}>Back to the deal</Link>} />
-      <div className="space-y-6">
-        <Card className="divide-y divide-line px-5 py-2">
+      <PageHeader title="Dispute" sub={res.data.title} back={<Link className="type-label-md mb-gutter-sm inline-flex items-center gap-gutter-xs rounded-full border border-card-border bg-surface-container-lowest px-gutter-md py-1.5 text-on-surface transition-colors duration-state-change hover:bg-surface-container-low" to={back}><ArrowLeft size={14} aria-hidden="true" />Back to the deal</Link>} />
+      <div className="space-y-gutter-lg">
+        <Card className="bg-surface-container-lowest px-gutter-xl py-gutter-xs">
           <Row label="Stage"><Chip tone={dispute.status === "resolved" ? "ok" : "warn"}>{STATUS[dispute.status] || dispute.status}</Chip></Row>
           <Row label="Raised by">{dispute.raised_by_party === "brand" ? "The company" : "The creator"}, {dispute.requested_by_name}</Row>
           {dispute.evidence_closes_at && <Row label="Evidence window closes">{day(dispute.evidence_closes_at)}</Row>}

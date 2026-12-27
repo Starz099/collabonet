@@ -156,10 +156,10 @@ export default function RoleBuilder() {
 
   if (!editor) {
     return (
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => setEditor({ id: null, name: "", description: "", branch_id: "", grants: {}, history: [] })}><Plus size={15} />New role</Button>
-          <Select className="h-9 w-56" value="" onChange={(e) => {
+      <div className="@container space-y-gutter-lg">
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <Button className="h-10" onClick={() => setEditor({ id: null, name: "", description: "", branch_id: "", grants: {}, history: [] })}><Plus size={15} />New role</Button>
+          <Select className="w-60" value="" onChange={(e) => {
             const template = templates.find((t) => t.key === e.target.value);
             if (!template) return;
             const grantsMap = {};
@@ -169,18 +169,18 @@ export default function RoleBuilder() {
             <option value="">Start from a template…</option>
             {templates.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
           </Select>
-          <span className="text-sm text-muted">{roles.length} roles · owner has every permission without a role</span>
+          <span className="type-body-md ml-auto text-on-surface-variant">{roles.length} roles · owner has every permission without a role</span>
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid gap-gutter-md @min-[640px]:grid-cols-2">
           {roles.map((role) => (
-            <Card key={role.id} className="p-4">
+            <Card key={role.id} className="flex flex-col p-gutter-xl">
               <div className="flex items-start justify-between gap-2">
-                <div><p className="font-medium">{role.name}</p><p className="text-xs text-muted">{role.branch || "All branches"} · {role.permissions.length} permissions · affects {role.member_count} members</p></div>
-                <Chip tone={role.archived_at ? "muted" : "ok"}>{role.archived_at ? "Archived" : "Active"}</Chip>
+                <div><p className="type-title-lg">{role.name}</p><p className="type-body-sm mt-0.5 text-on-surface-variant">{role.branch || "All branches"} · {role.permissions.length} permissions · affects {role.member_count} members</p></div>
+                <Chip tone={role.archived_at ? "muted" : "highlight"}>{role.archived_at ? "Archived" : "Active"}</Chip>
               </div>
-              {role.description && <p className="mt-2 text-sm text-muted">{role.description}</p>}
-              <div className="mt-3 flex flex-wrap gap-2">
+              {role.description && <p className="type-body-md mt-gutter-sm text-on-surface-variant">{role.description}</p>}
+              <div className="mt-auto flex flex-wrap gap-gutter-sm pt-gutter-lg">
                 <Button size="sm" variant="secondary" onClick={() => openRole(role)}>Edit</Button>
                 <Button size="sm" variant="secondary" onClick={() => openRole(role, true)}><Copy size={13} />Duplicate</Button>
                 <Button size="sm" variant="ghost" onClick={() => archive(role)}>Archive</Button>
@@ -193,10 +193,11 @@ export default function RoleBuilder() {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
-      <Card>
+    <div className="@container">
+    <div className="grid items-start gap-gutter-lg @min-[860px]:grid-cols-[1fr_300px]">
+      <Card className="min-w-0 overflow-hidden">
         <CardHead title={editor.id ? "Edit role" : "New role"} sub="Only permissions you hold can be granted. Dependencies are added automatically." />
-        <div className="grid gap-4 p-5">
+        <div className="grid gap-gutter-lg p-gutter-xl">
           {error && <p className="text-sm text-bad">{error}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Role name"><Input value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} placeholder="Mumbai Chat Only" /></Field>
@@ -210,11 +211,11 @@ export default function RoleBuilder() {
           <div className="max-h-[52vh] space-y-4 overflow-y-auto pr-1">
             {visible.map((module) => (
               <div key={module.key}>
-                <p className="text-xs font-semibold uppercase tracking-wide text-faint">{module.key}</p>
+                <p className="type-label-sm uppercase text-on-surface-variant">{module.key}</p>
                 {module.features.map((feature) => (
                   <div key={feature.key} className="mt-2">
-                    <p className="text-sm font-medium">{feature.key}</p>
-                    <div className="mt-1 divide-y divide-line rounded-lg border border-line">
+                    <p className="type-title-md">{feature.key}</p>
+                    <div className="mt-1 divide-y divide-card-border rounded-lg border border-card-border">
                       {feature.actions.map((action) => {
                         const selected = !!editor.grants[action.key];
                         const options = scopeOptions(action);
@@ -247,16 +248,16 @@ export default function RoleBuilder() {
         </div>
       </Card>
 
-      <div className="space-y-4">
-        <Card className="p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-faint">Summary</p>
+      <div className="space-y-gutter-lg">
+        <Card className="p-gutter-xl">
+          <p className="type-label-sm uppercase text-on-surface-variant">Summary</p>
           <p className="mt-2 text-sm">{preview?.summary || "Choose permissions to see a plain-language summary."}</p>
           <p className="mt-3 text-xs text-muted">Affects {preview?.affects ?? editor.memberCount ?? 0} members.</p>
           {preview?.errors?.map((e) => <p key={e} className="mt-2 text-sm text-bad">{e}</p>)}
           {preview?.warnings?.map((w) => <p key={w} className="mt-2 text-sm text-warn">{w}</p>)}
         </Card>
-        {!!editor.history?.length && <Card className="p-4">
-          <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-faint"><History size={13} />Change history</p>
+        {!!editor.history?.length && <Card className="p-gutter-xl">
+          <p className="type-label-sm flex items-center gap-gutter-sm uppercase text-on-surface-variant"><History size={13} />Change history</p>
           <ul className="mt-2 space-y-2">{editor.history.slice(0, 8).map((h) => <li key={h.id} className="text-xs"><span className="font-medium">{h.action}</span> · {h.actor_name || "System"}<br /><span className="text-faint">{new Date(h.occurred_at).toLocaleString()}</span></li>)}</ul>
         </Card>}
       </div>
@@ -274,6 +275,7 @@ export default function RoleBuilder() {
           {(preview?.permissions || []).map((p) => <li key={p.key}>{p.key} · {p.scope}</li>)}
         </ul>
       </Modal>
+    </div>
     </div>
   );
 }

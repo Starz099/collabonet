@@ -160,12 +160,12 @@ export function Popover({ label, active, summary, children, footer }) {
   return (
     <div ref={ref} className="relative shrink-0">
       <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        className={cn("press inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-[13px] transition-colors", active ? "border-accent bg-accent-soft font-medium text-accent" : "border-line bg-white text-ink hover:bg-soft")}>
+        className={cn("type-label-sm press inline-flex h-9 items-center gap-1 rounded-full border px-3 transition-colors duration-state-change ease-state-change", active ? "border-primary bg-primary text-on-primary" : "border-card-border bg-surface-container-lowest text-on-surface hover:bg-surface-container-low")}>
         {label}{summary && <span className="max-w-28 truncate text-xs font-normal opacity-80">{summary}</span>}
-        <ChevronDown size={13} className={cn("transition-transform", open && "rotate-180")} />
+        <ChevronDown size={15} className={cn("transition-transform", active ? "text-on-primary" : "text-on-surface-variant", open && "rotate-180")} />
       </button>
       {open && (
-        <div className="fixed inset-x-3 bottom-3 z-40 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-white p-4 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-1.5 sm:w-80">
+        <div className="fixed inset-x-3 bottom-3 z-40 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-white p-4 shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-full sm:mt-1.5 sm:w-80">
           {children}
           {footer && <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs text-muted">{footer}</div>}
         </div>

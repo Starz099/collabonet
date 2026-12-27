@@ -12,7 +12,7 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, ConfigDict
 
 from modules.notify import member_users, notify
-from modules.rbac.engine import creator_grant, org_grant
+from modules.rbac.engine import creator_grant, is_creator_manager, org_grant
 from modules.workspace.access import Context, missing
 from modules.workspace.common import membership
 
@@ -175,6 +175,68 @@ def mark_read(org_id: UUID, notification_id: UUID, ctx: Context, data: ReadState
     if row is None:
         raise missing()
     return {"notification": row, "unread_count": unread_count(conn, uid, org_id)}
+
+
+# ------------------------------------------------------------------------------- creator-side bell
+creator_router = APIRouter(prefix="/api/v1/creators/{creator_id}", tags=["creator notifications"])
+# A person's own rows only. Message notifications carry no creator, so only the creator themselves sees those here.
+MINE = """recipient_user_id=%s AND org_id IS NULL
+          AND (creator_id=%s OR (creator_id IS NULL AND EXISTS
+               (SELECT 1 FROM creators c WHERE c.id=%s AND c.owner_user_id=%s)))"""
+
+
+def creator_scope(conn, uid, creator_id):
+    """The creator or one of their active managers; anyone else learns nothing. Returns the MINE parameters."""
+    owner = conn.execute("SELECT 1 FROM creators WHERE id=%s AND owner_user_id=%s", (creator_id, uid)).fetchone()
+    if not owner and not is_creator_manager(conn, uid, creator_id):
+        raise missing()
+    return (uid, creator_id, creator_id, uid)
+
+
+def creator_unread(conn, mine):
+    return conn.execute(f"SELECT count(*) AS n FROM notifications WHERE {MINE} AND read_at IS NULL",
+                        mine).fetchone()["n"]
+
+
+@creator_router.get("/notifications")
+def list_creator_notifications(creator_id: UUID, ctx: Context, unread: bool = False,
+                               limit: int = Query(30, ge=1, le=100), offset: int = Query(0, ge=0)):
+    conn, uid = ctx
+    mine = creator_scope(conn, uid, creator_id)
+    rows = conn.execute(f"""
+        SELECT {FIELDS} FROM notifications WHERE {MINE} AND (NOT %s OR read_at IS NULL)
+        ORDER BY created_at DESC, id LIMIT %s OFFSET %s
+        """, (*mine, unread, limit + 1, offset)).fetchall()
+    return {"notifications": rows[:limit], "unread_count": creator_unread(conn, mine),
+            "next_offset": offset + limit if len(rows) > limit else None}
+
+
+@creator_router.get("/notifications/unread-count")
+def creator_notification_count(creator_id: UUID, ctx: Context):
+    conn, uid = ctx
+    return {"unread_count": creator_unread(conn, creator_scope(conn, uid, creator_id))}
+
+
+@creator_router.post("/notifications/read-all")
+def creator_read_all(creator_id: UUID, ctx: Context):
+    conn, uid = ctx
+    mine = creator_scope(conn, uid, creator_id)
+    changed = conn.execute(f"UPDATE notifications SET read_at=now() WHERE {MINE} AND read_at IS NULL", mine).rowcount
+    return {"marked": changed, "unread_count": 0}
+
+
+@creator_router.post("/notifications/{notification_id}/read")
+def creator_mark_read(creator_id: UUID, notification_id: UUID, ctx: Context, data: ReadState | None = None):
+    conn, uid = ctx
+    mine = creator_scope(conn, uid, creator_id)
+    state = data.read if data else True
+    row = conn.execute(f"""
+        UPDATE notifications SET read_at=CASE WHEN %s THEN COALESCE(read_at,now()) ELSE NULL END
+        WHERE id=%s AND {MINE} RETURNING {FIELDS}
+        """, (state, notification_id, *mine)).fetchone()
+    if row is None:
+        raise missing()
+    return {"notification": row, "unread_count": creator_unread(conn, mine)}
 
 
 # Target for the Cloudflare cron Worker: delivers events nobody has opened the app for.

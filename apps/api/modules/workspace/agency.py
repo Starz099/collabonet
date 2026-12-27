@@ -112,7 +112,7 @@ def dashboard(org_id: UUID, ctx: Context):
         if value is None:
             continue
         metrics.append({"key": row["key"], "label": row["label"], "link": row["link"], "scope": scope,
-                        "value": value})
+                        "value": value, "listable": row["key"] in _ITEM_QUERIES})
     org = conn.execute("""
         SELECT id, name, tagline, verification_status::text AS verification_status FROM organizations WHERE id=%s
         """, (org_id,)).fetchone()
@@ -120,3 +120,71 @@ def dashboard(org_id: UUID, ctx: Context):
 
 
 
+
+
+# ---------------------------------------------------------------- dashboard tile lists
+# Each tile's rows: the same filter as its count in _count, shaped as {id, title, meta, chip, link}. A new tile adds
+# one count query and one list query here; which people see it is decided by the permission on its database row.
+_ITEM_QUERIES = {
+    "represented_creators": ("SELECT r.id, c.display_name AS title, 'Represented' AS chip, '/agency/talent' AS link, "
+                             "ARRAY[u.full_name] AS meta FROM agency_representations r JOIN creators c ON c.id=r.creator_id "
+                             "JOIN org_members sm ON sm.id=COALESCE(r.staffer_member_id,r.proposed_member_id) "
+                             "JOIN users u ON u.id=sm.user_id WHERE r.agency_org_id=%(org)s AND r.status='active' "
+                             "AND (%(branches)s::uuid[] IS NULL OR sm.home_branch_id=ANY(%(branches)s)) "
+                             "ORDER BY c.display_name LIMIT 50"),
+    "requests_waiting": ("SELECT r.id, c.display_name AS title, 'Waiting' AS chip, '/agency/talent/requests' AS link, "
+                         "ARRAY['Staffer ' || u.full_name] AS meta FROM agency_representations r "
+                         "JOIN creators c ON c.id=r.creator_id JOIN org_members sm ON sm.id=r.proposed_member_id "
+                         "JOIN users u ON u.id=sm.user_id WHERE r.agency_org_id=%(org)s AND r.status='pending' "
+                         "AND (%(branches)s::uuid[] IS NULL OR sm.home_branch_id=ANY(%(branches)s)) "
+                         "ORDER BY r.created_at DESC LIMIT 50"),
+    "swaps_waiting": ("SELECT s.id, c.display_name AS title, 'Swap waiting' AS chip, '/agency/talent' AS link, "
+                      "ARRAY['New staffer ' || u.full_name] AS meta FROM agency_representation_swaps s "
+                      "JOIN agency_representations r ON r.id=s.representation_id JOIN creators c ON c.id=r.creator_id "
+                      "JOIN org_members sm ON sm.id=s.proposed_member_id JOIN users u ON u.id=sm.user_id "
+                      "WHERE r.agency_org_id=%(org)s AND s.status='pending' "
+                      "AND (%(branches)s::uuid[] IS NULL OR sm.home_branch_id=ANY(%(branches)s)) "
+                      "ORDER BY s.created_at DESC LIMIT 50"),
+    "creators_open": ("SELECT c.id, c.display_name AS title, 'Open' AS chip, '/agency/creators' AS link, "
+                      "ARRAY['@' || c.handle] AS meta FROM creators c WHERE c.status='active' AND c.open_to_agencies "
+                      "AND NOT EXISTS (SELECT 1 FROM agency_representations x WHERE x.creator_id=c.id AND x.status='active') "
+                      "ORDER BY c.display_name LIMIT 50"),
+    "open_pitches": ("SELECT m.id, b.title AS title, 'Submitted' AS chip, '/agency/campaigns' AS link, "
+                     "ARRAY[m.route] AS meta FROM agency_mandates m JOIN briefs b ON b.id=m.brief_id "
+                     "WHERE m.agency_org_id=%(org)s AND m.status='submitted' ORDER BY m.submitted_at DESC NULLS LAST LIMIT 50"),
+    "active_campaigns": ("SELECT m.id, b.title AS title, 'Active' AS chip, '/agency/campaigns' AS link, "
+                         "ARRAY[m.route] AS meta FROM agency_mandates m JOIN briefs b ON b.id=m.brief_id "
+                         "WHERE m.agency_org_id=%(org)s AND m.status='active' ORDER BY m.created_at DESC LIMIT 50"),
+    "creator_replies": ("SELECT s.id, c.display_name AS title, 'Invited' AS chip, '/agency/campaigns' AS link, "
+                        "ARRAY[b.title] AS meta FROM mandate_creators s JOIN agency_mandates m ON m.id=s.mandate_id "
+                        "JOIN creators c ON c.id=s.creator_id JOIN briefs b ON b.id=s.brief_id "
+                        "WHERE m.agency_org_id=%(org)s AND s.status='invited' AND s.expires_at>now() "
+                        "ORDER BY s.invited_at DESC LIMIT 50"),
+    "active_members": ("SELECT m.id, u.full_name AS title, 'Active' AS chip, '/agency/team' AS link, "
+                       "ARRAY[COALESCE(m.job_title,'')] AS meta FROM org_members m JOIN users u ON u.id=m.user_id "
+                       "WHERE m.org_id=%(org)s AND m.status='active' "
+                       "AND (%(branches)s::uuid[] IS NULL OR m.home_branch_id=ANY(%(branches)s)) "
+                       "ORDER BY u.full_name LIMIT 50"),
+}
+
+
+@router.get("/dashboard/{key}/items")
+def dashboard_items(org_id: UUID, key: str, ctx: Context):
+    """The rows behind one dashboard number. Same permission and branch scope as the number itself."""
+    conn, uid = ctx
+    home = require_org(conn, uid, org_id, k.ORG_DASHBOARD_HOME_VIEW, collection=True)
+    if home["org_kind"] != "agency":
+        raise HTTPException(404, "Resource unavailable")
+    member = membership(conn, uid, org_id)
+    expire_stale(conn)
+    row = conn.execute("SELECT * FROM agency_dashboard_metrics WHERE key=%s", (key,)).fetchone()
+    query = _ITEM_QUERIES.get(key)
+    if row is None or query is None:
+        raise HTTPException(404, "Resource unavailable")
+    grant = org_grant(conn, uid, org_id, row["permission_key"], collection=True, owners=(member["id"],))
+    if grant is None:
+        raise HTTPException(404, "Resource unavailable")
+    rows = conn.execute(query, {"org": org_id, "branches": branch_filter(conn, grant)}).fetchall()
+    items = [{"id": str(r["id"]), "title": r["title"], "meta": [m for m in r["meta"] if m], "chip": r["chip"],
+              "link": r["link"]} for r in rows]
+    return {"key": key, "label": row["label"], "link": row["link"], "items": items}

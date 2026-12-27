@@ -20,14 +20,14 @@ export default function AudienceSelect({ brief }) {
     if (ok) setSaved(true); else setValue(previous);
   };
   return (
-    <Card className="mb-5 space-y-2 p-4" data-testid="audience">
+    <Card className="mb-gutter-xl space-y-gutter-sm p-gutter-xl" data-testid="audience">
       <Field label="Who can see this brief">
         <Select className="min-h-10" value={value} disabled={act.busy} onChange={(e) => change(e.target.value)}>
           {AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
         </Select>
       </Field>
-      <p className="text-sm" aria-live="polite">{audienceHelp(value)}{saved ? " Saved." : ""}</p>
-      <ul className="space-y-0.5 text-xs text-muted">{AUDIENCES.map((a) => <li key={a.value}><strong>{a.label}:</strong> {a.help}</li>)}</ul>
+      <p className="type-body-md text-on-surface" aria-live="polite">{audienceHelp(value)}{saved ? " Saved." : ""}</p>
+      <ul className="type-body-sm space-y-0.5 text-on-surface-variant">{AUDIENCES.map((a) => <li key={a.value}><strong>{a.label}:</strong> {a.help}</li>)}</ul>
       <ActionError error={act.error} />
     </Card>
   );

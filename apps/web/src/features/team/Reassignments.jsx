@@ -21,19 +21,19 @@ export default function Reassignments({ session, members, onChanged }) {
   const list = res.data?.reassignments || [];
   return (
     <>
-      <div className="mb-4 flex gap-1">
-        {FILTERS.map(([key, label]) => <Button key={key} size="sm" variant={status === key ? "primary" : "secondary"} onClick={() => setStatus(key)}>{label}</Button>)}
+      <div className="mb-gutter-lg inline-flex max-w-full flex-wrap gap-1 rounded-full border border-card-border bg-surface-container-low p-1">
+        {FILTERS.map(([key, label]) => <Button key={key} size="sm" variant={status === key ? "primary" : "ghost"} aria-pressed={status === key} onClick={() => setStatus(key)}>{label}</Button>)}
       </div>
       {res.loading && !res.data ? <Skeleton rows={3} /> : res.error ? <ErrorState what="the reassignment queue" error={res.error} onRetry={res.retry} /> : !list.length ? (
         <Empty title={status === "queued" ? "Nothing waiting" : "Nothing here"} text={status === "queued" ? "When someone is offboarded without a backup, their creator relationships and live deals wait here for a new owner." : "Try another filter."} />
       ) : (
-        <Card className="divide-y divide-line">
+        <Card className="divide-y divide-card-border overflow-hidden">
           {list.map((item) => (
-            <div key={item.id} className="flex flex-wrap items-center gap-3 px-5 py-3 text-sm">
+            <div key={item.id} className="flex flex-wrap items-center gap-gutter-md px-gutter-xl py-gutter-lg">
               <div className="min-w-0 flex-1">
-                <p className="font-medium">{item.subject_type === "deal" ? item.deal_title || "Deal" : `Relationship with ${item.creator_name || "a creator"}`}</p>
-                <p className="text-xs text-muted">From {item.from_name}{item.branch ? ` · ${item.branch}` : ""}{item.creator_name && item.subject_type === "deal" ? ` · ${item.creator_name}` : ""}{item.deal_status ? ` · ${item.deal_status}` : ""}{item.claim_state ? ` · ${item.claim_state}` : ""} · {item.reason} · {new Date(item.created_at).toLocaleDateString()}</p>
-                {item.assigned_to_name && <p className="text-xs text-muted">Assigned to {item.assigned_to_name}</p>}
+                <p className="type-title-md">{item.subject_type === "deal" ? item.deal_title || "Deal" : `Relationship with ${item.creator_name || "a creator"}`}</p>
+                <p className="type-body-sm text-on-surface-variant">From {item.from_name}{item.branch ? ` · ${item.branch}` : ""}{item.creator_name && item.subject_type === "deal" ? ` · ${item.creator_name}` : ""}{item.deal_status ? ` · ${item.deal_status}` : ""}{item.claim_state ? ` · ${item.claim_state}` : ""} · {item.reason} · {new Date(item.created_at).toLocaleDateString()}</p>
+                {item.assigned_to_name && <p className="type-body-sm text-on-surface-variant">Assigned to {item.assigned_to_name}</p>}
               </div>
               <Chip tone={TONE[item.status] || "info"}>{item.status}</Chip>
               {item.status === "queued" && <>
@@ -68,7 +68,7 @@ function AssignModal({ orgId, item, members, onClose, onDone }) {
     <Modal open onClose={onClose} title="Pick a new owner"
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={busy || !to} onClick={go}>{busy ? "Assigning…" : "Verify and assign"}</Button></>}>
       <div className="grid gap-3">
-        <p className="text-sm text-muted">{item.subject_type === "deal" ? `${item.deal_title || "This deal"} with ${item.creator_name || "the creator"}` : `The relationship with ${item.creator_name || "this creator"}`} moves to the person you choose. The creator sees the new name.</p>
+        <p className="type-body-md text-on-surface-variant">{item.subject_type === "deal" ? `${item.deal_title || "This deal"} with ${item.creator_name || "the creator"}` : `The relationship with ${item.creator_name || "this creator"}`} moves to the person you choose. The creator sees the new name.</p>
         <Field label="New owner"><Select value={to} onChange={(e) => setTo(e.target.value)}>
           <option value="">Choose a person…</option>
           {members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.homeBranch ? ` · ${m.homeBranch}` : ""}</option>)}
@@ -96,7 +96,7 @@ function DismissModal({ orgId, item, onClose, onDone }) {
     <Modal open onClose={onClose} title="Dismiss this item?"
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={busy} onClick={go}>{busy ? "Dismissing…" : "Dismiss"}</Button></>}>
       <div className="grid gap-3">
-        <p className="text-sm text-muted">Use this when the relationship or deal no longer needs an owner. It stays in the history.</p>
+        <p className="type-body-md text-on-surface-variant">Use this when the relationship or deal no longer needs an owner. It stays in the history.</p>
         <Field label="Reason (optional)"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <FormError error={error} />
       </div>

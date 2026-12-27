@@ -4,12 +4,12 @@ import { useApp } from "../../store.jsx";
 import { settings } from "./api.js";
 import { stepUp } from "../account/step-up.js";
 import OwnerPanel from "./OwnerPanel.jsx";
-import { Button, Card, CardHead, Field, Input, PageHeader, Select, Tabs, Toggle } from "../../components/ui.jsx";
+import { Button, Card, CardHead, Chip, Field, Input, PageHeader, Select, Tabs, Toggle } from "../../components/ui.jsx";
 import { ErrorState, FormError, Skeleton, useResource } from "../team/common.jsx";
 
 function SettingField({ item, value, onChange }) {
   const disabled = !item.editable;
-  const label = <>{item.label}{item.requires_step_up && <Lock size={11} className="ml-1 inline text-faint" aria-label="Needs verification" />}</>;
+  const label = <>{item.label}{item.requires_step_up && <Lock size={11} className="ml-1 inline text-on-surface-variant" aria-label="Needs verification" />}</>;
   let control;
   if (item.kind === "bool") control = <Toggle checked={!!value} onChange={onChange} disabled={disabled} />;
   else if (item.kind === "int") control = <Input type="number" min={item.min ?? undefined} max={item.max ?? undefined} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} />;
@@ -37,15 +37,15 @@ function GroupForm({ group, orgId, onSaved }) {
     }
   };
   return (
-    <Card>
+    <Card className="@container overflow-hidden">
       <CardHead title={group.label} sub={group.description} />
-      <div className="grid gap-4 p-5 sm:grid-cols-2">
+      <div className="soft-load grid gap-x-gutter-2xl gap-y-gutter-lg p-gutter-xl @min-[560px]:grid-cols-2">
         {group.settings.map((s) => <SettingField key={s.key} item={s} value={draft[s.key]} onChange={(v) => setDraft((d) => ({ ...d, [s.key]: v }))} />)}
       </div>
-      <div className="flex items-center gap-3 border-t border-line px-5 py-3">
-        <Button onClick={save} disabled={!changed.length || state.busy}>{state.busy ? "Saving…" : "Save changes"}</Button>
-        {!group.settings.some((s) => s.editable) && <span className="text-xs text-muted">Your role can view these settings but not change them.</span>}
-        {state.saved && <span role="status" className="text-sm text-ok">Saved.</span>}
+      <div className="flex flex-wrap items-center gap-gutter-md border-t border-card-border bg-surface-container-low px-gutter-xl py-gutter-md">
+        <Button className="h-10 disabled:border-transparent disabled:bg-surface-container disabled:text-on-surface-variant disabled:opacity-100" onClick={save} disabled={!changed.length || state.busy}>{state.busy ? "Saving…" : "Save changes"}</Button>
+        {!group.settings.some((s) => s.editable) && <span className="type-body-sm text-on-surface-variant">Your role can view these settings but not change them.</span>}
+        {state.saved && <span role="status" className="type-body-md text-ok">Saved.</span>}
         <FormError error={state.error} />
       </div>
     </Card>
@@ -62,19 +62,19 @@ function NotificationRules({ data, orgId, onSaved }) {
     try { onSaved(await settings.saveRules(orgId, { [rule.type]: enabled })); } catch (e) { setError(e); } finally { setBusy(null); }
   };
   return (
-    <Card>
+    <Card className="overflow-hidden">
       <CardHead title="Who is told about what" sub="People are told by ownership and by permission, never the whole team. Switch a kind off for the company here." />
-      <ul className="divide-y divide-line">
+      <ul className="divide-y divide-card-border">
         {rules.map((r) => (
-          <li key={r.type} className="flex items-center gap-4 px-5 py-3">
-            <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{r.label}</span><span className="text-xs text-muted">Goes to: {r.routed_reason.replaceAll("_", " ")}</span></span>
-            {!r.can_disable && <span className="text-xs text-muted">Always on</span>}
+          <li key={r.type} className="flex items-center gap-gutter-lg px-gutter-xl py-gutter-md">
+            <span className="min-w-0 flex-1"><span className="type-title-md block">{r.label}</span><span className="type-body-sm text-on-surface-variant">Goes to: {r.routed_reason.replaceAll("_", " ")}</span></span>
+            {!r.can_disable && <Chip>Always on</Chip>}
             <Toggle checked={r.enabled} disabled={!editable || !r.can_disable || busy === r.type} onChange={(v) => toggle(r, v)} />
           </li>
         ))}
       </ul>
-      {!editable && <p className="border-t border-line px-5 py-3 text-xs text-muted">Your role can view routing but not change it.</p>}
-      <div className="px-5 pb-3"><FormError error={error} /></div>
+      {!editable && <p className="type-body-sm border-t border-card-border bg-surface-container-low px-gutter-xl py-gutter-md text-on-surface-variant">Your role can view routing but not change it.</p>}
+      <div className="px-gutter-xl pb-gutter-md empty:hidden"><FormError error={error} /></div>
     </Card>
   );
 }
@@ -99,11 +99,12 @@ export default function SettingsPage() {
   ];
   return (
     <>
-      <PageHeader title="Settings" sub="Company-wide defaults. Changes are logged. Some need a fresh verification." />
+      <PageHeader title="Settings" />
       <Tabs value={tab} onChange={setTab} tabs={tabs} />
       {tab === "notifications" ? <NotificationRules data={data.notifications} orgId={orgId} onSaved={setData} />
         : tab === "owner" ? <OwnerPanel orgId={orgId} onChanged={reload} />
           : group(tab) && <GroupForm group={group(tab)} orgId={orgId} onSaved={setData} />}
+      <p className="type-body-sm mt-gutter-lg text-on-surface-variant">Company-wide defaults. Changes are logged. Some need a fresh verification.</p>
     </>
   );
 }

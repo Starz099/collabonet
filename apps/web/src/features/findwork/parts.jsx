@@ -86,19 +86,19 @@ export const Verified = ({ on }) => (on ? <BadgeCheck size={14} className="shrin
 
 // The first image attached to the brief, or a generated cover keyed to the primary genre. The box reserves its
 // aspect ratio, so nothing moves when the image arrives; the image fades over a blurred tint.
-export function Cover({ creatorId, item, platforms = [], summary, icons, vtName }) {
+export function Cover({ creatorId, item, platforms = [], summary, icons, vtName, compact = false }) {
   const [ref, url] = useFile(creatorId, item.cover_file_id);
   const [loaded, setLoaded] = useState(false);
   return (
     <div ref={ref} style={vtName ? { viewTransitionName: vtName } : undefined}
-      className={cn("relative aspect-[4/3] w-full overflow-hidden bg-gradient-to-br sm:aspect-video", coverTint(item.genres?.[0]))}>
+      className={cn("relative w-full overflow-hidden bg-gradient-to-br", compact ? "h-[68px]" : "aspect-[4/3] sm:aspect-video", coverTint(item.genres?.[0]))}>
       {url ? (
         <img src={url} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)}
           className={cn("absolute inset-0 size-full object-cover transition-opacity duration-200 ease-out", loaded ? "opacity-100" : "opacity-0")} />
       ) : (
-        <div className="absolute inset-0 flex flex-col justify-end gap-2 p-5">
-          <div className="flex gap-1.5">{platforms.map((p) => <span key={p} className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-medium capitalize text-ink">{icons?.[p]}{p}</span>)}</div>
-          {summary && <p className="text-lg font-semibold tracking-tight text-ink/80">{summary}</p>}
+        <div className={cn("absolute inset-0 flex", compact ? "flex-row items-center justify-between gap-3 px-4" : "flex-col justify-end gap-2 p-5")}>
+          <div className="flex shrink-0 gap-1.5">{platforms.map((p) => <span key={p} className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[11px] font-medium capitalize text-ink">{icons?.[p]}{p}</span>)}</div>
+          {summary && <p className={cn("font-semibold tracking-tight text-ink/80", compact ? "min-w-0 truncate text-sm" : "text-lg")}>{summary}</p>}
         </div>
       )}
       {url && !loaded && <div className="absolute inset-0 backdrop-blur-xl" />}
@@ -131,7 +131,7 @@ export function Menu({ label = "More actions", items }) {
     <div ref={ref} className="relative">
       <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="press rounded-full p-2 text-muted hover:bg-soft hover:text-ink"><MoreHorizontal size={18} /></button>
       {open && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-52 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-lg">
+        <div role="menu" className="pop-in absolute right-0 top-full z-30 mt-1 w-52 overflow-hidden rounded-xl border border-line bg-white py-1 shadow-lg">
           {items.map((it) => <button key={it.label} role="menuitem" type="button" onClick={() => { setOpen(false); it.onClick(); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-soft">{it.icon}{it.label}</button>)}
         </div>
       )}
@@ -159,7 +159,7 @@ export function FitStrip({ fit }) {
         {fit.label}<span className="font-normal opacity-70">· why?</span>
       </button>
       {open && (
-        <div role="dialog" aria-label="Why this fit" className="absolute left-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-line bg-white p-3 shadow-lg">
+        <div role="dialog" aria-label="Why this fit" className="pop-in pop-in-left absolute left-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-line bg-white p-3 shadow-lg">
           <ul className="space-y-1.5 text-[13px]">
             {fit.reasons.map((r) => (
               <li key={r.key} className="flex items-start gap-2">
