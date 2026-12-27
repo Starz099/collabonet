@@ -1,5 +1,5 @@
 // Brand-side inputs for the data creators filter on in Find Work: deliverable format, paid or barter, location and
-// language on a brief; who may join, where, the online link, genres and expected content on an event.
+// language on a brief, plus its platforms and genres; who may join, where, the online link, genres and expected content on an event.
 // The choices come from the API (GET /brief-options, GET /creators/genres).
 import { useEffect, useState } from "react";
 import { api } from "../messaging/api.js";
@@ -12,9 +12,9 @@ export function useBriefOptions() {
     if (cache) return;
     Promise.all([api("/brief-options"), api("/creators/genres")])
       .then(([o, g]) => { cache = { ...o, genres: g.genres }; setData(cache); })
-      .catch(() => setData({ formats: [], languages: [], compensation: [], location: [], genres: [] }));
+      .catch(() => setData({ platforms: [], formats: [], languages: [], compensation: [], location: [], genres: [] }));
   }, []);
-  return data || { formats: [], languages: [], compensation: [], location: [], genres: [] };
+  return data || { platforms: [], formats: [], languages: [], compensation: [], location: [], genres: [] };
 }
 
 export const briefExtrasOf = (b = {}) => ({

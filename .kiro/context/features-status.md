@@ -31,3 +31,5 @@ Worst INP 56 ms; 204 cards scroll at 59 fps; one 12-item page of 254 briefs with
 - Brand Home stat tiles (eatures/company/StatTiles.jsx): counts load from /deals, /applications, /approvals; click re-fetches and opens a dialog list.
 
 Notification bell is top right in every workspace (2026-12-27): creators use `/api/v1/creators/{id}/notifications` (`modules/company/notifications.py`). New test not run locally (no pytest/Postgres).
+
+- Brief create/edit forms load platforms (GET /brief-options) and genres (GET /creators/genres) from the API; no hardcoded lists in `lib/data.js`.

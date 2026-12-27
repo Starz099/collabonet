@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
-import { CREATORS, GENRES, ORG, creatorById, fmtDate, inr } from "../../lib/data.js";
+import { CREATORS, ORG, creatorById, fmtDate, inr } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
 import { authorize, brandMay, canAny } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
@@ -13,7 +13,7 @@ import { ProposeContract } from "../../components/TermsForm.jsx";
 import { BlurFade } from "../../components/magicui/blur-fade.jsx";
 import { BriefAttachments, BriefToolbar, ShortlistButton, useApplicants } from "../../features/briefs-events/BriefTools.jsx";
 import AudienceSelect from "../../features/brand-agencies/AudienceSelect.jsx";
-import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf } from "../../features/briefs-events/FindWorkFields.jsx";
+import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf, useBriefOptions } from "../../features/briefs-events/FindWorkFields.jsx";
 
 export const briefTone = { draft: "muted", pending_approval: "warn", open: "ok", filled: "info", closed: "muted" };
 
@@ -21,7 +21,8 @@ function BriefEditor({ open, onClose }) {
   const { act, session, lastError } = useApp();
   const p = session.person;
   const owner = !!session.workspace?.owner;
-  const [f, setF] = useState({ title: "", description: "", deliverables: "", budget: 20000, deadline: "", genre: "Food & Beverage", platforms: ["Instagram"], needed: 1, branch: p.branch || ORG.branches[0] || "" });
+  const [f, setF] = useState({ title: "", description: "", deliverables: "", budget: 20000, deadline: "", genre: "", platforms: ["instagram"], needed: 1, branch: p.branch || ORG.branches[0] || "" });
+  const options = useBriefOptions();
   const [extra, setExtra] = useState(briefExtrasOf());
   const [formats, setFormats] = useState({});
   const [saving, setSaving] = useState({ busy: false, error: "" });
@@ -43,10 +44,10 @@ function BriefEditor({ open, onClose }) {
         <Field label="Deliverables" hint="Comma separated. They prefill the contract." className="sm:col-span-2"><Input value={f.deliverables} onChange={(e) => set("deliverables", e.target.value)} placeholder="2 reels, 1 story set" /></Field>
         <Field label="Budget (₹)" hint={!owner && Number.isFinite(p.limits.approval) ? `Publishing above your approval limit of ${inr(p.limits.approval)} needs a Branch or Brand Manager.` : undefined}><Input type="number" value={f.budget} onChange={(e) => set("budget", e.target.value)} /></Field>
         <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
-        <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}>{GENRES.map((g) => <option key={g}>{g}</option>)}</Select></Field>
+        <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}><option value="">Select a genre</option>{options.genres.map((g) => <option key={g.id} value={g.name}>{g.name}</option>)}</Select></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.needed} onChange={(e) => set("needed", e.target.value)} /></Field>
         <Field label="Platforms" className="sm:col-span-2">
-          <div className="flex gap-4 pt-1.5 text-sm">{["Instagram", "YouTube"].map((pl) => <label key={pl} className="flex items-center gap-2"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(pl)} onChange={(e) => set("platforms", e.target.checked ? [...f.platforms, pl] : f.platforms.filter((x) => x !== pl))} />{pl}</label>)}</div>
+          <div className="flex flex-wrap gap-4 pt-1.5 text-sm">{options.platforms.map(({ value, label }) => <label key={value} className="flex items-center gap-2"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(value)} onChange={(e) => set("platforms", e.target.checked ? [...f.platforms, value] : f.platforms.filter((x) => x !== value))} />{label}</label>)}</div>
         </Field>
         {p.scope === "org" && <Field label="Branch"><Select value={f.branch} onChange={(e) => set("branch", e.target.value)}>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select></Field>}
         <BriefExtraFields value={extra} onChange={setExtra} />

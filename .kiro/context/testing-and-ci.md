@@ -24,3 +24,5 @@ accounts, agency_basics, agency_campaigns, agency_visibility, ai_summary, api, a
 - Last recorded full-suite result for messaging era: 52 tests passed on PostgreSQL 17.12. Suite is larger now; do not quote that number.
 
 - Backend flows and simulation: docs/testing/user-flows-backend.md. Known failing (payments, excluded): test_confidential_contracts.py::test_dashboard_sums_audit_log_and_export_do_not_leak (funds_held 4000 vs 10000). Seeded releases are all paid, so company-close blockers are held_funds and open_disputes only.
+
+- Full API suite on local Postgres 18 (`cn-test-pg`, use `apps/api/.venv`): 387 passed, 9 failed, ~17 min. The 9 also fail on commit dccf86b (payments/seed-paid, payout account, attachment preview URL).

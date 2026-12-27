@@ -13,12 +13,10 @@ export const fmtDate = (s) => (s ? new Date(s + (s.length === 10 ? "T00:00:00" :
 
 export const ROLE_LABEL = {};
 // Role labels now come from the server (custom role names). Kept as an empty map for compatibility.
-// Names match the genres reference table (apps/api/db/migrations/0002_reference_genres.sql).
-export const GENRES = ["Beauty & Skincare", "Fashion", "Food & Beverage", "Travel", "Fitness & Wellness", "Tech & Gadgets", "Gaming", "Lifestyle", "Parenting & Family", "Finance & Business", "Education", "Entertainment & Comedy", "Music", "Sports", "Automotive", "Home & Decor"];
 
 // ---- registries, mutated in place by the store so every importer sees the current workspace ----
 // The organization of the active brand workspace (or the brand on the other side for creators).
-export const ORG = { id: null, name: "", branches: [], branchIds: {}, splitDutyAbove: 200000, claimMinutes: 30, cooldownDays: 30 };
+export const ORG = { id: null, name: "", branches: [], branchIds: {}, claimMinutes: 30, cooldownDays: 30 };
 // Brand members of the active organization, keyed by member id.
 export const PEOPLE = {};
 export const PEOPLE_LIST = [];
@@ -37,7 +35,7 @@ function replace(target, value) {
   Object.assign(target, value);
 }
 export function setRegistries({ org, people = [], managers = [], creators = [], creatorMe = null }) {
-  replace(ORG, { id: null, name: "", branches: [], branchIds: {}, splitDutyAbove: 200000, claimMinutes: 30, cooldownDays: 30, ...org });
+  replace(ORG, { id: null, name: "", branches: [], branchIds: {}, claimMinutes: 30, cooldownDays: 30, ...org });
   replace(PEOPLE, Object.fromEntries(people.map((p) => [p.id, p])));
   PEOPLE_LIST.splice(0, PEOPLE_LIST.length, ...people);
   replace(MANAGER_PEOPLE, Object.fromEntries(managers.map((m) => [m.key, m])));

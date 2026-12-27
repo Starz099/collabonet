@@ -1,6 +1,3 @@
-export const platforms = ["instagram", "youtube", "tiktok", "x", "linkedin", "facebook",
-  "twitch", "snapchat", "pinterest", "podcast", "blog", "other"];
-
 export function eligibleWorkspaces(account, side, permission) {
   const unique = new Map();
   for (const workspace of account?.workspaces ?? []) {

@@ -3,10 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { Copy, Paperclip, Pencil, Star, Trash2, X } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { Button, Confirm, Field, Input, Modal, Select, Textarea } from "../../components/ui.jsx";
-import { platforms } from "../creators/workspaces.js";
 import { api, orgPath } from "../company-side/api.js";
 import { useResource } from "../team/common.jsx";
-import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf } from "./FindWorkFields.jsx";
+import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf, useBriefOptions } from "./FindWorkFields.jsx";
 
 const day = (iso) => (iso ? new Date(new Date(iso) - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
 const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -38,7 +37,7 @@ export function BriefToolbar({ brief }) {
 }
 
 function DraftEditor({ detail, base, onClose, onSaved }) {
-  const genres = useResource(() => api("/creators/genres"), []);
+  const options = useBriefOptions();
   const canBudget = detail.can.edit_budget && detail.budget_amount !== null;
   const [f, setF] = useState({
     title: detail.title, description: detail.description, budget_amount: detail.budget_amount ?? "", deadline: day(detail.deadline),
@@ -82,8 +81,8 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
         <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.required_creator_count} onChange={(e) => set("required_creator_count", e.target.value)} /></Field>
         <Field label="Minimum followers"><Input type="number" min={0} value={f.min_followers} onChange={(e) => set("min_followers", e.target.value)} /></Field>
-        <Field label="Platforms" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{platforms.map((pl) => <label key={pl} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(pl)} onChange={() => toggle("platforms", pl)} />{pl}</label>)}</div></Field>
-        <Field label="Genres" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{(genres.data?.genres || []).map((g) => <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.genres.includes(g.name)} onChange={() => toggle("genres", g.name)} />{g.name}</label>)}</div></Field>
+        <Field label="Platforms" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{options.platforms.map(({ value, label }) => <label key={value} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(value)} onChange={() => toggle("platforms", value)} />{label}</label>)}</div></Field>
+        <Field label="Genres" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{options.genres.map((g) => <label key={g.id} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.genres.includes(g.name)} onChange={() => toggle("genres", g.name)} />{g.name}</label>)}</div></Field>
         <BriefExtraFields value={extra} onChange={setExtra} />
         <DeliverableFormats titles={titles} formats={formats} onChange={setFormats} />
       </div>

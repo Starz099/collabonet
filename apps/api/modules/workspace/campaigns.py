@@ -563,13 +563,14 @@ def decide_registration(org_id: UUID, event_id: UUID, registration_id: UUID, dat
 # ---------------------------------------------------------------- reference lists for the brief and event forms
 @router.get("/brief-options")
 def brief_options(ctx: Context):
-    """Deliverable formats, languages, paid or barter and location choices for the brand's brief and event forms."""
+    """Platforms, deliverable formats, languages, paid or barter and location choices for the brand's brief and event forms."""
     conn, _ = ctx
     choices = {}
     for row in conn.execute("""SELECT filter_id,value,label FROM findwork_filter_options
                                WHERE kind='briefs' AND filter_id IN ('compensation','location') ORDER BY filter_id,position"""):
         choices.setdefault(row["filter_id"], []).append({"value": row["value"], "label": row["label"]})
     return {
+        "platforms": conn.execute("SELECT code AS value,label FROM creator_platform_options WHERE is_active ORDER BY sort_order,label").fetchall(),
         "formats": conn.execute("SELECT code AS value,label FROM deliverable_formats ORDER BY sort_order").fetchall(),
         "languages": conn.execute("SELECT code AS value,label FROM creator_language_options WHERE is_active ORDER BY sort_order,label").fetchall(),
         "compensation": choices.get("compensation", []), "location": choices.get("location", []),
