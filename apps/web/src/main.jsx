@@ -7,6 +7,9 @@ import App from "./App.jsx";
 import {AuthProvider} from "./features/account/AuthContext.jsx";
 import { AppProvider } from "./store.jsx";
 import ScrollBlur from "./components/ScrollBlur.jsx";
+import { installTooltips } from "./components/tooltipLayer.js";
+
+installTooltips();
 
 // Feeds the cursor position to the .lift spotlight (index.css).
 document.addEventListener("pointermove", (e) => {

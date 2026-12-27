@@ -337,9 +337,6 @@ main [data-tab-faded] :is(tbody > tr, .divide-y > *), main [data-tab-faded]:is(.
 .dash-fx [data-testid="spotlight"] .flex.-space-x-2 > :nth-child(4) { animation-delay: .9s; }
 
 .dash-fx [data-testid="spotlight"] footer a:last-child, .dash-fx [data-testid="spotlight"] footer button:last-child { animation: dfx-glow 2.8s ease-in-out infinite; }
-.dash-fx [data-testid="event-tracker"] span.h-2 { animation: none; }
-.dash-fx [data-testid="event-tracker"] [role="img"] { animation: dfx-tracker-wipe .8s cubic-bezier(.22,1,.36,1) .45s backwards; }
-@keyframes dfx-tracker-wipe { from { clip-path: inset(0 100% 0 0 round 4px); opacity: .4; } to { clip-path: inset(0 0 0 0 round 4px); opacity: 1; } }
 
 /* Sections: inset rows slide in, hover shifts them, badges and arrows move. */
 .dash-fx section .rounded-lg.border { animation: dfx-slide-in .55s cubic-bezier(.22,1,.36,1) backwards; transition: transform .2s cubic-bezier(.34,1.56,.64,1), border-color .2s, box-shadow .2s, background-color .2s; }
@@ -378,9 +375,9 @@ main [data-tab-faded] :is(tbody > tr, .divide-y > *), main [data-tab-faded]:is(.
 
 /* No white sheen on widget cards. */
 .dash-fx [data-testid^="widget-"]::after { display: none; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button:hover { background-color: #111113 !important; opacity: 1 !important; }
 
 /* The bar under the pointer goes solid black. */
-.dash-fx [data-testid^="widget-"]:hover [role="group"] > button:hover { background-color: #111113 !important; opacity: 1 !important; }
 
 /* Bigger widget text so the cards feel filled. */
 .dash-fx [data-testid^="widget-"] { padding: .6rem 1rem; gap: .2rem; }
@@ -392,7 +389,43 @@ main [data-tab-faded] :is(tbody > tr, .divide-y > *), main [data-tab-faded]:is(.
 /* Shorter widget cards. */
 .dash-fx [data-testid^="widget-"] [data-testid^="readout-"] { line-height: 1.2; }
 
-/* Event deck: cards move between stack places with a springy rise; the old front card slides back. */
-.deck-card { transition: transform .6s cubic-bezier(.34,1.3,.5,1), opacity .4s ease, filter .4s ease; will-change: transform; }
+/* Event deck: no animation, cards just change place. */
+
 .deck-card > div, .deck-card > div > article { height: 100%; }
+
+/* Event tracker: the dashes draw in one by one, left to right, row by row. No fade. */
+.dash-fx [data-testid="event-tracker"] span.h-2 { transform-origin: left center; animation: dfx-dash-in .28s cubic-bezier(.22,1,.36,1) backwards; }
+@keyframes dfx-dash-in { from { transform: scaleX(0); } }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(1) { animation-delay: 450ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(2) { animation-delay: 495ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(3) { animation-delay: 540ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(4) { animation-delay: 585ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(5) { animation-delay: 630ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(6) { animation-delay: 675ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(7) { animation-delay: 720ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(8) { animation-delay: 765ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(9) { animation-delay: 810ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(10) { animation-delay: 855ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(11) { animation-delay: 900ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(12) { animation-delay: 945ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(13) { animation-delay: 990ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(14) { animation-delay: 1035ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(15) { animation-delay: 1080ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(16) { animation-delay: 1125ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(17) { animation-delay: 1170ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(18) { animation-delay: 1215ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(19) { animation-delay: 1260ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(20) { animation-delay: 1305ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(21) { animation-delay: 1350ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(22) { animation-delay: 1395ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(23) { animation-delay: 1440ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(24) { animation-delay: 1485ms; }
+.dash-fx [data-testid="event-tracker"] span.h-2:nth-child(25) { animation-delay: 1530ms; }
+@media (prefers-reduced-motion: reduce) { .dash-fx [data-testid="event-tracker"] span.h-2 { animation: none; } }
+
+/* Event deck: smooth shuffle, and a back card pops up when hovered. */
+.deck-card { transition: transform .7s cubic-bezier(.32,.72,0,1), translate .4s cubic-bezier(.32,.72,0,1), scale .4s cubic-bezier(.32,.72,0,1), opacity .5s cubic-bezier(.32,.72,0,1), filter .5s cubic-bezier(.32,.72,0,1), box-shadow .5s cubic-bezier(.32,.72,0,1); will-change: transform, opacity; backface-visibility: hidden; transform-origin: top center; }
+.deck-card.deck-back { box-shadow: 0 6px 16px -8px rgb(0 0 0 / .18); border-radius: 1.5rem; }
+.deck-card.deck-back:hover { translate: 0 -6px; scale: 1.01; filter: brightness(1) !important; box-shadow: 0 16px 32px -12px rgb(0 0 0 / .28); }
+
 @media (prefers-reduced-motion: reduce) { .deck-card { transition: none; } }

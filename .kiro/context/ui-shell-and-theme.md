@@ -106,3 +106,6 @@ The sidebar reload button turns blue on hover/focus, no added animation.
 - Dashboard motion pack (brand/agency/creator homes): `.dash-fx` scope at end of index.css, plus aurora blobs and pointer tilt (`data-tilt`) in DashboardView.jsx. CSS-only, not gated by reduced motion (user choice).
 - Dashboard hover pack: second block at end of index.css (`.dash-fx` hover rules for widgets, spotlight, sections, buttons).
 
+- Dashboard rule: any block/pill grid or progress bar (event tracker, segment bars, future ones) fills from the top and left. Never pin it to the bottom of a stretched card (use justify-start, not justify-between/end), even when the filled count is below the total. Dashes draw in one by one, no fade.
+- Event spotlight deck (SpotlightStack in DashboardView.jsx): each card behind peeks DECK_PEEK = 8px (was 14px) above the one in front.
+- Deck animation (index.css .deck-card): 21st.dev-style ease cubic-bezier(.32,.72,0,1), 700ms transform, hover lift via translate/scale props, soft shadow on back cards.
