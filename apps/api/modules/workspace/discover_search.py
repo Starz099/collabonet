@@ -88,6 +88,15 @@ class FilterFields(Input):
                 data.pop(name)
         return data
 
+    @model_validator(mode="after")
+    def ranges(self):
+        for low, high in (("min_followers", "max_followers"), ("min_er", "max_er"), ("min_views", "max_views"),
+                          ("min_completed", "max_completed")):
+            a, b = getattr(self, low), getattr(self, high)
+            if a is not None and b is not None and a > b:
+                raise ValueError(f"{low} cannot be above {high}")
+        return self
+
 
 def _listed(value):
     if value is None:

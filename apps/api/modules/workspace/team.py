@@ -9,6 +9,7 @@ from modules.rbac import keys as k
 from . import collisions
 from .access import Context, missing, org_grant, require_org
 from .common import membership
+from .dates import not_past
 from .schemas import Input, Name, Note
 
 router = APIRouter(prefix="/api/v1/organizations/{org_id}", tags=["brand workspace"])
@@ -223,6 +224,7 @@ def add_task(org_id: UUID, data: Task, ctx: Context):
     conn, uid = ctx
     member = membership(conn, uid, org_id)
     require_org(conn, uid, org_id, k.ORG_CALENDAR_ENTRIES_CREATE, branch=member["home_branch_id"], owners=(member["id"],))
+    not_past(data.starts_at, "The entry cannot be in the past.", all_day=data.all_day)
     return conn.execute("""
         INSERT INTO calendar_entries(party,org_id,branch_id,kind,title,description,starts_at,all_day,created_by_user_id)
         VALUES ('brand',%s,%s,'manual',%s,%s,%s,%s,%s)

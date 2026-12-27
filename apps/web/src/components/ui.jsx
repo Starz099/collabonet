@@ -214,22 +214,13 @@ export const Stat = ({ label, children, sub }) => (
   </Card>
 );
 
-// Metric tile from the dashboard reference: icon chip top-left, optional badge
-// top-right, then value / label / sub-label. `badge` takes a node or a number;
-// `live` paints the badge with the lime highlight to mean "needs attention".
-export const Tile = ({ icon: Icon, badge, live, value, label, sub, className, ...p }) => (
-  <Card className={cn("lift p-4", className)} {...p}>
-    <div className="flex items-start justify-between">
-      <span className="grid size-8 place-items-center rounded-full border border-card-border bg-surface-container-low text-on-surface">
-        {Icon ? <Icon size={15} strokeWidth={1.8} /> : null}
-      </span>
-      {badge != null && (
-        <span className={cn(
-          "type-label-sm grid size-6 min-w-6 place-items-center rounded-full px-1",
-          live ? "bg-accent-lime text-on-accent-lime" : "bg-surface-container text-on-surface-variant",
-        )}>{badge}</span>
-      )}
-    </div>
+// Metric tile from the dashboard reference: icon chip top-left, then value /
+// label / sub-label.
+export const Tile = ({ icon: Icon, value, label, sub, className, ...p }) => (
+  <Card className={cn("lift p-4 transition-colors hover:border-[#C9F236] hover:bg-[#C9F236]", className)} {...p}>
+    <span className="grid size-8 place-items-center rounded-full border border-card-border bg-surface-container-low text-on-surface">
+      {Icon ? <Icon size={15} strokeWidth={1.8} /> : null}
+    </span>
     <p className="type-headline-lg mt-gutter-lg text-on-surface">{value}</p>
     <p className="type-title-md mt-1 text-on-surface">{label}</p>
     {sub && <p className="type-body-sm mt-0.5 text-on-surface-variant">{sub}</p>}

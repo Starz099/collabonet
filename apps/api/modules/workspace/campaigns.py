@@ -1,4 +1,5 @@
 """Briefs, events, applications and walk-in registrations (design doc sections 10 and 11)."""
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -11,6 +12,7 @@ from modules.rbac import keys as k
 from .approval_policy import waived
 from .access import Context, conflict, missing, org_grant, require_creator, require_org
 from .common import audit, engage_relationship, membership, open_brand_thread
+from .dates import changed_not_past, not_past
 from .schemas import Input, Name, Note, Platform, ShortText
 
 router = APIRouter(prefix="/api/v1", tags=["briefs and events"])
@@ -70,6 +72,7 @@ JOIN creators c ON c.id=a.creator_id
 LEFT JOIN chat_thread_origins t ON t.application_id=a.id"""
 
 
+MAX_EVENT_LENGTH = timedelta(days=14)
 FormatCode = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=40)]
 LanguageCode = Annotated[str, Field(pattern=r"^[a-z]{2,3}$")]
 
@@ -103,6 +106,8 @@ class BriefInput(Input):
     def place(self):
         if self.location_city and self.location_mode not in ("onsite", "hybrid"):
             raise ValueError("A city applies to on-site or hybrid briefs only")
+        if self.deadline and any(d.due_at and d.due_at > self.deadline for d in self.deliverables):
+            raise ValueError("A deliverable cannot be due after the brief deadline")
         return self
 
 
@@ -137,6 +142,10 @@ class EventInput(Input):
     def valid_event(self):
         if self.ends_at <= self.starts_at:
             raise ValueError("The event must end after it starts")
+        if self.ends_at - self.starts_at > MAX_EVENT_LENGTH:
+            raise ValueError(f"An event can last at most {MAX_EVENT_LENGTH.days} days")
+        if any(d.due_at and d.due_at < self.starts_at for d in self.deliverables):
+            raise ValueError("A deliverable cannot be due before the event starts")
         if self.mode == "invite_only" and self.requires_approval:
             raise ValueError("Host approval applies to walk-in events only")
         return self
@@ -262,6 +271,7 @@ def briefs(org_id: UUID, ctx: Context):
 @router.post("/organizations/{org_id}/briefs", status_code=201)
 def create_brief(org_id: UUID, data: BriefInput, ctx: Context):
     conn, uid = ctx
+    check_brief_dates(data)
     member, branch = branch_for(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_CREATE, data.branch_id)
     currency = conn.execute("SELECT base_currency FROM organizations WHERE id=%s", (org_id,)).fetchone()["base_currency"]
     # The drafter's approval limit is the brief's cap. Above it, publishing needs a manager's approval.
@@ -278,6 +288,13 @@ def create_brief(org_id: UUID, data: BriefInput, ctx: Context):
     write_brief_children(conn, brief_id, data)
     audit(conn, uid, "brief.drafted", "brief", brief_id, org_id=org_id)
     return read_brief(conn, brief_id)
+
+
+def check_brief_dates(data, stored_deadline=None, stored_due=()):
+    changed_not_past(data.deadline, stored_deadline, "The deadline cannot be in the past.")
+    for item in data.deliverables:
+        if item.due_at not in stored_due:
+            not_past(item.due_at, "A deliverable due date cannot be in the past.")
 
 
 def check_codes(conn, formats=(), language=None):
@@ -324,6 +341,8 @@ def update_brief(org_id: UUID, brief_id: UUID, data: BriefInput, ctx: Context):
         raise conflict("Only a draft that is not waiting for approval can be edited")
     if data.branch_id and data.branch_id != brief["branch_id"]:
         raise conflict("Create a new brief to move it to another branch")
+    stored_due = {r["due_at"] for r in conn.execute("SELECT due_at FROM brief_deliverables WHERE brief_id=%s", (brief_id,)).fetchall()}
+    check_brief_dates(data, brief["deadline"], stored_due)
     if data.budget_amount != brief["budget_amount"]:
         require_org(conn, uid, org_id, k.ORG_BRIEFS_DRAFT_EDIT_BUDGET, branch=brief["branch_id"],
                     owners=(brief["owner_member_id"],))
@@ -347,6 +366,8 @@ def publish_brief(org_id: UUID, brief_id: UUID, ctx: Context):
                         owners=(brief["owner_member_id"],), conditions=BUDGET_CAP)
     if brief["status"] != "draft":
         raise conflict("Only a draft brief can be published")
+    if brief["deadline"] is not None and brief["deadline"] < datetime.now(UTC):
+        raise conflict("The deadline has passed. Set a new deadline before publishing.")
     if brief["budget_amount"] > brief["budget_cap"] and grant["owner"]:
         # The owner has no limits: their own approval is the publish (a request to themselves could never be decided).
         conn.execute("UPDATE briefs SET budget_cap=budget_amount WHERE id=%s", (brief_id,))
@@ -427,6 +448,8 @@ def decide_application(org_id: UUID, application_id: UUID, data: Decision, ctx: 
                 owners=(application["owner_member_id"],), conditions=("own_briefs",))
     if application["status"] != "applied":
         raise conflict("This application was already decided or withdrawn")
+    if data.decision == "accepted" and application["brief_status"] != "open":
+        raise conflict("This brief is no longer open, so no more creators can be accepted")
     conn.execute("""
         UPDATE applications SET status=%s,decided_by_member_id=%s,decision_note=%s WHERE id=%s
         """, (data.decision, member["id"], data.note, application_id))
@@ -464,6 +487,7 @@ def events(org_id: UUID, ctx: Context):
 @router.post("/organizations/{org_id}/events", status_code=201)
 def create_event(org_id: UUID, data: EventInput, ctx: Context):
     conn, uid = ctx
+    check_event_dates(data)
     member, branch = branch_for(conn, uid, org_id, k.ORG_EVENTS_DRAFT_CREATE, data.branch_id)
     event_id = conn.execute("""
         INSERT INTO events(org_id,branch_id,owner_member_id,mode,title,description,venue_name,venue_address,city,
@@ -475,6 +499,12 @@ def create_event(org_id: UUID, data: EventInput, ctx: Context):
     write_event_children(conn, event_id, data.platforms, data.genres, data.deliverables)
     audit(conn, uid, "event.drafted", "event", event_id, org_id=org_id)
     return read_event(conn, event_id)
+
+
+def check_event_dates(data):
+    not_past(data.starts_at, "The event cannot start in the past.")
+    for item in data.deliverables or ():
+        not_past(item.due_at, "A deliverable due date cannot be in the past.")
 
 
 def write_event_children(conn, event_id, platforms=None, genres=None, deliverables=None):
@@ -503,6 +533,8 @@ def publish_event(org_id: UUID, event_id: UUID, ctx: Context):
     member = membership(conn, uid, org_id)
     if event["status"] != "draft":
         raise conflict("Only a draft event can be published")
+    if event["starts_at"] < datetime.now(UTC):
+        raise conflict("The event start has passed. Set a new start time before publishing.")
     host = org_grant(conn, uid, org_id, k.ORG_EVENTS_EVENT_PUBLISH, branch=event["branch_id"])
     if host is None:
         # Marketing drafts events. A Branch Manager or above publishes them.
@@ -636,13 +668,15 @@ def apply(creator_id: UUID, data: ApplicationInput, ctx: Context):
     conn, uid = ctx
     actor = creator_actor(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_APPLY)
     brief = conn.execute("""
-        SELECT b.id,b.org_id,b.status,b.currency,b.audience FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
+        SELECT b.id,b.org_id,b.status,b.currency,b.audience,b.deadline FROM briefs b JOIN organizations o ON o.id=b.org_id AND o.status='active'
         WHERE b.id=%s FOR SHARE OF b
         """, (data.brief_id,)).fetchone()
     if brief is None:
         raise missing()
     if brief["status"] != "open":
         raise conflict("This brief is not open for applications")
+    if brief["deadline"] is not None and brief["deadline"] < datetime.now(UTC):
+        raise conflict("The deadline for this brief has passed")
     if brief["audience"] == "invited_only" and not conn.execute("""SELECT 1 FROM invitations WHERE brief_id=%s AND creator_id=%s
                                                                 AND status IN ('invited','accepted')""", (data.brief_id, creator_id)).fetchone():
         raise missing()
@@ -715,6 +749,8 @@ def join_event(creator_id: UUID, event_id: UUID, ctx: Context):
         raise conflict("This event is full. Join the waitlist instead.")
     if event["status"] != "published":
         raise conflict("This event is not open to join")
+    if event["starts_at"] <= datetime.now(UTC):
+        raise conflict("This event has already started")
     if conn.execute("""SELECT 1 FROM event_registrations WHERE event_id=%s AND creator_id=%s
                        AND status IN ('pending_approval','confirmed','attended','waitlisted')""", (event_id, creator_id)).fetchone():
         raise conflict("You already joined this event")

@@ -3,6 +3,7 @@ import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Landing from "./pages/Landing.jsx";
 import Shell from "./components/Shell.jsx";
 import AccountPage from "./features/account/AccountPage.jsx";
+import MyProfile from "./features/account/MyProfile.jsx";
 import {useAuth} from "./features/account/AuthContext.jsx";
 import {routeDecision,personasOf,personaOf} from "./features/account/access.js";
 import { ORG, CREATOR } from "./lib/perms.js";
@@ -61,7 +62,7 @@ function RequirePersona({ persona }) {
   const workspace=auth.account.workspaces.find(w=>personaOf(w)===persona);
   if(workspace&&!workspace.owner&&!(workspace.effective||[]).length)return <div className="p-8"><h1 className="text-xl font-semibold">No access yet</h1><p className="mt-2">Your membership in {workspace.name} has no roles. Ask an administrator to assign a role. You can still open the workspace, but every action is denied.</p><Link className="mt-4 inline-block text-accent" to="/workspace">Back to workspaces</Link></div>;
   const section=loc.pathname.split("/")[2]||"";
-  const decision=routeDecision(auth.account,persona,section==="dashboard"?"":section);
+  const decision=routeDecision(auth.account,persona,section==="dashboard"||section==="account"?"":section);
   if(decision==="denied")return <div className="p-8"><h1 className="text-xl font-semibold">Access denied</h1><p className="mt-2">Your role does not include this part of the workspace.</p><Link className="mt-4 inline-block text-accent" to={`/${persona}/dashboard`}>Back to the dashboard</Link></div>;
   if(app.status==="error"&&!app.ready)return <div className="p-8"><h1 className="text-xl font-semibold">Could not load the workspace</h1><p className="mt-2 text-sm text-muted">{app.error}</p><button className="mt-4 rounded bg-ink px-3 py-2 text-white" onClick={app.reload}>Retry</button></div>;
   if(!app.ready||!app.session||app.session.persona!==persona)return <p className="p-6">Loading workspaceΓÇª</p>;
@@ -83,6 +84,7 @@ export default function App() {
       <Route path="/messages/:threadId?" element={<Suspense fallback={<p>Loading inboxΓÇª</p>}><Inbox /></Suspense>} />
 
       <Route path="/brand" element={<RequirePersona persona="brand" />}>
+        <Route path="account" element={<MyProfile />} />
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<BrandHome />} />
         <Route path="discover" element={<B keys={[ORG.discover]} name="Discover Creators"><Discover /></B>} />
@@ -105,6 +107,7 @@ export default function App() {
       </Route>
 
       <Route path="/agency" element={<RequirePersona persona="agency" />}>
+        <Route path="account" element={<MyProfile />} />
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<A keys={["org.dashboard.home.view"]} name="Dashboard"><AgencyDashboard /></A>} />
         <Route path="find-creators" element={<A keys={["org.talent.creators.search"]} name="Find Creators"><AgencyFindCreators /></A>} />
@@ -113,6 +116,7 @@ export default function App() {
         <Route path="brands" element={<A keys={["org.brands.directory.view"]} name="Brands"><AgencyBrands /></A>} />
         <Route path="campaigns" element={<A keys={["org.pitches.list.view", "org.campaigns.list.view"]} name="Pitches & Campaigns"><AgencyCampaigns /></A>} />
         <Route path="campaigns/:id" element={<A keys={["org.campaigns.list.view"]} name="Campaigns"><AgencyCampaignDetail /></A>} />
+        <Route path="talent/requests" element={<A keys={["org.talent.roster.view", "org.talent.requests.view"]} name="Talent"><AgencyTalent /></A>} />
         <Route path="talent/:creatorId" element={<A keys={["org.talent.roster.view", "org.talent.requests.view"]} name="Talent"><AgencyTalentDetail /></A>} />
         <Route path="team" element={<A keys={[ORG.team, ORG.roles]} name="Team & Access"><Team /></A>} />
         <Route path="branches" element={<A keys={["org.branches.list.view"]} name="Branches"><Team initialTab="branches" /></A>} />
@@ -121,6 +125,7 @@ export default function App() {
       </Route>
 
       <Route path="/creator" element={<RequirePersona persona="creator" />}>
+        <Route path="account" element={<MyProfile />} />
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<CreatorHome />} />
         <Route path="find-work/*" element={<C keys={[CREATOR.briefs]} name="Find Work"><Suspense fallback={<FindWorkFallback />}><FindWork /></Suspense></C>} />

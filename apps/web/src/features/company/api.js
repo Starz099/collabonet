@@ -43,7 +43,7 @@ export const owner = {
 };
 
 // Only follow links that stay inside the app.
-export const safeLink = (link) => (typeof link === "string" && /^\/(brand|creator|messages)(\/[^\s?#\\]*)?$/.test(link) && !link.includes("//") ? link : null);
+export const safeLink = (link) => (typeof link === "string" && /^\/(brand|agency|creator|messages)(\/[^\s?#\\]*)?$/.test(link) && !link.includes("//") ? link : null);
 
 export function download(filename, content, type = "text/csv") {
   const url = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }));

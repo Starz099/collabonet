@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { useApp } from "../store.jsx";
 import { creatorById, day, inr } from "../lib/data.js";
+import { isPastDay, today } from "../lib/dates.js";
 import { Button, Field, Input, Modal, Textarea } from "./ui.jsx";
 import TermsExtras from "../features/deal-room/TermsExtras.jsx";
 
@@ -21,7 +22,7 @@ export function TermsForm({ initial, onSubmit, onCancel, submitLabel, withTitle,
   const set = (patch) => setT((x) => ({ ...x, ...patch }));
   const setD = (i, patch) => set({ deliverables: t.deliverables.map((d, k) => (k === i ? { ...d, ...patch } : d)) });
   const ms = useMemo(() => buildMilestones(Number(t.total) || 0, t.deliverables), [t.total, t.deliverables]);
-  const ok = Number(t.total) > 0 && t.deliverables.length > 0 && t.deliverables.every((d) => d.title.trim() && d.due) && Number(t.rounds) >= 0;
+  const ok = Number(t.total) > 0 && t.deliverables.length > 0 && t.deliverables.every((d) => d.title.trim() && d.due && !isPastDay(d.due)) && Number(t.rounds) >= 0;
   return (
     <div className="space-y-gutter-lg">
       {hint && <p className="type-body-sm rounded-lg bg-surface-container-low px-gutter-md py-gutter-sm text-on-surface-variant">{hint}</p>}
@@ -36,7 +37,7 @@ export function TermsForm({ initial, onSubmit, onCancel, submitLabel, withTitle,
           {t.deliverables.map((d, i) => (
             <li key={d.id} className="grid grid-cols-[1fr_9.5rem_6rem_auto] items-center gap-2">
               <Input value={d.title} onChange={(e) => setD(i, { title: e.target.value })} placeholder="Deliverable" />
-              <Input type="date" value={d.due} onChange={(e) => setD(i, { due: e.target.value })} />
+              <Input type="date" min={today()} aria-invalid={isPastDay(d.due) || undefined} value={d.due} onChange={(e) => setD(i, { due: e.target.value })} />
               <span className="type-body-sm text-right text-on-surface-variant tabular-nums">{inr(ms[i]?.amount)}</span>
               <button type="button" aria-label="Remove deliverable" disabled={t.deliverables.length < 2} onClick={() => set({ deliverables: t.deliverables.filter((_, k) => k !== i) })} className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low disabled:opacity-30"><Trash2 size={14} /></button>
             </li>
@@ -61,14 +62,14 @@ export function prefillTerms(state, thread) {
   const src = thread.source;
   if (src.kind === "event") {
     const ev = state.events.find((e) => e.id === src.refId);
-    return { title: `${src.title}: appearance`, total: cr.rates.Event || 20000, rounds: 1, note: "Prefilled from the event.", deliverables: [{ id: "DL-1", title: `Attend and cover ${src.title}`, due: ev?.date || day(14) }] };
+    return { title: `${src.title}: appearance`, total: cr.rates.Event || 20000, rounds: 1, note: "Prefilled from the event.", deliverables: [{ id: "DL-1", title: `Attend and cover ${src.title}`, due: ev?.date && !isPastDay(ev.date) ? ev.date : day(14) }] };
   }
   const b = state.briefs.find((x) => x.id === src.refId);
   const app = state.applications.find((a) => a.briefId === src.refId && a.creatorId === cr.id && a.status === "accepted");
   const parts = (b?.deliverables || "Content piece").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     title: src.title, total: app?.rate || Math.round((b?.budget || 100000) / (b?.needed || 1)), rounds: 2, note: "Prefilled from the brief, the accepted application and the chat.",
-    deliverables: parts.map((title, i) => ({ id: `DL-${i + 1}`, title, due: b?.deadline || day(21) })),
+    deliverables: parts.map((title, i) => ({ id: `DL-${i + 1}`, title, due: b?.deadline && !isPastDay(b.deadline) ? b.deadline : day(21) })),
   };
 }
 

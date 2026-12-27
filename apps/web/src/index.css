@@ -258,3 +258,141 @@ main [data-tab-faded] :is(tbody > tr, .divide-y > *), main [data-tab-faded]:is(.
   mix-blend-mode: soft-light;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+
+/* ===== Dashboard motion pack (brand, agency and creator homes via DashboardView; scoped to .dash-fx) ===== */
+@keyframes dfx-float { 0%,100% { transform: translate3d(0,0,0) scale(1); } 33% { transform: translate3d(40px,-30px,0) scale(1.15); } 66% { transform: translate3d(-30px,24px,0) scale(.92); } }
+@keyframes dfx-card-in { from { opacity: 0; transform: translateY(26px) scale(.96); filter: blur(8px); } 60% { transform: translateY(-3px) scale(1.01); } }
+@keyframes dfx-slide-in { from { opacity: 0; transform: translateX(-18px); } }
+@keyframes dfx-slide-in-r { from { opacity: 0; transform: translateX(22px); filter: blur(6px); } }
+@keyframes dfx-bar-grow { from { transform: scaleY(0); } }
+@keyframes dfx-seg-grow { from { transform: scaleX(0); } }
+@keyframes dfx-breathe { 0%,100% { transform: scaleY(1); } 50% { transform: scaleY(.82); } }
+@keyframes dfx-cell-pop { from { opacity: 0; transform: scale(0); } 70% { transform: scale(1.35); } }
+@keyframes dfx-sheen { from { transform: translateX(-120%) skewX(-18deg); } 55%,100% { transform: translateX(260%) skewX(-18deg); } }
+@keyframes dfx-ping { 0% { box-shadow: 0 0 0 0 rgb(17 17 19 / .45); } 80%,100% { box-shadow: 0 0 0 9px rgb(17 17 19 / 0); } }
+@keyframes dfx-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes dfx-wobble { 0% { transform: rotate(0) scale(1); } 25% { transform: rotate(-14deg) scale(1.18); } 55% { transform: rotate(10deg) scale(1.18); } 100% { transform: rotate(0) scale(1); } }
+@keyframes dfx-nudge { 0%,100% { transform: translate(0,0); } 50% { transform: translate(3px,-3px); } }
+@keyframes dfx-hue { to { background-position: 200% 0; } }
+@keyframes dfx-head-in { from { opacity: 0; transform: translateY(-8px); letter-spacing: .04em; } }
+@keyframes dfx-glow { 0%,100% { box-shadow: 0 0 0 0 rgb(214 242 75 / 0); } 50% { box-shadow: 0 0 22px 2px rgb(214 242 75 / .55); } }
+
+.dash-fx { position: relative; isolation: isolate; }
+.dash-aurora { position: absolute; inset: -40px; z-index: -1; overflow: hidden; pointer-events: none; }
+.dash-aurora i { position: absolute; width: 340px; height: 340px; border-radius: 9999px; filter: blur(70px); opacity: .5; animation: dfx-float 16s ease-in-out infinite; }
+.dash-aurora i:nth-child(1) { top: -60px; left: 8%; background: #e4e4fb; }
+.dash-aurora i:nth-child(2) { top: 30%; right: -40px; background: #d6f24b; opacity: .3; animation-duration: 21s; animation-delay: -6s; }
+.dash-aurora i:nth-child(3) { bottom: -80px; left: 30%; background: #cfe3ff; animation-duration: 26s; animation-delay: -11s; }
+
+/* Entrance: every card springs in, staggered by position. */
+.dash-fx [data-testid="spotlight"] { animation: dfx-card-in .7s cubic-bezier(.22,1,.36,1) backwards; }
+.dash-fx [data-testid="dashboard-widgets"] > * { animation: dfx-card-in .65s cubic-bezier(.22,1,.36,1) backwards; }
+.dash-fx [data-testid="dashboard-widgets"] > :nth-child(1) { animation-delay: .08s; }
+.dash-fx [data-testid="dashboard-widgets"] > :nth-child(2) { animation-delay: .16s; }
+.dash-fx [data-testid="dashboard-widgets"] > :nth-child(3) { animation-delay: .24s; }
+.dash-fx [data-testid="dashboard-widgets"] > :nth-child(4) { animation-delay: .32s; }
+.dash-fx [data-testid="dashboard-widgets"] > :nth-child(n+5) { animation-delay: .4s; }
+.dash-fx [data-testid="needs-action"], .dash-fx [data-testid="deals"] { animation: dfx-card-in .7s cubic-bezier(.22,1,.36,1) .35s backwards; }
+.dash-fx aside > * { animation: dfx-slide-in-r .7s cubic-bezier(.22,1,.36,1) backwards; }
+.dash-fx aside > :nth-child(1) { animation-delay: .15s; }
+.dash-fx aside > :nth-child(2) { animation-delay: .28s; }
+.dash-fx aside > :nth-child(3) { animation-delay: .41s; }
+.dash-fx aside > :nth-child(n+4) { animation-delay: .54s; }
+.dash-fx section > header h2 { animation: dfx-head-in .6s ease-out .4s backwards; }
+
+/* Cards: tilt (driven by DashboardView pointer handler) and a light sweep on hover. */
+.dash-fx [data-tilt] { transform: perspective(700px) rotateX(var(--tx,0deg)) rotateY(var(--ty,0deg)) translateZ(0); transition: transform .18s ease-out, border-color .2s, background-color .2s, box-shadow .25s; will-change: transform; }
+
+.dash-fx [data-testid^="widget-"]::after, .dash-fx [data-testid="spotlight"]::after { clip-path: inset(0 round 12px); }
+.dash-fx [data-testid^="widget-"]::after, .dash-fx [data-testid="spotlight"]::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; pointer-events: none; background: linear-gradient(90deg, transparent, rgb(255 255 255 / .55), transparent); transform: translateX(-120%) skewX(-18deg); }
+
+.dash-fx [data-testid="spotlight"]::after { display: none; }
+
+/* Widget internals */
+.dash-fx [data-testid^="widget-"] header span:first-child svg, .dash-fx [data-testid^="widget-"] p > span svg { transform-origin: center; }
+
+.dash-fx [data-testid^="widget-"] [role="group"] > button { transform-origin: bottom; animation: dfx-bar-grow .7s cubic-bezier(.34,1.56,.64,1) backwards; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(1) { animation-delay: .5s, 1.2s; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(2) { animation-delay: .58s, 1.5s; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(3) { animation-delay: .66s, 1.8s; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(4) { animation-delay: .74s, 2.1s; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(5) { animation-delay: .82s, 2.4s; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(6) { animation-delay: .9s, 2.7s; }
+.dash-fx [data-testid^="widget-"] [role="group"] > button:nth-child(n+7) { animation-delay: .98s, 3s; }
+.dash-fx [data-testid^="widget-"] .rounded-full[role="group"] { overflow: hidden; }
+.dash-fx [data-testid^="widget-"] .rounded-full[role="group"] > button { transform-origin: left; animation: dfx-seg-grow .9s cubic-bezier(.22,1,.36,1) .6s backwards; }
+.dash-fx [data-testid^="widget-"] [tabindex="0"] .absolute { animation: none; }
+.dash-fx [data-testid^="widget-"] [tabindex="0"] .absolute:nth-child(2) { animation-delay: -.8s; }
+.dash-fx [data-testid^="widget-"] [tabindex="0"] .absolute:nth-child(3) { animation-delay: -1.6s; }
+.dash-fx [data-testid^="widget-"] header > span { animation: none; }
+
+/* Spotlight */
+.dash-fx [data-testid="spotlight"] > div:first-child span.inline-flex > span:first-child { animation: dfx-ping 1.6s ease-out infinite; }
+.dash-fx [data-testid="spotlight"] [class*="size-1.5"] { animation: dfx-ping 1.6s ease-out infinite; }
+.dash-fx [data-testid="spotlight"] h2 { background: linear-gradient(90deg, currentColor 0%, currentColor 40%, #6b5bd6 50%, currentColor 60%, currentColor 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: dfx-hue 6s linear infinite; }
+.dash-fx [data-testid="spotlight"] .flex.-space-x-2 > * { animation: dfx-slide-in .5s ease-out backwards; transition: transform .2s cubic-bezier(.34,1.56,.64,1); }
+.dash-fx [data-testid="spotlight"] .flex.-space-x-2 > :nth-child(1) { animation-delay: .6s; }
+.dash-fx [data-testid="spotlight"] .flex.-space-x-2 > :nth-child(2) { animation-delay: .7s; }
+.dash-fx [data-testid="spotlight"] .flex.-space-x-2 > :nth-child(3) { animation-delay: .8s; }
+.dash-fx [data-testid="spotlight"] .flex.-space-x-2 > :nth-child(4) { animation-delay: .9s; }
+
+.dash-fx [data-testid="spotlight"] footer a:last-child, .dash-fx [data-testid="spotlight"] footer button:last-child { animation: dfx-glow 2.8s ease-in-out infinite; }
+.dash-fx [data-testid="event-tracker"] span.h-2 { animation: none; }
+.dash-fx [data-testid="event-tracker"] [role="img"] { animation: dfx-tracker-wipe .8s cubic-bezier(.22,1,.36,1) .45s backwards; }
+@keyframes dfx-tracker-wipe { from { clip-path: inset(0 100% 0 0 round 4px); opacity: .4; } to { clip-path: inset(0 0 0 0 round 4px); opacity: 1; } }
+
+/* Sections: inset rows slide in, hover shifts them, badges and arrows move. */
+.dash-fx section .rounded-lg.border { animation: dfx-slide-in .55s cubic-bezier(.22,1,.36,1) backwards; transition: transform .2s cubic-bezier(.34,1.56,.64,1), border-color .2s, box-shadow .2s, background-color .2s; }
+.dash-fx section .rounded-lg.border:nth-of-type(1), .dash-fx section :nth-child(1) > .rounded-lg.border { animation-delay: .55s; }
+.dash-fx section .rounded-lg.border:nth-of-type(2) { animation-delay: .65s; }
+.dash-fx section .rounded-lg.border:nth-of-type(3) { animation-delay: .75s; }
+.dash-fx section .rounded-lg.border:nth-of-type(n+4) { animation-delay: .85s; }
+
+.dash-fx section > header span.rounded-full { animation: none; }
+
+.dash-fx section [class*="rounded-full"][class*="bg-primary"] { transition: transform .18s cubic-bezier(.34,1.56,.64,1), background-color .2s; }
+
+.dash-fx section [class*="rounded-full"][class*="bg-primary"]:active { transform: scale(.94); }
+
+.dash-fx section svg.lucide { transition: transform .25s cubic-bezier(.34,1.56,.64,1); }
+
+.dash-fx section .divide-y > * { transition: background-color .2s, padding-left .2s; }
+
+@media (max-width: 640px) { .dash-aurora i { width: 220px; height: 220px; } }
+
+/* Calm hover: a soft border and shadow shift only. */
+.dash-fx [data-testid^="widget-"]:hover { box-shadow: 0 10px 22px -16px rgb(0 0 0 / .3); }
+.dash-fx section[data-tilt]:hover { border-color: #d6d3d1; }
+.dash-fx section .divide-y > :hover { background-color: rgb(244 243 241 / .6); }
+.dash-fx section .rounded-lg.border:hover { border-color: #a8a29e; }
+.dash-fx [data-testid="spotlight"] .flex.-space-x-2 > :hover { transform: translateY(-2px); }
+/* Widget hover turns the card lime, so chart fills switch to dark shades to stay visible. */
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button { transition: background-color .2s, opacity .2s; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button[class*="bg-accent-lime"] { background-color: #111113; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button[class*="bg-primary"] { background-color: #111113; opacity: .65; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button[class*="bg-periwinkle"] { background-color: #111113; opacity: .4; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button[class*="bg-info"] { background-color: #111113; opacity: .5; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button[class*="bg-unread"] { background-color: #b42318; }
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button[class*="bg-surface-container"] { background-color: #111113; opacity: .15; }
+.dash-fx [data-testid^="widget-"]:hover .rounded-full[role="group"] { background-color: rgb(17 17 19 / .12); }
+
+/* No white sheen on widget cards. */
+.dash-fx [data-testid^="widget-"]::after { display: none; }
+
+/* The bar under the pointer goes solid black. */
+.dash-fx [data-testid^="widget-"]:hover [role="group"] > button:hover { background-color: #111113 !important; opacity: 1 !important; }
+
+/* Bigger widget text so the cards feel filled. */
+.dash-fx [data-testid^="widget-"] { padding: .6rem 1rem; gap: .2rem; }
+.dash-fx [data-testid^="widget-"] [data-testid^="value-"] { font-size: 2rem; line-height: 1; font-weight: 700; }
+.dash-fx [data-testid^="widget-"] [data-testid^="readout-"] { font-size: 1rem; line-height: 1.4; }
+.dash-fx [data-testid^="widget-"] header > p { font-size: 1rem; }
+.dash-fx [data-testid^="widget-"] header > p > span { width: 1.75rem; height: 1.75rem; }
+.dash-fx [data-testid^="widget-"] header > p > span svg { width: 17px; height: 17px; }
+/* Shorter widget cards. */
+.dash-fx [data-testid^="widget-"] [data-testid^="readout-"] { line-height: 1.2; }
+
+/* Event deck: cards move between stack places with a springy rise; the old front card slides back. */
+.deck-card { transition: transform .6s cubic-bezier(.34,1.3,.5,1), opacity .4s ease, filter .4s ease; will-change: transform; }
+.deck-card > div, .deck-card > div > article { height: 100%; }
+@media (prefers-reduced-motion: reduce) { .deck-card { transition: none; } }

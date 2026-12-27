@@ -14,8 +14,9 @@ from modules.rbac import keys as k
 
 from . import outreach
 from .access import Context, conflict, missing, org_grant, require_org
-from .campaigns import REGISTRATIONS, EventDeliverable, campaign_grant, load_event, read_event, write_event_children
+from .campaigns import MAX_EVENT_LENGTH, REGISTRATIONS, EventDeliverable, campaign_grant, load_event, read_event, write_event_children
 from .common import audit, membership
+from .dates import changed_not_past, not_past
 from .contract_access import can_view_confidential_contract
 from .schemas import Input, Name, Note, Platform, ShortText
 
@@ -109,10 +110,21 @@ def edit_event(org_id: UUID, event_id: UUID, data: EventPatch, ctx: Context):
         locked = {"starts_at", "ends_at", "is_paid", "requires_approval", "verified_creators_only", "min_followers"} & changes.keys()
         if locked:
             raise conflict("A published event keeps its time, approval rule, paid flag and who may join")
+    changed_not_past(changes.get("starts_at"), event["starts_at"], "The event cannot start in the past.") if "starts_at" in changes else None
+    changed_not_past(changes.get("ends_at"), event["ends_at"], "The event cannot end in the past.") if "ends_at" in changes else None
+    if data.deliverables is not None:
+        stored = {r["due_at"] for r in conn.execute("SELECT due_at FROM event_deliverables WHERE event_id=%s", (event_id,)).fetchall()}
+        for item in data.deliverables:
+            if item.due_at not in stored:
+                not_past(item.due_at, "A deliverable due date cannot be in the past.")
     starts = changes.get("starts_at", event["starts_at"])
     ends = changes.get("ends_at", event["ends_at"])
     if ends <= starts:
         raise conflict("The event must end after it starts")
+    if ends - starts > MAX_EVENT_LENGTH:
+        raise conflict(f"An event can last at most {MAX_EVENT_LENGTH.days} days")
+    if data.deliverables is not None and any(d.due_at and d.due_at < starts for d in data.deliverables):
+        raise conflict("A deliverable cannot be due before the event starts")
     if event["mode"] == "invite_only" and changes.get("requires_approval"):
         raise conflict("Host approval applies to walk-in events only")
     capacity = changes.get("capacity", event["capacity"])

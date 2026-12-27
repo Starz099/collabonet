@@ -1,5 +1,6 @@
 // Pure helpers for Team & Access (flow v3, sections 7, 14.5 and 21). Every value comes from the API;
 // nothing here lists roles, branches or people.
+import { today } from "../../lib/dates.js";
 
 export const USERNAME = /^[a-z0-9._-]{3,40}$/;
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -140,8 +141,7 @@ export function staffStepError(draft, step) {
   if (step >= 2 && !USERNAME.test(draft.username.trim().toLowerCase())) return "Usernames are 3 to 40 lowercase letters, digits, dots, dashes or underscores.";
   if (step >= 3) {
     if (!draft.branch_id) return "Choose a home branch.";
-    const today = new Date().toISOString().slice(0, 10);
-    if (draft.roles.some((r) => r.valid_until && r.valid_until <= today)) return "End dates must be in the future.";
+    if (draft.roles.some((r) => r.valid_until && r.valid_until <= today())) return "End dates must be in the future.";
   }
   return "";
 }

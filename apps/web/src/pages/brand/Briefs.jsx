@@ -4,6 +4,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, ORG, creatorById, fmtDate, inr } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
+import { isPastDay, today } from "../../lib/dates.js";
 import { authorize, brandMay, canAny } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
 import { Button, Card, CardHead, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Select, Tabs, Textarea } from "../../components/ui.jsx";
@@ -28,7 +29,7 @@ function BriefEditor({ open, onClose }) {
   const [saving, setSaving] = useState({ busy: false, error: "" });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const titles = f.deliverables.split(",").map((t) => t.trim()).filter(Boolean);
-  const ok = f.title.trim() && f.deliverables.trim() && f.deadline && f.budget > 0;
+  const ok = f.title.trim() && f.deliverables.trim() && f.deadline && !isPastDay(f.deadline) && f.budget > 0;
   // Close only once the draft is saved; on failure keep the form and say why.
   const save = async () => {
     setSaving({ busy: true, error: "" });
@@ -43,7 +44,7 @@ function BriefEditor({ open, onClose }) {
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         <Field label="Deliverables" hint="Comma separated. They prefill the contract." className="sm:col-span-2"><Input value={f.deliverables} onChange={(e) => set("deliverables", e.target.value)} placeholder="2 reels, 1 story set" /></Field>
         <Field label="Budget (₹)" hint={!owner && Number.isFinite(p.limits.approval) ? `Publishing above your approval limit of ${inr(p.limits.approval)} needs a Branch or Brand Manager.` : undefined}><Input type="number" value={f.budget} onChange={(e) => set("budget", e.target.value)} /></Field>
-        <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
+        <Field label="Deadline"><Input type="date" min={today()} value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
         <Field label="Genre"><Select value={f.genre} onChange={(e) => set("genre", e.target.value)}><option value="">Select a genre</option>{options.genres.map((g) => <option key={g.id} value={g.name}>{g.name}</option>)}</Select></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.needed} onChange={(e) => set("needed", e.target.value)} /></Field>
         <Field label="Platforms" className="sm:col-span-2">

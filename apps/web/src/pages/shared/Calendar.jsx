@@ -4,6 +4,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "l
 import { api } from "../../features/messaging/api.js";
 import { useApp } from "../../store.jsx";
 import { TODAY } from "../../lib/data.js";
+import { isPastDay, today } from "../../lib/dates.js";
 import { brandScope } from "../../lib/scope.js";
 import { canAny, canSeeDeal } from "../../lib/perms.js";
 import { Button, Card, CardHead, Chip, Field, Input, Modal, PageHeader, Tabs, Textarea } from "../../components/ui.jsx";
@@ -226,11 +227,11 @@ export default function Calendar() {
         </Card>
       )}
       <p className="type-body-sm mt-gutter-md text-on-surface-variant">Events, brief deadlines and deliverable due dates in one place. Due dates appear once a deal is Active.</p>
-      <Modal open={open} onClose={closeDialog} title={editing ? "Edit task" : "Schedule a task"} footer={<><Button variant="secondary" onClick={closeDialog}>Cancel</Button><Button disabled={!form.title.trim()} onClick={editing ? saveEdit : save}>{editing ? "Save changes" : "Add to calendar"}</Button></>}>
+      <Modal open={open} onClose={closeDialog} title={editing ? "Edit task" : "Schedule a task"} footer={<><Button variant="secondary" onClick={closeDialog}>Cancel</Button><Button disabled={!form.title.trim() || (!editing && isPastDay(form.date))} onClick={editing ? saveEdit : save}>{editing ? "Save changes" : "Add to calendar"}</Button></>}>
         <div className="space-y-3">
           <Field label="Task"><Input value={form.title} onChange={upd("title")} placeholder="e.g. Review shoot moodboard" autoFocus /></Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Date"><Input type="date" value={form.date} onChange={upd("date")} /></Field>
+            <Field label="Date"><Input type="date" min={today()} value={form.date} onChange={upd("date")} /></Field>
             <Field label="Time (optional)"><Input type="time" value={form.time} onChange={upd("time")} /></Field>
           </div>
           <Field label="Note (optional)"><Textarea value={form.note} onChange={upd("note")} placeholder="Anything to remember" /></Field>

@@ -5,16 +5,18 @@ import { useEffect, useState } from "react";
 import { api } from "../messaging/api.js";
 import { Field, Input, Select } from "../../components/ui.jsx";
 
+// Every list defaults to empty so a missing key (for example an API that predates it) cannot crash the form.
+const EMPTY = { platforms: [], formats: [], languages: [], compensation: [], location: [], genres: [] };
 let cache = null;
 export function useBriefOptions() {
   const [data, setData] = useState(cache);
   useEffect(() => {
     if (cache) return;
     Promise.all([api("/brief-options"), api("/creators/genres")])
-      .then(([o, g]) => { cache = { ...o, genres: g.genres }; setData(cache); })
-      .catch(() => setData({ platforms: [], formats: [], languages: [], compensation: [], location: [], genres: [] }));
+      .then(([o, g]) => { cache = { ...EMPTY, ...o, genres: g?.genres || [] }; setData(cache); })
+      .catch(() => setData(EMPTY));
   }, []);
-  return data || { platforms: [], formats: [], languages: [], compensation: [], location: [], genres: [] };
+  return data || EMPTY;
 }
 
 export const briefExtrasOf = (b = {}) => ({

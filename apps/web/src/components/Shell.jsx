@@ -197,20 +197,20 @@ export default function Shell() {
         {!mini && <ProCard />}
         <div className={cn("flex flex-col gap-gutter-md border-t border-card-border pt-gutter-md", mini && "items-center")}>
           {mini ? <>
-            <Avatar name={p.name} size={36} />
-            <button type="button" title="Sign out" aria-label="Sign out" onClick={signOut} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low"><LogOut size={15} /></button>
+            <Link to={`/${session.persona}/account`} onClick={() => setOpen(false)} title="My profile" aria-label="My profile" className="rounded-full transition-shadow hover:ring-2 hover:ring-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Avatar name={p.name} size={36} /></Link>
+            <button type="button" title="Sign out" aria-label="Sign out" onClick={signOut} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-red-50 hover:text-red-600 focus-visible:bg-red-50 focus-visible:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"><LogOut size={15} /></button>
           </> : <>
           <div className="flex items-center justify-between gap-gutter-sm px-gutter-xs">
-            <div className="flex min-w-0 items-center gap-gutter-sm">
+            <Link to={`/${session.persona}/account`} onClick={() => setOpen(false)} title="My profile and settings" className="press -m-1 flex min-w-0 flex-1 cursor-pointer items-center gap-gutter-sm rounded-xl p-1 transition-colors duration-state-change hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               <Avatar name={p.name} size={36} />
               <div className="min-w-0">
                 <p className="type-title-md truncate text-on-surface">{p.name}</p>
                 <p className="type-body-sm truncate text-on-surface-variant">{isBrand ? p.roleLabel || p.role : session.isManager ? `Manager · ${session.workspace?.role || ""}` : "Creator"}</p>
               </div>
-            </div>
+            </Link>
             <div className="flex shrink-0 items-center gap-gutter-xs">
-              <button type="button" title="Reload from the server" aria-label="Reload from the server" onClick={reload} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low"><RefreshCw size={15} className={status === "refreshing" ? "animate-spin" : ""} /></button>
-              <button type="button" title="Sign out" aria-label="Sign out" onClick={signOut} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low"><LogOut size={15} /></button>
+              <button type="button" title="Reload from the server" aria-label="Reload from the server" onClick={reload} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-blue-50 hover:text-blue-600 focus-visible:bg-blue-50 focus-visible:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"><RefreshCw size={15} className={status === "refreshing" ? "animate-spin" : ""} /></button>
+              <button type="button" title="Sign out" aria-label="Sign out" onClick={signOut} className="grid size-7 place-items-center rounded-full text-on-surface-variant hover:bg-red-50 hover:text-red-600 focus-visible:bg-red-50 focus-visible:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"><LogOut size={15} /></button>
             </div>
           </div>
           </>}
@@ -237,7 +237,7 @@ export default function Shell() {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-gutter-sm">
-            {session.persona === "brand" && p.scope === "org" && !loc.pathname.startsWith("/brand/discover") && (
+            {session.persona === "brand" && p.scope === "org" && !/^\/brand\/(discover|dashboard)/.test(loc.pathname) && (
               <div className="relative">
                 <select aria-label="Branch view" value={branchView} onChange={(e) => setBranchView(e.target.value)}
                   className="type-label-md h-8 appearance-none rounded-full border border-card-border bg-surface-container-lowest pl-gutter-md pr-8 text-on-surface outline-none transition-colors duration-state-change hover:bg-surface-container-low focus:border-primary">

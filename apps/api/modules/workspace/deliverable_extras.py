@@ -11,6 +11,7 @@ from modules.notify import member_users, notify
 
 from .access import Context, conflict, missing
 from .common import audit, consume_step_up
+from .dates import not_past
 from .deals import deal_access, load_deal
 from .deliverables import load_item
 from .room_access import creator_action, need_creator, need_org, org_action, require_reason, room_settings
@@ -191,6 +192,7 @@ def extensions(deal_id: UUID, deliverable_id: UUID, ctx: Context):
 
 
 def apply_extension(conn, item, proposed, settings):
+    not_past(proposed, "The new date cannot be in the past.")
     if item["due_at"] is not None:
         if proposed <= item["due_at"]:
             raise conflict("The new date must be after the current due date")

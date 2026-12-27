@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Chip, Field, Input, Textarea } from "../../components/ui.jsx";
 import { roomApi, uploadDraft, useAction, useConfig, useLoad } from "./api.js";
 import { canSubmitItem, submitLabel } from "./creator.js";
+import { isPastMoment, laterLocal, nowLocal, toLocalInput } from "../../lib/dates.js";
 import { Locked, NO_ACCESS, Notice, Section, StatusChip, fmt } from "./shared.jsx";
 
 export default function DeliverablePanel({ dealId, can, party }) {
@@ -79,9 +80,9 @@ function Item({ dealId, item, can, party, onChanged }) {
         {pending && pending.requested_by_party === "creator" && can.extension_request && <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => roomApi.withdrawExtension(dealId, item.id, pending.id))}>Withdraw request</Button>}
         {(can.extension_request || can.dates_extend) && working && !pending && (
           <div className="grid items-end gap-gutter-sm @min-[640px]:grid-cols-[13rem_1fr_auto]">
-            <Field label={party === "brand" ? "New date" : "Proposed date"} hint={config ? `Up to ${config.max_extension_days} days later` : ""}><Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+            <Field label={party === "brand" ? "New date" : "Proposed date"} hint={config ? `Up to ${config.max_extension_days} days later` : ""}><Input type="datetime-local" min={laterLocal(nowLocal(), toLocalInput(item.due_at))} value={due} onChange={(e) => setDue(e.target.value)} /></Field>
             <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-            <Button disabled={busy || !due || reason.trim().length < minReason} onClick={() => run(async () => { await roomApi.requestExtension(dealId, item.id, { proposed_due_at: new Date(due).toISOString(), reason }); setDue(""); setReason(""); })}>{party === "brand" ? "Set date" : "Ask for more time"}</Button>
+            <Button disabled={busy || !due || isPastMoment(due) || reason.trim().length < minReason} onClick={() => run(async () => { await roomApi.requestExtension(dealId, item.id, { proposed_due_at: new Date(due).toISOString(), reason }); setDue(""); setReason(""); })}>{party === "brand" ? "Set date" : "Ask for more time"}</Button>
           </div>
         )}
       </div>

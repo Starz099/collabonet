@@ -7,6 +7,7 @@ import { useAuth } from "../account/AuthContext.jsx";
 import { demoMode } from "../../auth.js";
 import { Button, Empty, Field, Input, Modal, Row, Select } from "../../components/ui.jsx";
 import { FormError } from "./common.jsx";
+import { dayFromNow } from "../../lib/dates.js";
 import { rolePermissions, staffBody, staffStepError } from "./model.js";
 
 const STEPS = ["Person", "Sign-in", "Access", "Confirm"];
@@ -141,7 +142,7 @@ export default function AddEmployee({ session, branches, roles, canListRoles, on
                       <option value="">{role.branch || "All branches"}</option>
                       {!role.branch && branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </Select>}
-                    {picked && <Input aria-label={`${role.name} end date`} type="date" value={picked.valid_until} onChange={(e) => setRole(role.id, { valid_until: e.target.value })} />}
+                    {picked && <Input aria-label={`${role.name} end date`} type="date" min={dayFromNow(1)} value={picked.valid_until} onChange={(e) => setRole(role.id, { valid_until: e.target.value })} />}
                   </div>
                 );
               })}</div>}

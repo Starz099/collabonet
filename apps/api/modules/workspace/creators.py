@@ -48,7 +48,7 @@ class MediaKitPatch(Patch):
 class Rate(Input):
     platform: Platform | None = None
     deliverable_type: Name
-    amount: Amount
+    amount: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
     currency: Currency
     is_public: bool = True
 

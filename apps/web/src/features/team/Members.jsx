@@ -3,12 +3,16 @@ import { Search, UserPlus } from "lucide-react";
 import { api } from "../messaging/api.js";
 import { roleStepUp } from "../account/step-up.js";
 import { canAny } from "../../lib/perms.js";
+import { dayFromNow } from "../../lib/dates.js";
 import { Avatar, Button, Card, Chip, Empty, Field, Input, Modal, Row, Select, Textarea, Toggle } from "../../components/ui.jsx";
 import { FormError, RowMenu, TABLE } from "./common.jsx";
 import {
   EMAIL, FLAG_FIELDS, LIMIT_FIELDS, authorityChanges, authorityDraft, endOfDay, filterMembers, money,
   offboardSteps, permissionActions, statusLabel, statusTone,
 } from "./model.js";
+
+const END_FROM = () => dayFromNow(1);
+const checkEnd = (day) => { if (day && day < END_FROM()) throw new Error("End dates must be in the future."); };
 
 const P = {
   edit: "org.team.staff.edit", branch: "org.team.members.change_branch", roles: "org.team.members.assign_role",
@@ -178,6 +182,7 @@ function RolesModal({ orgId, member, roles, branches, onClose, onDone }) {
     }).catch(setError);
   }, [orgId, member.id, roles]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => run(async () => {
+    Object.values(draft).forEach((v) => v.checked && checkEnd(v.valid_until));
     const step = await roleStepUp(member.id, "org_member");
     const assignments = Object.entries(draft).filter(([, v]) => v.checked).map(([role_id, v]) => ({ role_id, branch_id: v.branch_id || null, valid_until: endOfDay(v.valid_until) }));
     await api(`/organizations/${orgId}/members/${member.id}/roles`, "PUT", { roles: assignments, step_up_event_id: step });
@@ -195,7 +200,7 @@ function RolesModal({ orgId, member, roles, branches, onClose, onDone }) {
           return (
             <div key={role.id} className="grid items-center gap-2 rounded-lg border border-line p-3 sm:grid-cols-[1fr_160px_180px]">
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.checked} onChange={(e) => set({ checked: e.target.checked })} />{role.name}<span className="text-xs text-faint">{role.permissions?.length || 0} permissions</span></label>
-              <Input aria-label="Ends on" type="date" value={value.valid_until} onChange={(e) => set({ valid_until: e.target.value })} />
+              <Input aria-label="Ends on" type="date" min={END_FROM()} value={value.valid_until} onChange={(e) => set({ valid_until: e.target.value })} />
               <Select aria-label="Branch" value={value.branch_id} onChange={(e) => set({ branch_id: e.target.value })}>
                 <option value="">{role.branch ? role.branch : "All branches"}</option>
                 {!role.branch && branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
@@ -261,6 +266,7 @@ function AccessModal({ session, member, branches, onClose, onDone }) {
   const action = actions.find((a) => a.key === draft.key);
   const scopes = action?.scopes || [];
   const add = () => run(async () => {
+    checkEnd(draft.valid_until);
     const step = await roleStepUp(member.id, "org_member");
     await api(`/organizations/${orgId}/members/${member.id}/overrides`, "POST", {
       key: draft.key, effect: draft.effect, scope: draft.scope, branch_id: draft.branch_id || null,
@@ -302,7 +308,7 @@ function AccessModal({ session, member, branches, onClose, onDone }) {
             <Field label="Effect"><Select value={draft.effect} onChange={(e) => setDraft({ ...draft, effect: e.target.value })}><option value="allow">Allow</option><option value="deny">Deny</option></Select></Field>
             <Field label="Scope"><Select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value })} disabled={!scopes.length}>{scopes.map((s) => <option key={s} value={s}>{s}</option>)}</Select></Field>
             <Field label="Branch"><Select value={draft.branch_id} onChange={(e) => setDraft({ ...draft, branch_id: e.target.value })}><option value="">Any</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
-            <Field label="Ends on"><Input type="date" value={draft.valid_until} onChange={(e) => setDraft({ ...draft, valid_until: e.target.value })} /></Field>
+            <Field label="Ends on"><Input type="date" min={END_FROM()} value={draft.valid_until} onChange={(e) => setDraft({ ...draft, valid_until: e.target.value })} /></Field>
           </div>
           <Field label="Reason (optional)"><Input value={draft.reason} onChange={(e) => setDraft({ ...draft, reason: e.target.value })} /></Field>
           <FormError error={error} />

@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { api } from "../messaging/api.js";
 import { roleStepUp } from "../account/step-up.js";
 import { canAny } from "../../lib/perms.js";
+import { isPastDay, today } from "../../lib/dates.js";
 import { Button, Card, CardHead, Chip, Empty, Field, Input, Modal, Select } from "../../components/ui.jsx";
 import { ErrorState, FormError, NoAccess, Skeleton, useResource } from "./common.jsx";
 import { budgetGroups, money, parseLimit } from "./model.js";
@@ -73,6 +74,8 @@ function BudgetForm({ orgId, value, branches, onClose, onDone }) {
     if (!amount.ok || amount.value == null || Number(amount.value) <= 0) { setError("Enter an amount above zero."); return; }
     if (!draft.period_start || !draft.period_end) { setError("Choose the start and end of the period."); return; }
     if (draft.period_end < draft.period_start) { setError("The period must end on or after its start."); return; }
+    // A running budget keeps its start date when only its amount changes.
+    if ((draft.period_start !== value.period_start && isPastDay(draft.period_start)) || (draft.period_end !== value.period_end && isPastDay(draft.period_end))) { setError("The period cannot be in the past."); return; }
     const currency = draft.currency.trim().toUpperCase();
     if (currency && !/^[A-Z]{3}$/.test(currency)) { setError("Use a three-letter currency code."); return; }
     setBusy(true); setError(null);
@@ -94,8 +97,8 @@ function BudgetForm({ orgId, value, branches, onClose, onDone }) {
           {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </Select></Field>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="From"><Input type="date" value={draft.period_start} onChange={(e) => setDraft({ ...draft, period_start: e.target.value })} /></Field>
-          <Field label="To"><Input type="date" value={draft.period_end} onChange={(e) => setDraft({ ...draft, period_end: e.target.value })} /></Field>
+          <Field label="From"><Input type="date" min={today()} value={draft.period_start} onChange={(e) => setDraft({ ...draft, period_start: e.target.value })} /></Field>
+          <Field label="To"><Input type="date" min={draft.period_start && draft.period_start > today() ? draft.period_start : today()} value={draft.period_end} onChange={(e) => setDraft({ ...draft, period_end: e.target.value })} /></Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_100px]">
           <Field label="Amount"><Input inputMode="decimal" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} /></Field>

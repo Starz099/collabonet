@@ -88,6 +88,8 @@ def categories_for(conn, uid, org_id):
             if c["key"] in granted]
 
 def filter_clause(*, category, action, actor_id, entity_type, deal_id, q, date_from, date_to):
+    if date_from and date_to and date_from > date_to:
+        raise HTTPException(422, "The start date cannot be after the end date.")
     sql, params = "", []
     if category:
         sql += " AND fn_audit_category(a.action)=%s"

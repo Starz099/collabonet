@@ -97,3 +97,12 @@ Rows of any `tbody` or `.divide-y` list inside `main` cascade in (`row-in` in `i
 Use `.soft-load` to fade a whole block in at once (portfolio, reviews, settings, creator profile). The user rejected one-by-one staggering there.
 Tab switching: shared `Tabs`, Find Work tabs and Discover segments slide the pill (runs even with reduced motion, user choice) and fade the content below via `components/useTabSwitch.js`.
 Notification bell rings and its badge pulses on hover only (user choice; runs even with reduced motion).
+The sidebar footer name/avatar opens `/{persona}/account` (`features/account/MyProfile.jsx`): Profile and Settings tabs over `GET/PATCH /api/v1/users/me`.
+Sidebar sign-out buttons turn red on hover/focus, with no animation (user choice).
+The sidebar reload button turns blue on hover/focus, no added animation.
+- Metric tiles have no corner badge (no plus or dash); do not add one back.
+- The event spotlight's date/capacity card is a plain link: no hover tooltip (user choice). Hover readouts stay on the metric widgets.
+
+- Dashboard motion pack (brand/agency/creator homes): `.dash-fx` scope at end of index.css, plus aurora blobs and pointer tilt (`data-tilt`) in DashboardView.jsx. CSS-only, not gated by reduced motion (user choice).
+- Dashboard hover pack: second block at end of index.css (`.dash-fx` hover rules for widgets, spotlight, sections, buttons).
+

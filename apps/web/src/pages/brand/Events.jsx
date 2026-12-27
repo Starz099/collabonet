@@ -4,6 +4,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { CREATORS, ORG, TODAY, creatorById, fmtDate } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
+import { isPastDay, today } from "../../lib/dates.js";
 import { authorize, brandMay, canAny } from "../../lib/perms.js";
 import { outreachChip } from "../../lib/outreach.js";
 import { Button, Card, Chip, Confirm, Empty, Field, Input, Modal, PageHeader, Row, Select, Tabs, Textarea, Toggle } from "../../components/ui.jsx";
@@ -34,12 +35,12 @@ function EventEditor({ open, onClose }) {
     if (saved) onClose();
   };
   return (
-    <Modal open={open} onClose={onClose} wide title="New event" footer={<>{saving.error && <span role="alert" className="mr-auto text-xs text-bad">{saving.error}</span>}<Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!f.title || !f.date || !f.venue || saving.busy} onClick={save}>{saving.busy ? "Saving..." : "Save draft"}</Button></>}>
+    <Modal open={open} onClose={onClose} wide title="New event" footer={<>{saving.error && <span role="alert" className="mr-auto text-xs text-bad">{saving.error}</span>}<Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!f.title || !f.date || isPastDay(f.date) || !f.venue || saving.busy} onClick={save}>{saving.busy ? "Saving..." : "Save draft"}</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Title" className="sm:col-span-2"><Input value={f.title} onChange={(e) => set("title", e.target.value)} /></Field>
         <Field label="Mode" hint={f.mode === "walkin" ? "Listed in Find Work. Creators tap Join." : "Not listed. Only invitees see it."}><Select value={f.mode} onChange={(e) => set("mode", e.target.value)}><option value="walkin">Walk-in (open)</option><option value="invite">Invite-only</option></Select></Field>
         <Field label="Capacity"><Input type="number" min={1} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} /></Field>
-        <Field label="Date"><Input type="date" value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
+        <Field label="Date"><Input type="date" min={today()} value={f.date} onChange={(e) => set("date", e.target.value)} /></Field>
         <Field label="Venue"><Input value={f.venue} onChange={(e) => set("venue", e.target.value)} /></Field>
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         {f.mode === "walkin" && <label className="flex items-center gap-3 text-sm"><Toggle checked={f.approval} onChange={(v) => set("approval", v)} />Host approves each walk-in</label>}

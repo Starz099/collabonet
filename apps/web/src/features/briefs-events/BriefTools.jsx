@@ -5,6 +5,7 @@ import { useApp } from "../../store.jsx";
 import { Button, Confirm, Field, Input, Modal, Select, Textarea } from "../../components/ui.jsx";
 import { api, orgPath } from "../company-side/api.js";
 import { useResource } from "../team/common.jsx";
+import { isPastDay, today } from "../../lib/dates.js";
 import { BriefExtraFields, DeliverableFormats, briefExtrasBody, briefExtrasOf, useBriefOptions } from "./FindWorkFields.jsx";
 
 const day = (iso) => (iso ? new Date(new Date(iso) - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "");
@@ -53,6 +54,7 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
   const toggle = (k, v) => set(k, f[k].includes(v) ? f[k].filter((i) => i !== v) : [...f[k], v]);
   const ok = f.title.trim() && f.description.trim() && Number(f.budget_amount) > 0;
   const save = async () => {
+    if (isPastDay(f.deadline)) { setError("The deadline cannot be in the past."); return; }
     setBusy(true); setError("");
     // Deliverables keep their platform and due date when the title is unchanged.
     const old = new Map(detail.deliverables.map((d) => [d.title, d]));
@@ -78,7 +80,7 @@ function DraftEditor({ detail, base, onClose, onSaved }) {
         <Field label="Description" className="sm:col-span-2"><Textarea value={f.description} onChange={(e) => set("description", e.target.value)} /></Field>
         <Field label="Deliverables" hint="One per line." className="sm:col-span-2"><Textarea value={f.deliverables} onChange={(e) => set("deliverables", e.target.value)} /></Field>
         <Field label={`Budget (${detail.currency})`} hint={canBudget ? undefined : "Changing the budget needs its own permission."}><Input type="number" min={1} disabled={!canBudget} value={f.budget_amount} onChange={(e) => set("budget_amount", e.target.value)} /></Field>
-        <Field label="Deadline"><Input type="date" value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
+        <Field label="Deadline"><Input type="date" min={today()} value={f.deadline} onChange={(e) => set("deadline", e.target.value)} /></Field>
         <Field label="Creators needed"><Input type="number" min={1} value={f.required_creator_count} onChange={(e) => set("required_creator_count", e.target.value)} /></Field>
         <Field label="Minimum followers"><Input type="number" min={0} value={f.min_followers} onChange={(e) => set("min_followers", e.target.value)} /></Field>
         <Field label="Platforms" className="sm:col-span-2"><div className="flex flex-wrap gap-3 pt-1.5 text-sm">{options.platforms.map(({ value, label }) => <label key={value} className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={f.platforms.includes(value)} onChange={() => toggle("platforms", value)} />{label}</label>)}</div></Field>

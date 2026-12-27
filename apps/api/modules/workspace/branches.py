@@ -12,6 +12,7 @@ from modules.rbac.engine import org_member
 
 from .access import Context, conflict, missing, org_grant, require_org
 from .common import audit, consume_step_up, membership
+from .dates import day_not_past
 from .schemas import Currency, Input, Name, Patch
 from .team_admin import lock_team, require_proof
 
@@ -224,9 +225,14 @@ def check_spend_limit(grant, amount):
         raise conflict(f"This budget is above your spend limit of {grant['spend_limit']}.")
 
 
-def check_period(start, end):
+def check_period(start, end, *, old_start=None, old_end=None):
     if end < start:
         raise HTTPException(422, "The period must end on or after its start.")
+    # Only a date the caller is setting is checked, so a running budget keeps its start when its amount changes.
+    if start != old_start:
+        day_not_past(start, "The period cannot start in the past.")
+    if end != old_end:
+        day_not_past(end, "The period cannot end in the past.")
 
 
 @router.get("/budgets")
@@ -281,7 +287,8 @@ def edit_budget(org_id: UUID, budget_id: UUID, data: BudgetPatch, ctx: Context):
     changes = data.model_dump(exclude_unset=True, exclude={"step_up_event_id"})
     if any(value is None for value in changes.values()):
         raise HTTPException(422, "Leave out a field to keep it; it cannot be cleared.")
-    check_period(changes.get("period_start", budget["period_start"]), changes.get("period_end", budget["period_end"]))
+    check_period(changes.get("period_start", budget["period_start"]), changes.get("period_end", budget["period_end"]),
+                 old_start=budget["period_start"], old_end=budget["period_end"])
     check_spend_limit(grant, changes.get("amount", budget["amount"]))
     consume_step_up(conn, uid, data.step_up_event_id, "role_change", "organization", org_id)
     if changes:

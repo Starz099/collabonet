@@ -1,13 +1,13 @@
 // The dashboard number tiles shared by every role's home. A tile is plain data, so a new role or metric only supplies a
 // tile list and never touches this file:
-//   { key, label, icon, value, live, sub, to, load, all, empty }
+//   { key, label, icon, value, sub, to, load, all, empty }
 // - value: the number (or a node). Tiles with `countFromLoad` take it from the loaded rows instead.
 // - load:  async () => rows of { id, title, meta[], note, chip, to }. When present the tile is a button that opens a
 //          dialog listing the rows; otherwise a tile with `to` links there, and a tile with neither is static.
 // - all:   the "Open full list" link in the dialog (defaults to `to`).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Tag, Plus } from "lucide-react";
+import { Tag } from "lucide-react";
 import { Chip, Modal, Tile } from "./ui.jsx";
 import { Reveal } from "./PageLayout.jsx";
 import { NumberTicker } from "./magicui/number-ticker.jsx";
@@ -53,10 +53,9 @@ export default function MetricTiles({ tiles = [], home = "/", testId, scope }) {
         <div className="grid grid-cols-2 items-stretch gap-gutter-md @min-[520px]:grid-cols-4" data-testid={testId}>
           {tiles.map((t, i) => {
             const raw = counts[t.key] ?? t.value ?? 0;
-            const live = t.live ?? (typeof raw === "number" && raw > 0 && Boolean(t.waiting));
             const value = typeof raw === "number" ? <NumberTicker value={raw} /> : raw;
             const body = (
-              <Tile icon={t.icon || Tag} live={live} badge={live ? <Plus size={14} /> : "â€“"} value={value} label={t.label} sub={t.sub} className={TILE_CLASS} />
+              <Tile icon={t.icon || Tag} value={value} label={t.label} sub={t.sub} className={TILE_CLASS} />
             );
             let node;
             if (t.load) {
@@ -86,7 +85,7 @@ export default function MetricTiles({ tiles = [], home = "/", testId, scope }) {
                   <Link to={to} onClick={() => setOpen(null)} className="flex items-start justify-between gap-gutter-md py-gutter-md hover:bg-surface-container-low">
                     <span className="min-w-0">
                       <span className="type-title-md block truncate text-on-surface">{r.title}</span>
-                      {r.meta?.filter(Boolean).length > 0 && <span className="type-body-sm block text-on-surface-variant">{r.meta.filter(Boolean).join(" Â· ")}</span>}
+                      {r.meta?.filter(Boolean).length > 0 && <span className="type-body-sm block text-on-surface-variant">{r.meta.filter(Boolean).join(" · ")}</span>}
                       {r.note && <span className="type-body-sm mt-1 line-clamp-2 block text-on-surface-variant">{r.note}</span>}
                     </span>
                     {r.chip && <Chip tone="muted" className="shrink-0 capitalize">{r.chip}</Chip>}

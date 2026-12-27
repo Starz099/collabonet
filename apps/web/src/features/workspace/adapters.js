@@ -225,7 +225,7 @@ export function deal(w) {
     : ["changes_requested", "draft", "internal_rejected"].includes(current.status) ? current.by : null;
 
   return {
-    id: w.id, number: w.deal_number, creatorId: w.creator_id, creatorName: w.creator_name, orgId: w.org_id, orgName: w.organization_name,
+    id: w.id, createdAt: w.created_at, number: w.deal_number, creatorId: w.creator_id, creatorName: w.creator_name, orgId: w.org_id, orgName: w.organization_name,
     title: w.title, branch: w.branch || "Org-wide", branchId: w.branch_id, ownerId: w.owner_member_id, ownerName: w.owner_name,
     backupName: w.backup_owner_name || "None named", threadId: w.thread_id, party: w.party,
     participants: (w.participants || []).filter((p) => p.party === "brand" && p.org_member_id).map((p) => p.org_member_id),

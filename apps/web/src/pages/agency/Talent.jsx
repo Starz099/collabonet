@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useApp } from "../../store.jsx";
 import { PageHeader, Tabs } from "../../components/ui.jsx";
 import { canAny } from "../../lib/perms.js";
@@ -10,7 +11,8 @@ export default function AgencyTalent() {
   const { session } = useApp();
   const roster = canAny(session, ["org.talent.roster.view"]);
   const requests = canAny(session, ["org.talent.requests.view"]);
-  const [tab, setTab] = useState(roster ? "talent" : "requests");
+  const { pathname } = useLocation();
+  const [tab, setTab] = useState(!roster || pathname.endsWith("/requests") ? "requests" : "talent");
   return (
     <>
       <PageHeader title="Talent" sub="The creators you represent and the requests you have sent." />

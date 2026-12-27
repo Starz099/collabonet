@@ -15,7 +15,7 @@ from .agency import notice
 from .approval_policy import waived
 from .access import Context, conflict, creator_grant, missing
 from .contract_access import can_view_confidential_contract, require_contract_access
-from .creators import Amount
+from .dates import day_not_past, not_past
 from .deals import deal_access, load_deal, org_deal_grant
 from .room_access import org_action
 from .schemas import Input, Name, Note, Platform, ShortText
@@ -36,7 +36,7 @@ CREATOR_KEYS = {"draft": k.CREATOR_CONTRACTS_VERSION_PROPOSE, "send": k.CREATOR_
 
 class Milestone(Input):
     title: Name
-    amount: Amount
+    amount: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
     due_at: AwareDatetime | None = None
 
 
@@ -87,6 +87,12 @@ class Terms(Input):
             raise ValueError("Each clause needs a unique key")
         if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
             raise ValueError("End date must follow start date")
+        dues = [m.due_at for m in self.milestones] + [d.due_at for d in self.deliverables]
+        for due in filter(None, dues):
+            if self.starts_on and due.date() < self.starts_on:
+                raise ValueError("A due date cannot fall before the contract starts")
+            if self.ends_on and due.date() > self.ends_on:
+                raise ValueError("A due date cannot fall after the contract ends")
         return self
 
 
@@ -138,6 +144,12 @@ def party_grant(conn, uid, deal, party, action):
 
 
 def check_term_limits(conn, data):
+    day_not_past(data.starts_on, "The start date cannot be in the past.")
+    day_not_past(data.ends_on, "The end date cannot be in the past.")
+    for milestone in data.milestones:
+        not_past(milestone.due_at, "A milestone due date cannot be in the past.", all_day=True)  # the form picks a day
+    for item in data.deliverables:
+        not_past(item.due_at, "A deliverable due date cannot be in the past.", all_day=True)
     # Limits and the disclosure default come from deal_room_settings, not from code.
     limits = conn.execute("SELECT * FROM deal_room_settings WHERE singleton").fetchone()
     if data.exclusivity_days and data.exclusivity_days > limits["max_exclusivity_days"]:
@@ -252,6 +264,10 @@ def draft_contract(deal_id: UUID, data: Terms, ctx: Context):
     if deal["status"] not in ("draft", "negotiating", "pending_signature"):
         raise conflict("The deal is no longer in contract negotiation")
     disclosure_required = check_term_limits(conn, data)
+    brief = conn.execute("""SELECT b.budget_amount FROM deals d JOIN briefs b ON b.id=d.source_brief_id
+                            WHERE d.id=%s AND b.currency=%s""", (deal_id, deal["currency"])).fetchone()
+    if brief and data.total_amount > brief["budget_amount"]:
+        raise HTTPException(422, "The contract total cannot be above the brief's budget")
     # Checked before anything changes: a draft without a payee can never be sent, and each failed attempt would
     # otherwise withdraw the last draft and leave a new one behind.
     primary_payee = conn.execute("""

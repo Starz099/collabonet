@@ -32,7 +32,7 @@ JOIN users u ON u.id=s.suggested_by_user_id"""
 class Suggestion(Input):
     platform: str | None = Field(default=None, max_length=40)
     deliverable_type: Name
-    amount: Annotated[Decimal, Field(ge=0, max_digits=14, decimal_places=2)]
+    amount: Annotated[Decimal, Field(gt=0, max_digits=14, decimal_places=2)]
     currency: Currency
     note: Note | None = None
 

@@ -13,6 +13,7 @@ from modules.rbac.legacy import OLD_FOR
 from . import directory_search
 from .access import Context, conflict, creator_grant, missing, require_creator
 from .common import audit
+from .dates import not_past
 from .schemas import Input, Name, Note
 
 router = APIRouter(prefix="/api/v1/creators/{creator_id}", tags=["creator workspace"])
@@ -368,6 +369,7 @@ def calendar(creator_id: UUID, ctx: Context):
 def add_task(creator_id: UUID, data: Task, ctx: Context):
     conn, uid = ctx
     actor = require_creator(conn, uid, creator_id, k.CREATOR_CALENDAR_ENTRIES_CREATE)
+    not_past(data.starts_at, "The entry cannot be in the past.", all_day=data.all_day)
     return conn.execute("""
         INSERT INTO calendar_entries(party,creator_id,kind,title,description,starts_at,all_day,created_by_user_id,
             created_via_manager_id)

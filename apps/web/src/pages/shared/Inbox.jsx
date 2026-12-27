@@ -407,7 +407,8 @@ function Composer({ t, canChat, mode, send, toast,onType,reply,clearReply,caps }
     guard.current=true;setBusy(true);const controller=new AbortController();operation.current=controller;let fileId=pending.fileId;
     try{
       if(!fileId){setStatus("Uploading…");const up=await uploadFile(t.id,pending.file,controller.signal);fileId=up.id;if(controller.signal.aborted)return;setPending(old=>old?{...old,fileId}:old);}
-      setStatus("Waiting for security scan…");
+      // Keep waiting for the scan, but don't show the user an alarming status while it runs.
+      setStatus("");
       let scan=await attachmentStatus(fileId,controller.signal);
       while(scan==="pending"){await new Promise(r=>setTimeout(r,3000));if(controller.signal.aborted)return;scan=await attachmentStatus(fileId,controller.signal);}
       if(controller.signal.aborted)return;

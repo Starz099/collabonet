@@ -51,3 +51,9 @@ Status: Agreed = product owner agreed; Assumed = planning assumption, not yet co
 - Browsers never get direct DB access. Never accept trust settings (issuer, JWKS) from a request.
 - File downloads need clean scan and live permission; signed URLs last 60 s. Pending uploads are copied to a new key before scanning.
 - Agency reads never reuse creator or brand endpoints; chat, payout, tax, identity never selected in agency queries.
+
+## Dates a user sets may not be in the past
+- API: `modules/workspace/dates.py` (`not_past`, `day_not_past`, `changed_not_past`, 422, 60 s slack, 1 day slack for all-day or day-only values). Edits re-check only values the caller changed. Brief and event publish also refuse an already-passed deadline or start.
+- Web: `apps/web/src/lib/dates.js` (`today`, `dayFromNow`, `nowLocal`, `isPastDay`, `isPastMoment`). Every `type="date"` or `datetime-local` that sets a future date has `min` and a submit guard. Filters (audit log, discover) stay free.
+- Team access end dates use "tomorrow or later" (existing rule), everything else allows today.
+- Related guards: dates more than 5 years ahead are refused; events last at most 14 days; applying after a brief deadline and joining a started event are refused; accepting applicants needs an open brief; contract milestones and rates must be above 0; contract due dates sit inside starts_on/ends_on; contract total may not exceed the source brief budget (same currency); reversed filter ranges give 422.

@@ -4,6 +4,7 @@ import { api as rawApi } from "../messaging/api.js";
 import { demoMode } from "../../auth.js";
 import { ORG, PEOPLE } from "../../lib/data.js";
 import { can } from "../../lib/perms.js";
+import { isPastDay, isPastMoment } from "../../lib/dates.js";
 import { apiPermissions, payoutInput, platformKey, termsBody } from "./adapters.js";
 import { endOfDayIso, queuedMessage } from "../creator-team/model.js";
 import { creatorProfileHandlers } from "../creator-profile/handlers.js";
@@ -114,6 +115,7 @@ export const HANDLERS = {
   // ---------- briefs and events ----------
   BRIEF_SAVE: async (ctx, a) => {
     const b = a.brief;
+    if (isPastDay(b.deadline)) fail("The deadline cannot be in the past.");
     await api(`${ctx.org}/briefs`, "POST", {
       title: b.title.trim(), description: b.description.trim() || b.title.trim(), budget_amount: String(b.budget),
       deadline: b.deadline ? localStart(b.deadline, "23:59") : null, branch_id: ORG.branchIds[b.branch] || null,
@@ -132,6 +134,7 @@ export const HANDLERS = {
   EVENT_SAVE: async (ctx, a) => {
     const e = a.event;
     const starts = localStart(e.date, "18:00");
+    if (isPastMoment(starts)) fail("The event cannot start in the past. Pick a later date.");
     await api(`${ctx.org}/events`, "POST", {
       title: e.title.trim(), mode: e.mode === "walkin" ? "walk_in" : "invite_only", starts_at: starts,
       ends_at: new Date(new Date(starts).getTime() + 3 * 3600000).toISOString(), venue_name: e.venue.trim(), capacity: Number(e.capacity),
@@ -169,6 +172,7 @@ export const HANDLERS = {
     const t = a.task || {};
     if (!t.title?.trim()) fail("Give the task a title.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date || "")) fail("Pick a date for the task.");
+    if (t.time ? isPastMoment(`${t.date}T${t.time}`) : isPastDay(t.date)) fail("A task cannot be scheduled in the past.");
     await api(`${ctx.side === "brand" ? ctx.org : ctx.creator}/calendar`, "POST", {
       title: t.title.trim(), starts_at: localStart(t.date, t.time), all_day: !t.time, ...(t.note?.trim() ? { description: t.note.trim() } : {}),
     });

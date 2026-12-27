@@ -5,6 +5,7 @@ import { CREATORS } from "../../lib/data.js";
 import { Button, Chip, Field, Input, Modal, Select, Textarea } from "../../components/ui.jsx";
 import { api, orgPath } from "../company-side/api.js";
 import { useResource } from "../team/common.jsx";
+import { isPastMoment, nowLocal } from "../../lib/dates.js";
 import { EventExtraFields, eventExtrasBody, eventExtrasOf } from "./FindWorkFields.jsx";
 
 const local = (iso) => (iso ? new Date(new Date(iso) - new Date(iso).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
@@ -39,6 +40,7 @@ function EventEditor({ data, base, onClose, onSaved }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError("");
+    if (!locked && (isPastMoment(f.starts_at) || isPastMoment(f.ends_at))) { setError("The event cannot start or end in the past."); return; }
     const body = { description: f.description.trim() || null, venue_name: f.venue_name.trim() || null, city: f.city.trim() || null, capacity: Number(f.capacity), ...eventExtrasBody(extra, { locked }) };
     if (!locked) Object.assign(body, { title: f.title, starts_at: new Date(f.starts_at).toISOString(), ends_at: new Date(f.ends_at).toISOString(), requires_approval: data.mode === "walk_in" ? f.requires_approval : false });
     else if (f.title !== data.title) body.title = f.title;
@@ -48,8 +50,8 @@ function EventEditor({ data, base, onClose, onSaved }) {
     <Modal open onClose={onClose} wide title="Edit event" footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={!f.title.trim() || Number(f.capacity) < 1} onClick={save}>Save</Button></>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Title" className="sm:col-span-2"><Input value={f.title} onChange={(e) => set("title", e.target.value)} /></Field>
-        <Field label="Starts" hint={locked ? "Fixed once published." : undefined}><Input type="datetime-local" disabled={locked} value={f.starts_at} onChange={(e) => set("starts_at", e.target.value)} /></Field>
-        <Field label="Ends"><Input type="datetime-local" disabled={locked} value={f.ends_at} onChange={(e) => set("ends_at", e.target.value)} /></Field>
+        <Field label="Starts" hint={locked ? "Fixed once published." : undefined}><Input type="datetime-local" min={nowLocal()} disabled={locked} value={f.starts_at} onChange={(e) => set("starts_at", e.target.value)} /></Field>
+        <Field label="Ends"><Input type="datetime-local" min={f.starts_at || nowLocal()} disabled={locked} value={f.ends_at} onChange={(e) => set("ends_at", e.target.value)} /></Field>
         <Field label="Venue"><Input value={f.venue_name} onChange={(e) => set("venue_name", e.target.value)} /></Field>
         <Field label="City"><Input value={f.city} onChange={(e) => set("city", e.target.value)} /></Field>
         <Field label="Capacity" hint={`${data.confirmed_count} confirmed so far.`}><Input type="number" min={Math.max(1, data.confirmed_count)} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} /></Field>

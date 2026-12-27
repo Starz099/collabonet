@@ -8,7 +8,7 @@ const money = (amount, currency) => (amount == null ? null : `${currency || ""} 
 const words = (s = "") => s.replaceAll("_", " ");
 
 // Each kind: the endpoint, which rows count, and how a row reads in the dialog.
-const KINDS = {
+export const KINDS = {
   active: {
     label: "Active deals", icon: Tag, all: "/brand/deals", empty: "No active deals in your view.",
     load: (org) => api(`/organizations/${org}/deals?limit=100`).then((r) => r.deals.filter((d) => d.status === "active")),
@@ -34,11 +34,10 @@ const KINDS = {
   },
 };
 
-const WAITING = new Set(["applicants", "approvals"]);
 
 export default function StatTiles({ orgId, fallback }) {
   const tiles = Object.entries(KINDS).map(([key, k]) => ({
-    key, label: k.label, icon: k.icon, value: fallback[key] ?? 0, waiting: WAITING.has(key), countFromLoad: Boolean(orgId),
+    key, label: k.label, icon: k.icon, value: fallback[key] ?? 0, countFromLoad: Boolean(orgId),
     all: k.all, empty: k.empty, load: orgId ? () => k.load(orgId).then((rows) => rows.map(k.row)) : undefined,
     to: k.all,
   }));

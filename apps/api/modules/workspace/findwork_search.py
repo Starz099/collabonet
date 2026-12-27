@@ -115,6 +115,15 @@ class Fields(Input):
                 data.pop(name)
         return data
 
+    @model_validator(mode="after")
+    def ranges(self):
+        for low, high in (("pay_min", "pay_max"), ("budget_min", "budget_max"), ("deadline_from", "deadline_to"),
+                          ("date_from", "date_to")):
+            a, b = getattr(self, low), getattr(self, high)
+            if a is not None and b is not None and a > b:
+                raise ValueError(f"{low} cannot be above {high}")
+        return self
+
 
 class Group(Input):
     op: Literal["AND", "OR"]

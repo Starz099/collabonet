@@ -12,6 +12,7 @@ from modules.rbac import keys as k
 
 from .access import Context, conflict, missing, org_grant, require_org
 from .common import audit, membership
+from .dates import changed_not_past, not_past
 from .deals import load_deal, org_deal_grant
 from .schemas import Name, Note, Patch
 
@@ -109,6 +110,11 @@ def edit_entry(org_id: UUID, entry_id: UUID, data: EntryChanges, ctx: Context):
     starts, ends = changes.get("starts_at", row["starts_at"]), changes.get("ends_at", row["ends_at"])
     if ends is not None and ends < starts:
         raise conflict("The entry cannot end before it starts")
+    all_day = bool(changes.get("all_day", row["all_day"]))
+    if "starts_at" in changes:
+        changed_not_past(changes["starts_at"], row["starts_at"], "The entry cannot start in the past.", all_day=all_day)
+    if changes.get("ends_at") is not None and changes["ends_at"] != row["ends_at"]:
+        not_past(changes["ends_at"], "The entry cannot end in the past.", all_day=all_day)
     if changes:
         assignments = ",".join(f"{column}=%s" for column in changes)
         conn.execute(f"UPDATE calendar_entries SET {assignments},updated_at=now(),updated_by_user_id=%s WHERE id=%s",
