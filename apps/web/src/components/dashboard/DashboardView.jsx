@@ -38,16 +38,16 @@ function Tip({ text, children, className, side = "bottom", align = "right" }) {
   return (
     <span className={cn("group/tip relative inline-flex", className)}>
       {children}
-      <span role="tooltip" className={cn("type-body-sm pointer-events-none absolute z-30 hidden w-max max-w-60 whitespace-normal rounded-lg bg-primary px-2.5 py-1.5 text-left font-normal normal-case text-on-primary shadow-lg group-focus-within/tip:block group-hover/tip:block", align === "left" ? "left-0" : "right-0", side === "top" ? "bottom-full mb-1" : "top-full mt-1")}>{text}</span>
+      <span role="tooltip" className={cn("type-label-sm pointer-events-none absolute z-30 hidden w-max whitespace-nowrap rounded-full bg-primary px-2.5 py-1 text-left font-normal normal-case text-on-primary shadow-card-hover group-focus-within/tip:block group-hover/tip:block", align === "left" ? "left-0" : "right-0", side === "top" ? "bottom-full mb-1" : "top-full mt-1")}>{text}</span>
     </span>
   );
 }
 
 // A link when there is a route, otherwise a button that opens the detail dialog.
-function Act({ to, detail, onOpen, className, children, ...p }) {
+function Act({ to, detail, onOpen, className, children, title: _title, ...p }) {
   const link = useLink()(to);
   if (link) return <Link to={link} className={cn(FOCUS, className)} {...p}>{children}</Link>;
-  if (!detail) return <div className={className} title={p.title}>{children}</div>;
+  if (!detail) return <div className={className}>{children}</div>;
   return <button type="button" onClick={() => onOpen(detail)} aria-haspopup="dialog" className={cn(FOCUS, "text-left", className)} {...p}>{children}</button>;
 }
 
@@ -66,15 +66,14 @@ function Tracker({ t }) {
   const cells = Math.max(1, Math.min(t.total || 25, 25));
   const scale = (n) => Math.min(cells, Math.round(((n || 0) / Math.max(t.total || cells, 1)) * cells));
   const dark = scale(t.used);
-  const lime = Math.min(cells - dark, scale(t.waiting));
   return (
-    <Act to={t.to} data-testid="event-tracker" aria-label={`${t.date}: ${t.used} of ${t.total} spots filled`} className={cn(CARD, "flex w-44 shrink-0 flex-col justify-between gap-gutter-sm self-start p-gutter-sm transition-colors hover:border-[#C9F236] hover:bg-[#C9F236] @min-[520px]:self-stretch")}>
+    <Act to={t.to} data-testid="event-tracker" aria-label={`${t.date}: ${t.used} of ${t.total} spots filled`} className={cn(CARD, "flex w-44 shrink-0 flex-col justify-start gap-gutter-sm self-start p-gutter-sm transition-colors hover:border-[#C9F236] hover:bg-[#C9F236] @min-[520px]:self-stretch")}>
       <span className="flex items-center justify-between gap-gutter-xs">
         <span className="type-label-lg flex items-center gap-1.5 text-on-surface"><CalendarDays size={14} />{t.date}</span>
         <span className="type-label-sm tabular-nums text-on-surface-variant">{t.used} / {t.total}</span>
       </span>
       <span className="grid grid-cols-5 gap-1" role="img" aria-label={`${t.used} of ${t.total} spots filled`}>
-        {Array.from({ length: cells }, (_, i) => <span key={i} className={cn("h-2 rounded-sm", i < dark ? "bg-primary" : i < dark + lime ? "bg-accent-lime" : "border border-card-border bg-surface-container-low")} />)}
+        {Array.from({ length: cells }, (_, i) => <span key={i} className={cn("h-2 rounded-sm", i < dark ? "bg-primary" : "border border-card-border bg-surface-container-low")} />)}
       </span>
     </Act>
   );
@@ -145,7 +144,7 @@ function Segments({ viz, setReadout }) {
 }
 
 const Stack = ({ viz }) => (
-  <Tip text={viz.info} side="top">
+  <Tip side="top">
     <span className="relative z-10 block h-10 w-[68px] shrink-0" tabIndex={0} aria-label={viz.info}>
       <span className="absolute left-0 top-2 h-7 w-10 -rotate-12 rounded-md border border-card-border bg-periwinkle-container" />
       <span className="absolute left-2.5 top-1.5 h-7 w-10 -rotate-6 rounded-md border border-primary bg-accent-lime" />
@@ -161,7 +160,7 @@ function Widget({ w, onOpen }) {
   return (
     <article data-testid={`widget-${w.key}`} data-tilt className={cn(CARD, "relative flex h-full flex-col justify-between gap-gutter-xs p-gutter-sm transition-colors hover:border-[#C9F236] hover:bg-[#C9F236]")}>
       {/* Covers the card; the chart buttons sit above it. */}
-      <button type="button" aria-haspopup="dialog" aria-label={`${w.label}: ${w.value}. Show details`} title={w.hint} onClick={() => onOpen(w.detail)} className={cn("absolute inset-0 rounded-xl", FOCUS)} />
+      <button type="button" aria-haspopup="dialog" aria-label={`${w.label}: ${w.value}. Show details`} onClick={() => onOpen(w.detail)} className={cn("absolute inset-0 rounded-xl", FOCUS)} />
       <header className="flex items-center justify-between gap-gutter-xs">
         <p className="type-label-lg flex min-w-0 items-center gap-1.5 text-on-surface"><span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-container-low"><Icon size={14} /></span>{w.label}</p>
         {w.badge && <span className={cn(PILL, TONES[w.badge.tone || "lime"])}>{w.badge.text}</span>}
@@ -211,7 +210,7 @@ function Actions({ a, onOpen }) {
       {!lead && <p className="type-body-md text-on-surface-variant">Nothing needs your action.</p>}
       {lead && (
         <div className="flex flex-wrap items-center justify-between gap-gutter-sm rounded-xl bg-accent-lime p-gutter-sm text-on-accent-lime">
-          <Tip text={lead.hint} align="left"><span tabIndex={0} className={cn("min-w-0 rounded", FOCUS)}><span className="type-label-lg block">{lead.label}</span><span className="type-body-sm block opacity-80">{lead.sub}</span></span></Tip>
+          <Tip align="left"><span tabIndex={0} className={cn("min-w-0 rounded", FOCUS)}><span className="type-label-lg block">{lead.label}</span><span className="type-body-sm block opacity-80">{lead.sub}</span></span></Tip>
           <span className="flex shrink-0 items-center gap-gutter-sm">
             {lead.names?.length > 0 && <span className="flex -space-x-2">{lead.names.slice(0, 3).map((n, i) => <Tip key={`${n}-${i}`} text={n}><Avatar name={n} size={28} className="border-2 border-accent-lime" /></Tip>)}</span>}
             {cta(lead, true)}
@@ -221,7 +220,7 @@ function Actions({ a, onOpen }) {
       {rest.length > 0 && (
         <div className="grid grid-cols-1 gap-gutter-xs @min-[520px]:grid-cols-2">
           {rest.slice(0, 6).map((i, n) => (
-            <div key={`${i.label}-${n}`} title={i.hint} className={cn(INSET, "flex items-center justify-between gap-gutter-sm p-gutter-sm transition-colors hover:border-primary/30")}>
+            <div key={`${i.label}-${n}`} className={cn(INSET, "flex items-center justify-between gap-gutter-sm p-gutter-sm transition-colors hover:border-primary/30")}>
               <span className="min-w-0"><span className="type-label-lg block truncate text-on-surface">{i.label}</span><span className="type-body-sm block truncate text-on-surface-variant">{i.sub}</span></span>
               {cta(i)}
             </div>
@@ -271,7 +270,7 @@ function Pipeline({ p, onOpen }) {
           </li>
         ))}
       </ul>
-      <Act to={p.to} detail={p.detail} onOpen={onOpen} className="flex w-full items-center justify-between rounded border-t border-card-border pt-gutter-xs text-on-surface hover:opacity-70">
+      <Act to={p.to} detail={p.detail} onOpen={onOpen} title={p.hint || "View full pipeline"} className="flex w-full items-center justify-between rounded border-t border-card-border pt-gutter-xs text-on-surface hover:opacity-70">
         <span className="type-label-lg">View full pipeline</span><ArrowRight size={17} />
       </Act>
     </Section>
@@ -316,7 +315,7 @@ function Pending({ p, onOpen }) {
         <ul className="divide-y divide-card-border">
           {p.rows.map((r) => (
             <li key={r.key}>
-              <Act to={r.to} detail={r.detail} onOpen={onOpen} title={r.hint || r.label} className="flex w-full items-center justify-between gap-gutter-sm rounded py-1.5 hover:bg-surface-container-low">
+              <Act to={r.to} detail={r.detail} onOpen={onOpen} className="flex w-full items-center justify-between gap-gutter-sm rounded py-1.5 hover:bg-surface-container-low">
                 <span className="type-body-md truncate text-on-surface">{r.label}</span>
                 <span className={cn(PILL, TONES.muted)}>{r.pill}</span>
               </Act>
@@ -361,7 +360,7 @@ function DetailDialog({ detail, onClose, view, retry }) {
               <>
                 <span className="min-w-0">
                   <span className="type-title-md block truncate text-on-surface">{r.title}</span>
-                  {r.meta?.filter(Boolean).length > 0 && <span className="type-body-sm block text-on-surface-variant">{r.meta.filter(Boolean).join(" � ")}</span>}
+                  {r.meta?.filter(Boolean).length > 0 && <span className="type-body-sm block text-on-surface-variant">{r.meta.filter(Boolean).join(" · ")}</span>}
                   {r.note && <span className="type-body-sm mt-1 line-clamp-2 block text-on-surface-variant">{r.note}</span>}
                 </span>
                 {r.chip && <span className={cn(PILL, TONES.muted)}>{capital(r.chip)}</span>}
@@ -375,6 +374,7 @@ function DetailDialog({ detail, onClose, view, retry }) {
     </Modal>
   );
 }
+
 
 // Pointer-driven 3D tilt for cards marked data-tilt. Small angles, reset on leave.
 function tilt(e) {
@@ -391,30 +391,30 @@ function tilt(e) {
 function untilt(e) {
   e.currentTarget.querySelectorAll("[data-tilt]").forEach((el) => { el.style.removeProperty("--tx"); el.style.removeProperty("--ty"); });
 }
-
-// Several events sit as a deck. Every card is rendered in the same grid cell and moved by its place in the stack, so switching animates:
-// the chosen card rises over the front one while the old front card slides back into the pile.
+// Several events sit as a deck: the front card is shown in full, the rest peek out above it. Back cards pop on hover and the shuffle is animated.
 function SpotlightStack({ items, onOpen }) {
   const [top, setTop] = useState(0);
   const n = items.length;
   const show = Math.min(n - 1, 2);
-  const next = () => setTop((t) => (t + 1) % n);
+  const goTo = (to) => setTop(to);
+  const next = () => goTo((top + 1) % n);
+  const place = (k) => {
+    const p = (k - top + n) % n;
+    const s = Math.min(p, 2);
+    return {
+      transform: `translateY(${-s * 5}px) scale(${1 - s * 0.025})`, opacity: p > 2 ? 0 : 1, zIndex: n - p,
+      filter: p === 0 ? "none" : `brightness(${1 - s * 0.04})`, pointerEvents: p > 2 ? "none" : "auto",
+    };
+  };
   return (
     <div className="@container">
-      <div className="grid" style={{ paddingTop: show * 14 }}>
+      <div className="grid" style={{ paddingTop: show * 5 }}>
         {items.map((s, k) => {
-          const p = (k - top + n) % n;
-          const front = p === 0;
+          const live = k === top;
           return (
-            <div key={k} onClick={front ? undefined : () => setTop(k)} role={front ? undefined : "button"} aria-label={front ? undefined : `Show event: ${s.title}`}
-              ref={(el) => { if (el) front ? el.removeAttribute("inert") : el.setAttribute("inert", ""); }}
-              className={cn("deck-card col-start-1 row-start-1 origin-top", !front && "cursor-pointer")}
-              style={{
-                zIndex: n - p, opacity: p > 2 ? 0 : 1, pointerEvents: p > 2 ? "none" : "auto",
-                transform: `translateY(${-Math.min(p, 2) * 14}px) scale(${1 - Math.min(p, 2) * 0.04})`,
-                filter: front ? "none" : `brightness(${1 - Math.min(p, 2) * 0.04})`,
-              }}>
-              <div className={cn("h-full", !front && "pointer-events-none")}><Spotlight s={s} onOpen={onOpen} /></div>
+            <div key={k} onClick={live ? undefined : () => goTo(k)} role={live ? undefined : "button"} aria-label={live ? undefined : `Show event: ${s.title}`}
+              className={cn("deck-card col-start-1 row-start-1 origin-top", !live && "deck-back cursor-pointer")} style={place(k)}>
+              <div ref={(el) => { if (el) (live ? el.removeAttribute("inert") : el.setAttribute("inert", "")); }} className={cn("h-full", !live && "pointer-events-none")}><Spotlight s={s} onOpen={onOpen} /></div>
             </div>
           );
         })}
