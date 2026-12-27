@@ -29,3 +29,8 @@ venv/
 .wrangler/
 
 .neon
+
+# local dev server logs
+api.err
+api.out
+web.out
