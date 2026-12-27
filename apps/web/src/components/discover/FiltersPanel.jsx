@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Copy, Lock, Plus, X } from "lucide-react";
 import { FILTER_BY_ID, GROUPS, advCount, optionsFor } from "../../lib/discover.js";
-import { Button } from "../ui.jsx";
+import { Button, Select } from "../ui.jsx";
 import { FilterEditor } from "./FilterControls.jsx";
 import { cn } from "../../lib/cn.js";
 
@@ -41,12 +41,12 @@ function ConditionPicker({ addable, catalog, onPick }) {
   const grouped = new Set(groups.flatMap((g) => g.items.map((e) => e.def.id)));
   const other = addable.filter((e) => !grouped.has(e.def.id));
   return (
-    <select aria-label="Add condition" className="h-8 max-w-44 rounded-lg border border-line bg-white px-2 text-xs" value="" onChange={(e) => { if (e.target.value) onPick(e.target.value); }}>
+    <Select aria-label="Add condition" className="h-8 max-w-44 rounded-lg border border-line bg-white px-2 text-xs" value="" onChange={(e) => { if (e.target.value) onPick(e.target.value); }}>
       <option value="">Add condition…</option>
       {catalog.groupConditions
         ? <>{groups.map((g) => <optgroup key={g.key} label={g.label}>{g.items.map(option)}</optgroup>)}{other.length > 0 && <optgroup label="Other">{other.map(option)}</optgroup>}</>
         : addable.map(option)}
-    </select>
+    </Select>
   );
 }
 

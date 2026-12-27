@@ -32,7 +32,7 @@ export default function RosterTable({ orgId, renderExtra }) {
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-muted">
+      <div className="mb-3 flex flex-wrap items-center gap-3 px-[26px] text-sm text-muted">
         <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-ink" checked={showEnded} onChange={(e) => setShowEnded(e.target.checked)} />Show ended relationships</label>
         {can.export && <Button size="sm" variant="secondary" className="ml-auto" disabled={quota.remaining === 0} title={quota.remaining === 0 ? "Daily export limit reached" : ""} onClick={exportRoster}><Download size={13} />Export ({quota.remaining} of {quota.daily_limit} left today)</Button>}
       </div>
@@ -49,12 +49,12 @@ export default function RosterTable({ orgId, renderExtra }) {
                 {r.ended_at && <p className="mt-1 text-xs text-muted">Ended {day(r.ended_at)}: {label(options.end_reasons, r.end_reason)}.{r.preferred_contact_name && r.preferred_contact_until ? ` ${r.preferred_contact_name} is the preferred contact until ${day(r.preferred_contact_until)}.` : ""}</p>}
                 {!r.ended_at && r.preferred_contact_name && r.preferred_contact_until && new Date(r.preferred_contact_until) > new Date() && <p className="mt-1 text-xs text-muted">Preferred contact until {day(r.preferred_contact_until)}: {r.preferred_contact_name}</p>}
               </div>
-              <Chip tone={r.ended_at ? "muted" : r.claim_state === "engaged" ? "ok" : "info"}>{r.ended_at ? "Ended" : r.claim_state ? r.claim_state : "Worked with"}</Chip>
+              <div className="flex w-28 shrink-0 justify-start"><Chip tone={r.ended_at ? "muted" : r.claim_state === "engaged" ? "ok" : "info"}>{r.ended_at ? "Ended" : r.claim_state ? r.claim_state : "Worked with"}</Chip></div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "notes", row: r })}><StickyNote size={13} />Notes{r.note_count ? ` (${r.note_count})` : ""}</Button>
                 {can.tags && <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "tags", row: r })}><Tag size={13} />Tags</Button>}
                 {can.end && !r.ended_at && <Button size="sm" variant="ghost" onClick={() => setModal({ kind: "end", row: r })}><UserMinus size={13} />End</Button>}
-                {renderExtra?.(r)}
+                <div className="flex w-40 shrink-0 items-center justify-end gap-1.5">{renderExtra?.(r)}</div>
               </div>
             </div>
           ))}

@@ -2,6 +2,7 @@
 // sort, and the full FiltersPanel (grouped filters, Must / Nice to have, Advanced AND/OR, live count).
 // `compact` puts search, filters, Flexible and Sort on one row (Network keeps it pinned while the list scrolls).
 import { useState } from "react";
+import { Select } from "../../components/ui.jsx";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { FILTER_BY_ID, advCount, emptyAdv, entriesFor, filterLabel, isEmptyValue, optionsFor } from "../../lib/discover.js";
 import { FilterEditor, Popover } from "../../components/discover/FilterControls.jsx";
@@ -61,10 +62,10 @@ export default function CreatorFilters({
   );
   const sortSelect = (catalog.sorts || []).length > 0 && (
     <label className="type-body-sm flex shrink-0 items-center gap-1.5 text-on-surface-variant">Sort
-      <select value={sort || (catalog.sorts.find((s) => s.is_default) || catalog.sorts[0]).key} onChange={(e) => setSort(e.target.value)}
+      <Select value={sort || (catalog.sorts.find((s) => s.is_default) || catalog.sorts[0]).key} onChange={(e) => setSort(e.target.value)}
         className="type-label-sm h-8 rounded-full border border-card-border bg-surface-container-lowest px-3 text-on-surface outline-none hover:bg-surface-container-low focus:border-primary">
         {catalog.sorts.filter((s) => s.allowed !== false).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-      </select>
+      </Select>
     </label>
   );
   const chips = live.length > 0 && (

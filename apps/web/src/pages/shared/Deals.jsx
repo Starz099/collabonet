@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, ArrowUpDown, Lock } from "lucide-react";
+import { motion } from "motion/react";
 import { useApp } from "../../store.jsx";
 import { creatorById } from "../../lib/data.js";
 import { brandScope } from "../../lib/scope.js";
@@ -19,6 +20,7 @@ const SORTS = {
 
 export default function Deals() {
   const { state, session } = useApp();
+  const nav = useNavigate();
   const [tab, setTab] = useState("all");
   const [sort, setSort] = useState("stage");
   const isBrand = session.persona === "brand";
@@ -42,12 +44,13 @@ export default function Deals() {
       {list.length === 0 ? <Empty title="No deals here" text={isBrand ? "Accept an application or an invite, then open the deal room from the thread." : "Deals start when a brand accepts your application, or you accept an invite."} /> : (
         <div className="@container">
           <div className="grid grid-cols-1 items-start gap-gutter-lg @min-[800px]:grid-cols-2">
-            {list.map((d) => {
+            {list.map((d, n) => {
               const cr = creatorById(d.creatorId);
               const na = nextAction(d);
               const stage = stageOf(d);
               return (
-                <Link key={d.id} to={`${base}/deals/${d.id}`} className="group flex min-w-0 flex-col justify-between gap-gutter-md rounded-xl border border-card-border bg-surface-container-lowest p-gutter-lg transition-colors hover:border-primary/30">
+                <motion.div key={d.id} className="min-w-0" initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1], delay: Math.min(n, 8) * 0.05 }}>
+                <div onClick={() => nav(`${base}/deals/${d.id}`)} className="group flex min-w-0 cursor-pointer flex-col justify-between gap-gutter-md rounded-xl border border-card-border bg-surface-container-lowest p-gutter-lg transition-colors duration-200 hover:border-primary">
                   <div className="flex items-start justify-between gap-gutter-sm">
                     <div className="flex min-w-0 items-center gap-gutter-sm">
                       <Avatar name={(isBrand ? cr.name : d.orgName) || d.title} size={40} className={cn("border-transparent", d.status === "disputed" ? "bg-unread-container text-on-unread-container" : "bg-periwinkle-container text-on-periwinkle-container")} />
@@ -68,12 +71,22 @@ export default function Deals() {
                     </div>
                     <div className="flex items-center justify-between gap-gutter-md">
                       <div role="img" aria-label={`Stage ${stage + 1} of 6`} className="grid flex-1 grid-cols-6 gap-gutter-xs">
-                        {STAGES.map((s, i) => <span key={s} className={cn("h-1.5 rounded-full", i <= stage ? "bg-primary" : "bg-surface-container")} />)}
+                        {STAGES.map((s, i) => (
+                          <span key={s} className="group/seg relative flex h-5 items-center">
+                            <span className="block w-full origin-center transition-transform duration-150 ease-out group-hover/seg:scale-y-[1.5]">
+                              {i <= stage
+                                ? <motion.span className="block h-1.5 origin-left rounded-full bg-primary" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1], delay: 0.25 + Math.min(n, 8) * 0.05 + i * 0.07 }} />
+                                : <span className="block h-1.5 rounded-full bg-surface-container" />}
+                            </span>
+                            <span aria-hidden className="pointer-events-none absolute left-1/2 top-full z-10 -mt-0.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-primary px-2 py-1 text-xs text-on-primary opacity-0 transition-opacity duration-150 group-hover/seg:opacity-100">{`Step ${i + 1}: ${s} · ${i < stage ? "Done" : i === stage ? "In progress" : "Not started"}`}</span>
+                          </span>
+                        ))}
                       </div>
-                      <span className="type-label-md inline-flex h-9 shrink-0 items-center gap-gutter-xs rounded-lg border border-card-border bg-surface-container-low px-gutter-md text-on-surface transition-colors group-hover:bg-surface-container">Open workspace<ArrowRight size={14} /></span>
+                      <Link to={`${base}/deals/${d.id}`} onClick={(e) => e.stopPropagation()} className="type-label-md inline-flex h-9 shrink-0 items-center gap-gutter-xs rounded-lg border border-card-border bg-surface-container-low px-gutter-md text-on-surface transition-colors hover:border-primary hover:bg-primary hover:text-on-primary">Open workspace<ArrowRight size={14} className="transition-transform duration-200 group-hover:translate-x-1" /></Link>
                     </div>
                   </div>
-                </Link>
+                </div>
+                </motion.div>
               );
             })}
           </div>

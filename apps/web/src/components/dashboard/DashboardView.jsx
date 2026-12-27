@@ -67,13 +67,13 @@ function Tracker({ t }) {
   const scale = (n) => Math.min(cells, Math.round(((n || 0) / Math.max(t.total || cells, 1)) * cells));
   const dark = scale(t.used);
   return (
-    <Act to={t.to} data-testid="event-tracker" aria-label={`${t.date}: ${t.used} of ${t.total} spots filled`} className={cn(CARD, "flex w-44 shrink-0 flex-col justify-start gap-gutter-sm self-start p-gutter-sm transition-colors hover:border-[#C9F236] hover:bg-[#C9F236] @min-[520px]:self-stretch")}>
+    <Act to={t.to} data-testid="event-tracker" aria-label={`${t.date}: ${t.used} of ${t.total} spots filled`} className={cn(CARD, "trk flex w-44 shrink-0 flex-col justify-start gap-gutter-sm self-start p-gutter-sm transition-[color,background-color,border-color,translate,box-shadow] duration-300 ease-[cubic-bezier(.34,1.56,.64,1)] hover:-translate-y-1 hover:border-[#C9F236] hover:bg-[#C9F236] hover:shadow-card-hover @min-[520px]:self-stretch")}>
       <span className="flex items-center justify-between gap-gutter-xs">
         <span className="type-label-lg flex items-center gap-1.5 text-on-surface"><CalendarDays size={14} />{t.date}</span>
         <span className="type-label-sm tabular-nums text-on-surface-variant">{t.used} / {t.total}</span>
       </span>
       <span className="grid grid-cols-5 gap-1" role="img" aria-label={`${t.used} of ${t.total} spots filled`}>
-        {Array.from({ length: cells }, (_, i) => <span key={i} className={cn("h-2 rounded-sm", i < dark ? "bg-primary" : "border border-card-border bg-surface-container-low")} />)}
+        {Array.from({ length: cells }, (_, i) => <span key={i} style={{ "--i": i }} className={cn("h-2 rounded-sm", i < dark ? "bg-primary" : "border border-card-border bg-surface-container-low")} />)}
       </span>
     </Act>
   );
@@ -162,12 +162,12 @@ function Widget({ w, onOpen }) {
       {/* Covers the card; the chart buttons sit above it. */}
       <button type="button" aria-haspopup="dialog" aria-label={`${w.label}: ${w.value}. Show details`} onClick={() => onOpen(w.detail)} className={cn("absolute inset-0 rounded-xl", FOCUS)} />
       <header className="flex items-center justify-between gap-gutter-xs">
-        <p className="type-label-lg flex min-w-0 items-center gap-1.5 text-on-surface"><span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-container-low"><Icon size={14} /></span>{w.label}</p>
+        <p className="type-label-lg flex min-w-0 items-center gap-1.5 font-normal text-on-surface"><span className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-container-low"><Icon size={14} /></span>{w.label}</p>
         {w.badge && <span className={cn(PILL, TONES[w.badge.tone || "lime"])}>{w.badge.text}</span>}
       </header>
       <div className={cn("flex justify-between gap-gutter-sm", wide ? "items-baseline" : "items-end")}>
         <div className="min-w-0">
-          <p className="type-headline-md tabular-nums text-on-surface" data-testid={`value-${w.key}`}>{w.value}</p>
+          <p className="type-headline-md font-normal tabular-nums text-on-surface" data-testid={`value-${w.key}`}>{w.value}</p>
           {!wide && <p className="type-body-sm truncate text-on-surface-variant" data-testid={`readout-${w.key}`}>{readout || w.caption}</p>}
         </div>
         {wide && <p className="type-body-sm truncate text-on-surface-variant" data-testid={`readout-${w.key}`}>{readout || w.caption}</p>}
@@ -177,7 +177,7 @@ function Widget({ w, onOpen }) {
       {wide && (
         <>
           <Segments viz={w.viz} setReadout={setReadout} />
-          <p className="type-label-sm flex justify-between gap-gutter-xs text-on-surface-variant"><span>{w.viz.left}</span><span>{w.viz.right}</span></p>
+          <p className="type-label-sm flex justify-between gap-gutter-xs font-normal text-on-surface-variant"><span>{w.viz.left}</span><span>{w.viz.right}</span></p>
         </>
       )}
     </article>
@@ -239,7 +239,7 @@ function Deals({ d }) {
         <ul className="divide-y divide-card-border">
           {d.items.map((x) => (
             <li key={x.id}>
-              <Act to={x.to} title={x.hint} className={cn("flex w-full flex-wrap items-center justify-between gap-gutter-sm rounded py-1.5 hover:bg-surface-container-low")}>
+              <Act to={x.to} title={x.hint} className={cn("flex w-full flex-wrap items-center justify-between gap-gutter-sm -mx-2 rounded-lg px-2 py-1.5 hover:bg-surface-container-low")}>
                 <span className="flex min-w-0 flex-1 basis-56 items-center gap-gutter-sm">
                   <Avatar name={x.name} size={32} />
                   <span className="min-w-0"><span className="type-title-md block truncate text-on-surface">{x.title}</span><span className="type-body-sm block truncate text-on-surface-variant">{x.sub}</span></span>
@@ -263,7 +263,7 @@ function Pipeline({ p, onOpen }) {
       <ul className="divide-y divide-card-border">
         {p.rows.map((r) => (
           <li key={r.key}>
-            <Act to={r.to} detail={r.detail} onOpen={onOpen} title={r.hint || `Open ${r.text}`} className="flex w-full items-center gap-gutter-sm rounded py-1.5 hover:bg-surface-container-low">
+            <Act to={r.to} detail={r.detail} onOpen={onOpen} title={r.hint || `Open ${r.text}`} className="flex w-full items-center gap-gutter-sm -mx-2 rounded-lg px-2 py-1.5 hover:bg-surface-container-low">
               <span className="grid size-6 shrink-0 place-items-center rounded-full bg-periwinkle-container/60 text-on-periwinkle-container"><r.icon size={14} /></span>
               <span className="type-body-md text-on-surface"><span className="font-semibold tabular-nums">{r.count}</span> {r.text}</span>
             </Act>
@@ -315,7 +315,7 @@ function Pending({ p, onOpen }) {
         <ul className="divide-y divide-card-border">
           {p.rows.map((r) => (
             <li key={r.key}>
-              <Act to={r.to} detail={r.detail} onOpen={onOpen} className="flex w-full items-center justify-between gap-gutter-sm rounded py-1.5 hover:bg-surface-container-low">
+              <Act to={r.to} detail={r.detail} onOpen={onOpen} className="flex w-full items-center justify-between gap-gutter-sm -mx-2 rounded-lg px-2 py-1.5 hover:bg-surface-container-low">
                 <span className="type-body-md truncate text-on-surface">{r.label}</span>
                 <span className={cn(PILL, TONES.muted)}>{r.pill}</span>
               </Act>

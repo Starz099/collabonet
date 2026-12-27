@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { useTabSwitch } from "./useTabSwitch.js";
-import { Fingerprint, Lock, X, Check } from "lucide-react";
+import { Fingerprint, Lock, X, Check, ChevronDown } from "lucide-react";
 import { cn } from "../lib/cn.js";
 import { BlurFade } from "./magicui/blur-fade.jsx";
 import { ShellTitle, ShellHeading } from "./ShellTitle.jsx";
@@ -118,19 +118,19 @@ export function Modal({ open, onClose, title, children, footer, wide }) {
   return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={onClose}>
+        <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} onMouseDown={onClose}>
           <motion.div
             role="dialog" aria-modal="true"
             initial={{ y: 16, scale: 0.96, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 8, scale: 0.98, opacity: 0 }} transition={{ type: "spring", stiffness: 420, damping: 32 }}
-            className={cn("max-h-[90vh] w-full overflow-auto rounded-xl border border-card-border bg-surface-container-lowest shadow-card-hover", wide ? "max-w-2xl" : "max-w-md")}
+            className={cn("flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-card-border bg-surface-container-lowest shadow-2xl ring-1 ring-black/5", wide ? "max-w-2xl" : "max-w-md")}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-card-border px-gutter-xl py-gutter-lg">
-              <h2 className="type-title-lg text-on-surface">{title}</h2>
-              <button type="button" aria-label="Close" onClick={onClose} className="grid size-8 place-items-center rounded-full text-on-surface-variant hover:bg-surface-container-low"><X size={16} /></button>
+            <div className="flex shrink-0 items-center justify-between gap-gutter-md border-b border-card-border px-gutter-xl py-gutter-lg">
+              <h2 className="type-title-lg min-w-0 truncate text-on-surface">{title}</h2>
+              <button type="button" aria-label="Close" onClick={onClose} className="press grid size-9 shrink-0 place-items-center rounded-full border border-card-border bg-surface-container-lowest text-on-surface-variant transition-colors hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"><X size={16} /></button>
             </div>
-            <div className="px-gutter-xl py-gutter-lg">{children}</div>
-            {footer && <div className="flex justify-end gap-2 border-t border-card-border bg-surface-container-low px-gutter-xl py-gutter-md">{footer}</div>}
+            <div className="min-h-0 flex-1 overflow-y-auto px-gutter-xl py-gutter-lg">{children}</div>
+            {footer && <div className="flex shrink-0 flex-wrap items-center justify-end gap-gutter-sm border-t border-card-border bg-surface-container-low px-gutter-xl py-gutter-md [&>button]:h-10 [&>button]:min-w-24 [&>button]:px-5">{footer}</div>}
           </motion.div>
         </motion.div>
       )}
@@ -183,7 +183,84 @@ export const Field = ({ label, hint, children, className }) => (
 const inputCls = "w-full border border-card-border bg-surface-container-lowest px-4 py-2 text-sm text-on-surface outline-none transition-colors duration-state-change ease-state-change placeholder:text-on-surface-variant/70 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:bg-surface-container";
 export const Input = ({ className, ...p }) => <input className={cn(inputCls, "h-10 rounded-full", className)} {...p} />;
 export const Textarea = ({ className, ...p }) => <textarea className={cn(inputCls, "min-h-20 rounded-lg", className)} {...p} />;
-export const Select = ({ className, children, ...p }) => <select className={cn(inputCls, "h-10 rounded-full pr-8", className)} {...p}>{children}</select>;
+// Custom dropdown with the native <select> API: <option> children, value, onChange(e) where
+// e.target.value is set. The list is a rounded floating card (same look as the inbox menu).
+const nodeText = (n) => Children.toArray(n).map((c) => (isValidElement(c) ? nodeText(c.props.children) : String(c))).join("");
+const collectOptions = (children, out = []) => {
+  Children.forEach(children, (c) => {
+    if (!isValidElement(c)) return;
+    if (c.type === Fragment) collectOptions(c.props.children, out);
+    else if (c.type === "optgroup") { out.push({ header: true, value: "\u0000" + c.props.label, label: String(c.props.label ?? ""), disabled: true }); collectOptions(c.props.children, out); }
+    else if (c.type === "option") out.push({ value: String(c.props.value ?? nodeText(c.props.children)), label: nodeText(c.props.children), disabled: !!c.props.disabled });
+  });
+  return out;
+};
+export function Select({ className, children, value, onChange, disabled, name, id, placeholder, ...p }) {
+  const opts = collectOptions(children);
+  const real = opts.filter((o) => !o.header);
+  const cur = real.find((o) => o.value === String(value ?? "")) || (value === undefined || value === "" ? real[0] : undefined);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [pos, setPos] = useState(null);
+  const btn = useRef(null);
+  const list = useRef(null);
+  const close = () => { setOpen(false); setPos(null); };
+  const choose = (o) => { if (o.disabled) return; close(); btn.current?.focus(); if (o.value !== String(value ?? "")) onChange?.({ target: { value: o.value, name, id }, currentTarget: { value: o.value, name, id } }); };
+  const openMenu = () => { if (disabled) return; setActive(Math.max(0, opts.findIndex((o) => !o.header && o.value === cur?.value))); setOpen(true); };
+  useLayoutEffect(() => {
+    if (!open || !btn.current) return;
+    const r = btn.current.getBoundingClientRect();
+    const h = Math.min(list.current?.scrollHeight ?? 280, 288) + 8;
+    const up = window.innerHeight - r.bottom < h && r.top > window.innerHeight - r.bottom;
+    setPos({ left: Math.min(r.left, Math.max(8, window.innerWidth - Math.max(r.width, 180) - 8)), minWidth: r.width, ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }) });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (!btn.current?.contains(e.target) && !list.current?.contains(e.target)) close(); };
+    const out = (e) => { if (!list.current?.contains(e.target)) close(); };
+    document.addEventListener("mousedown", away);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", out, true);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("resize", close); window.removeEventListener("scroll", out, true); };
+  }, [open]);
+  useEffect(() => { if (open && pos) list.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: "nearest" }); }, [active, open, pos]);
+  const step = (d) => { let i = active; for (let n = 0; n < opts.length; n++) { i = (i + d + opts.length) % opts.length; if (!opts[i].disabled) break; } setActive(i); };
+  const onKey = (e) => {
+    if (disabled) return;
+    if (!open) { if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); openMenu(); } return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+    else if (e.key === "Home") { e.preventDefault(); setActive(opts.findIndex((o) => !o.header)); }
+    else if (e.key === "End") { e.preventDefault(); setActive(opts.length - 1 - [...opts].reverse().findIndex((o) => !o.header)); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (opts[active]) choose(opts[active]); }
+    else if (e.key === "Tab") close();
+  };
+  return (
+    <>
+      <button type="button" ref={btn} id={id} role="combobox" aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => (open ? close() : openMenu())} onKeyDown={onKey}
+        className={cn(inputCls, "relative flex h-10 items-center rounded-full pr-8 text-left", className)} {...p}>
+        <span className={cn("min-w-0 flex-1 truncate", !cur && "text-on-surface-variant/70")}>{cur ? cur.label : placeholder || ""}</span>
+        <ChevronDown size={14} aria-hidden="true" className={cn("pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant transition-transform", open && "rotate-180")} />
+      </button>
+      {name && <input type="hidden" name={name} value={cur?.value ?? ""} />}
+      {open && createPortal(
+        <div ref={list} role="listbox" style={pos ? { position: "fixed", ...pos } : { position: "fixed", visibility: "hidden", top: 0, left: 0 }}
+          className="pop-in-left pop-in z-[1000] max-h-72 w-max max-w-[min(24rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-white p-2 shadow-[0_12px_32px_-8px_rgb(0_0_0/.25)]">
+          {opts.map((o, i) => o.header ? (
+            <p key={o.value} className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant first:pt-0">{o.label}</p>
+          ) : (
+            <button type="button" role="option" key={o.value + i} aria-selected={o.value === cur?.value} data-active={i === active} disabled={o.disabled}
+              onMouseEnter={() => setActive(i)} onClick={() => choose(o)}
+              className={cn("flex w-full items-center justify-between gap-6 rounded-lg px-3 py-2 text-left text-[15px] text-on-surface transition-colors disabled:cursor-not-allowed disabled:opacity-40", i === active && "bg-soft", o.value === cur?.value && "font-semibold")}>
+              <span className="min-w-0 flex-1">{o.label}</span>
+              {o.value === cur?.value && <Check size={14} aria-hidden="true" className="shrink-0" />}
+            </button>
+          ))}
+        </div>, document.body)}
+    </>
+  );
+}
 
 export function Toggle({ checked, onChange, disabled }) {
   return (

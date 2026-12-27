@@ -11,7 +11,7 @@ import {
   FILTER_BY_ID, advCount, campaignFilters, campaignOf, emptyAdv, entriesFor, filterLabel, filterObject, fitChecklist,
   fromFilterObject, isEmptyValue, optionsFor, parseQuery,
 } from "../../lib/discover.js";
-import { Button, Empty, Input, Modal } from "../../components/ui.jsx";
+import { Button, Empty, Input, Modal, Select } from "../../components/ui.jsx";
 import { ShellTitle, ShellHeading } from "../../components/ShellTitle.jsx";
 import { BlockedActions, InviteModal } from "../../components/InviteFlow.jsx";
 import HandoffInbox from "../../features/collisions/HandoffInbox.jsx";
@@ -256,16 +256,16 @@ function DiscoverPage() {
           <div className="flex shrink-0 flex-wrap items-center gap-gutter-xs">
             {p.scope === "org" ? (
               <div className="relative">
-                <select aria-label="Branch" className={cn(pill, "type-body-sm pl-3.5 pr-8")} value={session.branch} onChange={(e) => setBranchView(e.target.value)}><option>All branches</option>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</select>
+                <Select aria-label="Branch" className={cn(pill, "type-body-sm pl-3.5 pr-8")} value={session.branch} onChange={(e) => setBranchView(e.target.value)}><option>All branches</option>{ORG.branches.map((b) => <option key={b}>{b}</option>)}</Select>
                 <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
               </div>
             ) : <span className="type-body-sm inline-flex h-11 items-center rounded-full border border-card-border bg-surface-container-lowest px-3.5 text-on-surface">Branch: {p.branch}</span>}
             <div className={cn(pill, "relative flex items-center pl-3.5")}>
               <label htmlFor="searching-for" className="type-body-sm shrink-0 text-on-surface"><span className="sr-only">Searching for, </span>Brief:</label>
-              <select id="searching-for" className="type-body-sm h-full max-w-56 cursor-pointer appearance-none truncate bg-transparent pl-1 pr-8 text-on-surface outline-none" value={campaign ? campaignKey : ""} onChange={(e) => pickCampaign(e.target.value)}>
+              <Select id="searching-for" className="type-body-sm h-full max-w-56 cursor-pointer appearance-none truncate bg-transparent pl-1 pr-8 text-on-surface outline-none" value={campaign ? campaignKey : ""} onChange={(e) => pickCampaign(e.target.value)}>
                 <option value="">No campaign</option>
                 {["Briefs", "Events"].map((g) => campaignOptions.some((o) => o.group === g) && <optgroup key={g} label={g}>{campaignOptions.filter((o) => o.group === g).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</optgroup>)}
-              </select>
+              </Select>
               <ChevronDown size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant" />
             </div>
             <SavedSearchMenu searches={visibleSearches} history={history} person={p} canSave={canList} canSaveNow={live.length > 0 || !!text.trim() || !!campaign}
@@ -357,7 +357,7 @@ function DiscoverPage() {
           {sorts.length > 1 && (
             <label className="type-body-sm ml-auto inline-flex items-center gap-1.5 text-on-surface-variant">Sort
               <span className="relative">
-                <select className="type-label-sm h-8 appearance-none rounded-full border border-card-border bg-surface-container-lowest pl-3 pr-7 text-on-surface outline-none hover:bg-surface-container-low focus:border-primary" value={sortKey} onChange={(e) => setSort(e.target.value)}>{sorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select>
+                <Select className="type-label-sm h-8 appearance-none rounded-full border border-card-border bg-surface-container-lowest pl-3 pr-7 text-on-surface outline-none hover:bg-surface-container-low focus:border-primary" value={sortKey} onChange={(e) => setSort(e.target.value)}>{sorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</Select>
                 <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant" />
               </span>
             </label>

@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { Select } from "../../components/ui.jsx";
 import { cn } from "../../lib/cn.js";
 import { ShellTitle, ShellHeading } from "../../components/ShellTitle.jsx";
 
@@ -21,14 +22,14 @@ export default function MessagingShell({ account, side, online, demo = false, ch
           {status}
         </span>
         {sides.length > 1 && (
-          <select
+          <Select
             aria-label="Inbox workspace"
             className="type-label-md rounded-full border border-card-border bg-surface-container-lowest px-gutter-md py-1 text-on-surface"
             value={side}
             onChange={(e) => nav("/" + e.target.value + "/inbox")}
           >
             {sides.map((s) => <option key={s}>{s}</option>)}
-          </select>
+          </Select>
         )}
       </ShellTitle>
       <div className="min-h-0 flex-1">{children}</div>

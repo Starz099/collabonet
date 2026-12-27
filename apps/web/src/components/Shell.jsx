@@ -8,7 +8,7 @@ import { useApp } from "../store.jsx";
 import { useAuth } from "../features/account/AuthContext.jsx";
 import { navFor, groupNav, canAny, ORG } from "../lib/perms.js";
 import { ORG as ORGDATA, creatorById } from "../lib/data.js";
-import { Avatar, Toast, Button, Modal } from "./ui.jsx";
+import { Avatar, Toast, Button, Modal, Select } from "./ui.jsx";
 import { cn } from "../lib/cn.js";
 import { ActingAsBanner } from "../features/creator-team/ManagerView.jsx";
 import InviteNotice from "../features/creator-team/InviteNotice.jsx";
@@ -176,10 +176,10 @@ export default function Shell() {
                   <NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)} title={mini ? n.label : undefined} aria-label={mini ? n.label : undefined}
                     className={({ isActive }) => cn(navItemCls(isActive), mini && "justify-center px-0 size-11", n.state === "locked" && "opacity-70")}>
                     {({ isActive }) => <>
-                    {isActive && <motion.span aria-hidden layoutId={drawer ? "nav-pill-drawer" : "nav-pill"} transition={{ type: "spring", stiffness: 420, damping: 36 }} className="absolute inset-0 -z-10 rounded-lg bg-periwinkle-container" />}
-                    <Icon size={18} strokeWidth={1.8} aria-hidden />
+                    {isActive && <motion.span aria-hidden layoutId={drawer ? "nav-pill-drawer" : "nav-pill"} transition={{ type: "spring", stiffness: 380, damping: 28 }} className="absolute inset-0 -z-10 rounded-lg bg-periwinkle-container" />}
+                    <Icon size={18} strokeWidth={1.8} aria-hidden className={isActive ? "nav-active-icon" : undefined} />
                     {mini ? (count ? <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" aria-hidden /> : null) : <>
-                    <span className="type-label-lg flex-1 truncate">{n.label}</span>
+                    <span className={cn("type-label-lg flex-1 truncate", isActive && "nav-active-label")}>{n.label}</span>
                     {count ? <span className="type-label-sm inline-flex items-center justify-center rounded-full bg-surface-container px-2 py-0.5 tabular-nums text-on-surface-variant">{count > 99 ? "99+" : count}</span> : null}
                     {n.state === "locked" && <Lock size={12} />}
                     </>}
@@ -239,11 +239,11 @@ export default function Shell() {
           <div className="flex shrink-0 items-center gap-gutter-sm">
             {session.persona === "brand" && p.scope === "org" && !/^\/brand\/(discover|dashboard)/.test(loc.pathname) && (
               <div className="relative">
-                <select aria-label="Branch view" value={branchView} onChange={(e) => setBranchView(e.target.value)}
+                <Select aria-label="Branch view" value={branchView} onChange={(e) => setBranchView(e.target.value)}
                   className="type-label-md h-8 appearance-none rounded-full border border-card-border bg-surface-container-lowest pl-gutter-md pr-8 text-on-surface outline-none transition-colors duration-state-change hover:bg-surface-container-low focus:border-primary">
                   <option>All branches</option>
                   {ORGDATA.branches.map((b) => <option key={b}>{b}</option>)}
-                </select>
+                </Select>
                 <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-[9px] text-on-surface-variant" />
               </div>
             )}

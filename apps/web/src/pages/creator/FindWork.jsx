@@ -7,7 +7,7 @@ import { GitCompareArrows } from "lucide-react";
 import { useApp } from "../../store.jsx";
 import { authorize } from "../../lib/perms.js";
 import { cn } from "../../lib/cn.js";
-import { Button, Empty } from "../../components/ui.jsx";
+import { Button, Empty, Select } from "../../components/ui.jsx";
 import FiltersPanel from "../../components/discover/FiltersPanel.jsx";
 import { EventCardSkeleton, FeedCardSkeleton, NoMatch } from "../../components/discover/States.jsx";
 import { findWorkApi, queued } from "../../features/findwork/api.js";
@@ -327,7 +327,7 @@ export default function FindWork() {
         </aside>
 
         <section className="mx-auto w-full min-w-0 max-w-[680px]" aria-label={tab === "applied" ? "My applications" : tab === "saved" ? "Saved" : kind === "events" ? "Events" : "Briefs"}>
-          <div ref={tabRow} className="sticky top-[60px] z-20 -mx-1 space-y-2 bg-surface/95 px-1 pb-2 pt-2 backdrop-blur">
+          <div ref={tabRow} className="sticky top-[60px] z-20 -mx-1 mb-6 space-y-2 bg-surface/95 px-1 pb-2 pt-2 backdrop-blur">
             <PinnedBlur />
             <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-full h-6 backdrop-blur-[5px] [mask-image:linear-gradient(to_bottom,black,transparent)] [-webkit-mask-image:linear-gradient(to_bottom,black,transparent)]" />
             <Tabs tab={tab} counts={counts} onChange={setTab} />
@@ -340,9 +340,9 @@ export default function FindWork() {
                   <input type="checkbox" className="accent-ink" checked={!view.strict} onChange={(e) => write({ strict: !e.target.checked })} />Flexible
                 </label>
                 <label className="flex items-center gap-1.5">Sort
-                  <select value={sort || sorts.find((s) => s.default)?.key || ""} disabled={!sorts.length} onChange={(e) => write({}, { sort: e.target.value })} className="h-8 w-40 rounded-lg border border-line bg-white px-2 text-xs text-ink">
+                  <Select value={sort || sorts.find((s) => s.default)?.key || ""} disabled={!sorts.length} onChange={(e) => write({}, { sort: e.target.value })} className="h-8 w-40 rounded-lg border border-line bg-white px-2 text-xs text-ink">
                     {sorts.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                  </select>
+                  </Select>
                 </label>
               </div>
             )}

@@ -1,4 +1,5 @@
 import {useState,useEffect} from "react";
+import { Select } from "../../components/ui.jsx";
 import {Link,useNavigate,useSearchParams} from "react-router-dom";
 import AuthPanel from "../../AuthPanel.jsx";
 import {authClient,demoMode} from "../../auth.js";
@@ -46,11 +47,11 @@ function DemoSignIn({next,hasNext}){
     {!personas&&!error&&<p className="mt-6 text-sm text-muted">Loading personas…</p>}
     {personas&&<>
       <label className="mt-6 block text-sm font-medium">Demo persona
-        <select className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3" value={key} onChange={e=>setKey(e.target.value)}>
+        <Select className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3" value={key} onChange={e=>setKey(e.target.value)}>
           {Object.entries(groups).map(([label,list])=><optgroup key={label} label={label}>
             {list.map(p=>{const w=p.workspaces[0];return <option key={p.key} value={p.key}>{p.full_name}{p.account_kind==="company_staff"&&p.username?` (${p.username})`:""} · {w.role}{w.branch?` (${w.branch})`:""}</option>;})}
           </optgroup>)}
-        </select>
+        </Select>
       </label>
       <button disabled={busy||!key} onClick={go} className="mt-4 rounded-lg bg-ink px-4 py-2.5 text-white disabled:opacity-50">{busy?"Signing in…":"Continue"}</button>
       <form onSubmit={create} className="mt-8 grid gap-3 rounded-xl border border-line bg-white p-5">
@@ -58,7 +59,7 @@ function DemoSignIn({next,hasNext}){
         <p className="text-sm text-muted">Demo-only: creates a brand, agency or creator with zero roles. Normal onboarding needs a verified email.</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-sm">Persona key<input className="mt-1 h-10 w-full rounded border border-line px-2" value={draft.key} onChange={e=>setDraft({...draft,key:e.target.value})} placeholder={key||"new.persona"} pattern="[a-z0-9._-]+"/></label>
-          <label className="text-sm">Type<select className="mt-1 h-10 w-full rounded border border-line px-2" value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value})}><option value="brand">Brand</option><option value="agency">Agency</option><option value="creator">Creator</option></select></label>
+          <label className="text-sm">Type<Select className="mt-1 h-10 w-full rounded border border-line px-2" value={draft.kind} onChange={e=>setDraft({...draft,kind:e.target.value})}><option value="brand">Brand</option><option value="agency">Agency</option><option value="creator">Creator</option></Select></label>
           <label className="text-sm">Name<input className="mt-1 h-10 w-full rounded border border-line px-2" required minLength={2} maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
         </div>
         <button disabled={creating} className="w-fit rounded-lg bg-ink px-4 py-2 text-white disabled:opacity-50">{creating?"Creating…":"Create workspace"}</button>
@@ -91,7 +92,7 @@ export default function AccountPage({workspace=false}){
     <AuthPanel returnTo={next}/>
     {auth.status==="onboarding"&&<form onSubmit={onboard} className="mt-5 grid gap-3 rounded-xl border border-line bg-white p-5">
       <p>Choose a new workspace. To join an existing brand or manage a creator, ask their administrator to assign your account.</p>
-      <label>Workspace type<select className="ml-2 rounded border p-2" value={persona} onChange={e=>setPersona(e.target.value)}><option value="creator">Creator profile</option><option value="brand">New brand (owner)</option><option value="agency">New agency (owner)</option></select></label>
+      <label>Workspace type<Select className="ml-2 rounded border p-2" value={persona} onChange={e=>setPersona(e.target.value)}><option value="creator">Creator profile</option><option value="brand">New brand (owner)</option><option value="agency">New agency (owner)</option></Select></label>
       <label>Workspace name<input className="ml-2 rounded border p-2" required minLength={2} maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
       <button disabled={busy} className="rounded-lg bg-ink p-2 text-white">{busy?"Creating…":"Create workspace"}</button>
     </form>}

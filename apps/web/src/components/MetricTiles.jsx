@@ -82,7 +82,7 @@ export default function MetricTiles({ tiles = [], home = "/", testId, scope }) {
               const to = safeLink(r.to) || fullList || home;
               return (
                 <li key={r.id}>
-                  <Link to={to} onClick={() => setOpen(null)} className="flex items-start justify-between gap-gutter-md py-gutter-md hover:bg-surface-container-low">
+                  <Link to={to} onClick={() => setOpen(null)} className="flex items-start justify-between gap-gutter-md -mx-2 rounded-lg px-2 py-gutter-md hover:bg-surface-container-low">
                     <span className="min-w-0">
                       <span className="type-title-md block truncate text-on-surface">{r.title}</span>
                       {r.meta?.filter(Boolean).length > 0 && <span className="type-body-sm block text-on-surface-variant">{r.meta.filter(Boolean).join(" · ")}</span>}

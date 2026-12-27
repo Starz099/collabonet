@@ -42,13 +42,13 @@ function useSquareCells(on, rows, fit) {
     const card = el.parentElement;
     const measure = () => {
       const gap = px(el.firstElementChild, "columnGap");
-      let cell = (el.clientWidth - 6 * gap) / 7;
+      let cell = ((el.clientWidth - px(el, "paddingLeft") - px(el, "paddingRight") - 6 * gap) / 7) * 0.72; // wide, shallow cells: the grid uses the full card width
       if (fit && scroller) {
         const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-        const below = px(card, "paddingBottom") + px(card, "borderBottomWidth") + px(card.parentElement, "paddingBottom");
+        const below = px(el, "paddingBottom") + px(card, "paddingBottom") + px(card, "borderBottomWidth") + px(card.parentElement, "paddingBottom");
         cell = Math.min(cell, (scroller.clientHeight - top - below - (rows - 1) * gap) / rows);
       }
-      cell = Math.floor(Math.max(56, cell));
+      cell = Math.floor(Math.max(100, cell));
       setBox((b) => (b && b.cell === cell && b.gap === gap ? b : { cell, gap }));
     };
     measure();
@@ -124,7 +124,6 @@ export default function Calendar() {
   const start = week ? new Date(y, m, cursor.getDate() - lead) : new Date(y, m, 1 - lead);
   const size = week ? 7 : Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7) * 7;
   const [gridRef, box] = useSquareCells(view !== "agenda", size / 7, !week);
-  const gridW = box ? box.cell * 7 + box.gap * 6 : undefined;
   const cells = Array.from({ length: size }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
   const step = (n) => setCursor(week ? new Date(y, m, cursor.getDate() + 7 * n) : new Date(y, m + n, 1));
   const heading = week
@@ -187,18 +186,18 @@ export default function Calendar() {
           </>
         ) : (
           <>
-            <div className="mx-auto mb-gutter-sm grid max-w-full grid-cols-7 gap-1 text-center @min-[640px]:gap-gutter-sm" style={{ width: gridW }}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="type-label-md py-1 uppercase text-on-surface-variant">{d}</div>)}</div>
-            <div ref={gridRef}>
-            <div className="mx-auto grid grid-cols-7 gap-1 @min-[640px]:gap-gutter-sm" style={box ? { width: gridW, gridTemplateColumns: `repeat(7, ${box.cell}px)`, gridAutoRows: `${box.cell}px` } : undefined}>
+            <div className="mb-gutter-sm grid grid-cols-7 gap-1 px-gutter-lg pt-gutter-sm text-center @min-[640px]:gap-gutter-sm">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="type-label-md py-1 uppercase text-on-surface-variant">{d}</div>)}</div>
+            <div ref={gridRef} className="px-gutter-lg pb-gutter-lg">
+            <div className="grid grid-cols-7 gap-1 @min-[640px]:gap-gutter-sm" style={box ? { gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridAutoRows: `${box.cell}px` } : undefined}>
               {cells.map((day) => {
                 const date = isoOf(day);
-                if (!week && day.getMonth() !== m) return <div key={date} className="aspect-square min-w-0 rounded-lg bg-surface-container-low/60 p-gutter-sm"><span className="type-label-md tabular-nums text-on-surface-variant">{day.getDate()}</span></div>;
+                if (!week && day.getMonth() !== m) return <div key={date} className="min-h-[100px] min-w-0 rounded-lg bg-surface-container-low/60 p-gutter-sm"><span className="type-label-md tabular-nums text-on-surface-variant">{day.getDate()}</span></div>;
                 const list = items.filter((x) => x.date === date);
                 const today = date === TODAY;
                 const weekend = day.getDay() === 0 || day.getDay() === 6;
                 const shown = list.slice(0, box ? chipsThatFit(box.cell, list.length) : 2);
                 return (
-                  <div key={date} className={cn("group flex aspect-square min-w-0 flex-col justify-between gap-gutter-xs overflow-hidden rounded-lg border p-1 @min-[640px]:p-gutter-sm", today ? "border-on-periwinkle-container/30 bg-periwinkle-container" : cn("border-card-border", weekend ? "bg-surface-container-low/40" : "bg-surface-container-lowest"))}>
+                  <div key={date} className={cn("group flex min-h-[100px] min-w-0 flex-col justify-between gap-gutter-xs overflow-hidden rounded-lg border p-1 transition-colors @min-[640px]:p-gutter-sm", !today && "hover:border-primary/40", today ? "border-on-periwinkle-container/30 bg-periwinkle-container" : cn("border-card-border", weekend ? "bg-surface-container-low/40" : "bg-surface-container-lowest"))}>
                     <div className="flex min-h-6 items-center justify-between gap-1">
                       <span className={cn("type-label-md tabular-nums", today ? "grid size-6 place-items-center rounded-full bg-primary text-on-primary" : weekend ? "text-on-surface-variant" : "text-on-surface")}>{day.getDate()}</span>
                       {today

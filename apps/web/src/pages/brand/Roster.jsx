@@ -15,7 +15,7 @@ export default function Roster() {
   const [target, setTarget] = useState(null);
   return (
     <>
-      <PageHeader title="Roster" sub="Creators you have worked with, each with its relationship owner. Across branches you see the owner and branch only, never rates or terms." />
+      <PageHeader title="Roster" />
       <RosterTable key={session.orgId} orgId={session.orgId} renderExtra={(r) => {
         const chip = outreachChip(state, r.creator_id, p);
         return <>
