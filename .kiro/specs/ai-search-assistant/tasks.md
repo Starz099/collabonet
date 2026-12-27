@@ -8,7 +8,7 @@ Work in four stages so each one is usable on its own: (1) the OpenRouter interfa
 
 - [ ] 1. Set up the OpenRouter interface and environment
   - [x] 1.1 Add the env variables
-    - Add `AI_SEARCH_ENABLED`, `OPENROUTER_API_KEY` (empty), `OPENROUTER_MODEL` (default `google/gemini-2.5-flash`), `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) and `AI_SEARCH_LOG_PROMPTS=0` to `.env.example` with a one-line comment each
+    - Add `AI_SEARCH_ENABLED`, `OPENROUTER_API_KEY` (empty), `OPENROUTER_MODEL` (default `google/gemini-3.1-flash-lite`), `OPENROUTER_BASE_URL` (default `https://openrouter.ai/api/v1`) and `AI_SEARCH_LOG_PROMPTS=0` to `.env.example` with a one-line comment each
     - Confirm `.env` is git-ignored and do not write any key into it; you add the real key there yourself
     - Load the variables in `apps/api/main.py` the same way the other env vars are loaded and treat a missing key as the feature being off
     - _Requirements: 2.2, 2.6, 6.3, 7.2_

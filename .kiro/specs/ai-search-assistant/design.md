@@ -128,7 +128,7 @@ No schema migration in phase 1.
   "filters": { "paid": "paid", "kind": "events" },
   "preferred": ["paid"],
   "unmatched": [],
-  "model": "google/gemini-2.5-flash"
+  "model": "google/gemini-3.1-flash-lite"
 }
 ```
 
@@ -138,7 +138,7 @@ No schema migration in phase 1.
 {
   "intent": "filters",
   "filters": { "genre": ["fitness"], "city": ["Mumbai"], "min_followers": 50000, "max_followers": 200000, "language": ["hi"] },
-  "preferred": [], "q": "", "unmatched": [], "model": "google/gemini-2.5-flash"
+  "preferred": [], "q": "", "unmatched": [], "model": "google/gemini-3.1-flash-lite"
 }
 ```
 
@@ -147,7 +147,7 @@ Environment variables (add to `.env.example`):
 ```
 AI_SEARCH_ENABLED=1
 OPENROUTER_API_KEY=
-OPENROUTER_MODEL=google/gemini-2.5-flash
+OPENROUTER_MODEL=google/gemini-3.1-flash-lite
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 AI_SEARCH_LOG_PROMPTS=0
 ```
@@ -248,7 +248,7 @@ Requirements 1.1, 1.2, 1.4, 2.1 to 2.4, 2.6, 3.6, 4.1, 4.4, 5.1, 5.4 to 5.7, 6.1
 
 Differences between this design and the code on branch `feat/ai-search-assistant`:
 
-- **Client.** The repository already had an OpenAI-compatible client, `apps/api/modules/ai.py`, used by chat summaries. It was extended with an optional `response_format` instead of adding `openrouter.py`. The provider is configured with `AI_API_BASE_URL`, `AI_API_KEY` and `AI_MODEL`; for OpenRouter use `https://openrouter.ai/api/v1`, your key and `google/gemini-2.5-flash`. `AI_SEARCH_ENABLED=1` turns the feature on. The code lives in `apps/api/modules/ai_search/`.
+- **Client.** The repository already had an OpenAI-compatible client, `apps/api/modules/ai.py`, used by chat summaries. It was extended with an optional `response_format` instead of adding `openrouter.py`. The provider is configured with `AI_API_BASE_URL`, `AI_API_KEY` and `AI_MODEL`; for OpenRouter use `https://openrouter.ai/api/v1`, your key and `google/gemini-3.1-flash-lite`. `AI_SEARCH_ENABLED=1` turns the feature on. The code lives in `apps/api/modules/ai_search/`.
 - **Settings.** Prompt text, size caps, timeout and rate limit are `ai_settings` rows (migration `0132_ai_search_settings.sql`), following the chat summary convention that Python does not hard-code limits.
 - **Reply format.** The request uses `response_format: json_object` and lists the allowed values in the prompt. Strict JSON schema was not used because providers differ in what they accept. `sanitize.py` checks the reply either way.
 - **Failures.** A disabled switch, a missing provider, a provider error, an unreadable reply and an empty result all answer 200 with a keyword search of the typed text, so the web needs no error path. Only an invalid prompt (422) and the rate limit (429, `Retry-After`) are errors, and the web treats both as a keyword search.
