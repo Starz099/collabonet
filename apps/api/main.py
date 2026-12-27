@@ -173,6 +173,12 @@ for agency_router in (agency.router, agency_talent.router, agency_creator.router
     app.include_router(agency_router)
 
 
+# AI search: turns typed text into the filters of the Discover, Find Creators, Network and Find Work searches.
+from modules.ai_search import routes as ai_search_routes
+
+app.include_router(ai_search_routes.router)
+
+
 # Last, so the specific /internal/jobs/... routes above and in the routers match first.
 @app.post("/internal/jobs/{schedule}")
 def cron_schedule(schedule: str, x_cron_secret: str = Header(default="")):

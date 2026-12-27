@@ -32,14 +32,19 @@ def settings(conn):
             for r in conn.execute("SELECT key,int_value,text_value FROM ai_settings").fetchall()}
 
 
-def complete(system, user, *, max_tokens, timeout):
-    """Send one system + user prompt. Returns {"text", "model", "prompt_tokens", "completion_tokens"}."""
+def complete(system, user, *, max_tokens, timeout, response_format=None):
+    """Send one system + user prompt. Returns {"text", "model", "prompt_tokens", "completion_tokens"}.
+
+    `response_format` is passed to the provider as given, for example {"type": "json_object"}.
+    """
     cfg = config()
     if cfg is None:
         raise AiNotConfigured("AI is not configured.")
     base, key, model = cfg
     body = {"model": model, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if response_format:
+        body["response_format"] = response_format
     try:
         with httpx.Client(transport=transport, timeout=timeout) as client:
             response = client.post(f"{base}/chat/completions", json=body, headers={"Authorization": f"Bearer {key}"})

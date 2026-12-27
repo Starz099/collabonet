@@ -25,11 +25,8 @@ router = APIRouter(prefix="/api/v1/creators/{creator_id}", tags=["creator find w
 
 
 # ---------------------------------------------------------------- options
-@router.get("/opportunities/options")
-def options(creator_id: UUID, ctx: Context):
-    """Everything the filter panel offers, read from the database."""
-    conn, uid = ctx
-    require_creator(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_VIEW)
+def option_lists(conn):
+    """The option lists of both kinds, read from the database: {"briefs": {filter_id: [{value, label}]}, "events": {...}}."""
     out = {"briefs": {}, "events": {}}
     for row in conn.execute("SELECT * FROM findwork_filter_options ORDER BY kind,filter_id,position,value"):
         out[row["kind"]].setdefault(row["filter_id"], []).append({"value": row["value"], "label": row["label"]})
@@ -46,6 +43,15 @@ def options(creator_id: UUID, ctx: Context):
         "city": conn.execute("""SELECT DISTINCT city AS value,city AS label FROM events WHERE mode='walk_in'
                                 AND status IN ('published','full') AND starts_at>now() AND city IS NOT NULL ORDER BY 1""").fetchall(),
     }
+    return out
+
+
+@router.get("/opportunities/options")
+def options(creator_id: UUID, ctx: Context):
+    """Everything the filter panel offers, read from the database."""
+    conn, uid = ctx
+    require_creator(conn, uid, creator_id, k.CREATOR_FINDWORK_BRIEFS_VIEW)
+    out = option_lists(conn)
     sorts = {"briefs": [], "events": []}
     for row in conn.execute("SELECT kind,key,label,is_default FROM findwork_sorts ORDER BY kind,position"):
         sorts[row["kind"]].append({"key": row["key"], "label": row["label"], "default": row["is_default"]})
