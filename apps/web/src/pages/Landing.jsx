@@ -37,9 +37,6 @@ export default function Landing() {
           <symbol id="spark" viewBox="0 0 100 100">
             <path d="M42 1h16v31l27-16 8 14-27 16 31 10-5 16-30-11 8 32-16 4-7-30-17 27-14-9 17-26-31 3-1-16 32-2L9 24l11-12 22 21Z" fill="currentColor"/>
           </symbol>
-          <symbol id="star" viewBox="0 0 102 104">
-            <path d="M45 39 70 4 62 43 98 58 59 62 47 98 40 65 4 73 33 49 17 21 48 41Z" strokeWidth="5" strokeLinejoin="round" fill="none" stroke="currentColor"/>
-          </symbol>
         </defs>
       </svg>
       <header>
@@ -53,7 +50,6 @@ export default function Landing() {
           onClick={() => setOpen(!open)}
         />
         <nav id="menu" className={open ? "open" : ""} aria-label="Main">
-          <a href="#home">Home</a>
           <a href="#creators">For creators</a>
           <a href="#brands">For brands</a>
           <a href="#how">How it works</a>
@@ -67,8 +63,8 @@ export default function Landing() {
             <h1 id="title"><span>Find your</span> <span>next</span> <span>collab</span></h1>
             <svg className="circle" viewBox="0 0 440 190" aria-hidden="true">
               <g filter="url(#ink)" stroke="currentColor" fill="none">
-                <path strokeWidth="10" d="M356 22C252-6 50 24 13 100S156 193 307 157C439 126 483 47 352 24S51 52 28 117C9 173 197 215 367 148"/>
-                <path strokeWidth="3" d="M142 179C-6 181-11 104 40 65 117 7 403-18 425 63S197 205 68 169"/>
+                <path pathLength="1" strokeWidth="8" d="M356 22C252-6 50 24 13 100S156 193 307 157C439 126 483 47 352 24S51 52 28 117C9 173 197 215 367 148"/>
+                <path pathLength="1" strokeWidth="2" d="M142 179C-6 181-11 104 40 65 117 7 403-18 425 63S197 205 68 169"/>
               </g>
             </svg>
             <div className="note"><span>For brands</span><span>&amp; creators</span></div>
@@ -77,17 +73,12 @@ export default function Landing() {
             </svg>
           </div>
           <div className="intro">
-            <p>Meet your creative match, sign the brief, and manage payments in one place.</p>
+            <p>Find a partner, sign a contract, and track payments for every campaign.</p>
             <a className="action" href="/start">Get started <svg aria-hidden="true"><use href="#arrow"/></svg></a>
           </div>
-          <svg className="burst" aria-hidden="true" viewBox="0 0 150 134">
-            <use href="#star" width="106" height="106" x="2" y="2"/>
-            <use href="#star" width="53" height="53" x="91" y="74"/>
-          </svg>
           <svg className="rays sketch" viewBox="0 0 110 94" aria-hidden="true"><path d="M5 53 40 7M25 66 95 29M35 84l61-2"/></svg>
           <div className="snapshot" aria-hidden="true">
             <div className="photo skate"></div>
-            <svg viewBox="0 0 100 88" className="heart sketch"><path d="M45 79C-44 9 34-19 46 32 69-26 134 15 45 81Z"/></svg>
           </div>
         </section>
         <section id="how">
@@ -98,19 +89,19 @@ export default function Landing() {
           <div className="steps">
             <details name="step" open>
               <summary>Find a match</summary>
-              <p>Brands can invite creators directly. Creators can browse open briefs and apply to the ones that fit their style.</p>
+              <p>Invite a creator whose work you like, or browse open briefs and pitch an idea.</p>
             </details>
             <details name="step">
               <summary>Agree on the brief</summary>
-              <p>Once both sides say yes, use the shared chat to settle the fee, deadlines and deliverables. Turn those details into a contract and sign it together.</p>
+              <p>Use the shared chat to settle the fee, deadlines and deliverables. Sign the contract together.</p>
             </details>
             <details name="step">
               <summary>Fund the project</summary>
-              <p>The brand puts the agreed fee on hold. Creators can check that the project is funded before starting work.</p>
+              <p>The brand puts the fee on hold. The creator can see when funds are ready and start work.</p>
             </details>
             <details name="step">
               <summary>Deliver and get paid</summary>
-              <p>Submit the work for review. The brand can request changes or approve the delivery to release payment.</p>
+              <p>The creator submits the work. The brand can request edits or approve it to release payment.</p>
             </details>
           </div>
         </section>
@@ -118,16 +109,16 @@ export default function Landing() {
           <section id="creators">
             <div className="photo sound" role="img" aria-label="DJ listening through silver headphones"></div>
             <div>
-              <h2><em>For</em> creators</h2>
-              <p>Show your portfolio and find paid briefs that suit your audience.</p>
+              <h2>For creators</h2>
+              <p>Share your portfolio and pitch brands that fit your audience.</p>
               <a className="action" href="/start?next=/creator/find-work">Find paid work <svg aria-hidden="true"><use href="#arrow"/></svg></a>
             </div>
           </section>
           <section id="brands">
             <div className="photo style" role="img" aria-label="Fashion creator in lime sunglasses"></div>
             <div>
-              <h2><em>For</em> brands</h2>
-              <p>Browse portfolios and invite creators to your next campaign.</p>
+              <h2>For brands</h2>
+              <p>Browse portfolios and invite creators to a campaign.</p>
               <a className="action" href="/start?next=/brand/discover">Find creators <svg aria-hidden="true"><use href="#arrow"/></svg></a>
             </div>
           </section>
